@@ -6,6 +6,7 @@
  *   - window.spine38  (spine-webgl 3.8.95, loads Spine 3.8.x .skel/.json)
  *   - window.spine40  (spine-webgl 4.0.31, loads Spine 4.0.x .skel)
  *   - window.spine41  (spine-webgl 4.1.56, loads Spine 4.1.x .skel)
+ *   - window.spine42  (spine-webgl 4.2.120, loads Spine 4.2.x .skel/.json)
  *
  * The binary formats differ between major versions (4.0 -> 4.1 changed the
  * format, 3.7 -> 3.8 differs too) and the runtimes do not branch on the
@@ -24,6 +25,7 @@ const RUNTIMES_BY_MAJOR_MINOR = {
   "3.8": { global: "spine38", label: "3.8.95" },
   "4.0": { global: "spine40", label: "4.0.31" },
   "4.1": { global: "spine41", label: "4.1.56" },
+  "4.2": { global: "spine42", label: "4.2.120" },
 };
 
 /** The public version string the runtime understands ("3.8.99" -> "3.8"). */
@@ -95,14 +97,14 @@ export function runtimeLabelFor(version) {
 /**
  * Return the runtime namespace able to decode the given skeleton version.
  * @param {string|null} version
- * @returns {object} window.spine37 | window.spine38 | window.spine40 | window.spine41
+ * @returns {object} window.spine37 … window.spine42
  */
 export function pickRuntime(version) {
   const key = majorMinor(version);
   const info = RUNTIMES_BY_MAJOR_MINOR[key];
   if (!info) {
     throw new Error(
-      `Unsupported Spine skeleton version "${version || "unknown"}" — this viewer supports 3.7.x, 3.8.x, 4.0.x and 4.1.x.`
+      `Unsupported Spine skeleton version "${version || "unknown"}" — Spinal Board supports Spine 3.7, 3.8, 4.0, 4.1 and 4.2 exports.`
     );
   }
   const rt = window[info.global];

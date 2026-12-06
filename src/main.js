@@ -12,7 +12,7 @@
  */
 import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "./scene.js";
 import { Thumbnailer } from "./thumbnailer.js";
-import { loadCharacters } from "./manifest-loader.js";
+import { loadLibrary } from "./manifest-loader.js";
 import { SPEEDS } from "./spine-player.js";
 import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "./audio.js";
 import { SnippetWaveform } from "./audio-snippet-editor.js";
@@ -22,10 +22,16 @@ import { SnippetWaveform } from "./audio-snippet-editor.js";
 // so the library reflects the folder the user last chose.
 const CONTENT_FOLDER_KEY = "lwpg.contentRoot";
 
-// Dynamic manifest: prefers the dev server's /api/manifest (scans the current
-// content root on every request), falls back to the bundled src/manifest.js.
+// Dynamic manifest: prefers the local server's /api/manifest (scans the
+// current library folder on every request), falls back to the bundled
+// src/manifest.js when there is no server.
 await applyPersistedContentRoot();
-const CHARACTERS = await loadCharacters();
+const LIBRARY = await loadLibrary();
+const CHARACTERS = LIBRARY.characters;
+
+// Native abilities offered by the desktop app's preload (electron/
+// preload.cjs); absent in the browser build.
+const desktopBridge = window.spinalBoard?.isDesktop ? window.spinalBoard : null;
 
 // The picker's tabs/subtabs are generated from the library folders each asset
 // was found in (see scripts/scan-assets.mjs): top-level content folders →
@@ -162,11 +168,17 @@ const pickerClose = $("picker-close");
 // Content-folder control (the picker can repoint the library at another
 // folder at runtime; the server root is switched via /api/content).
 const pickerFolderBtn = $("picker-folder-btn");
+const pickerPathBtn = $("picker-path-btn");
 const pickerFolderRow = $("picker-folder-row");
 const pickerFolderInput = $("picker-folder-input");
 const pickerFolderApply = $("picker-folder-apply");
 const pickerFolderReset = $("picker-folder-reset");
 const pickerFolderStatus = $("picker-folder-status");
+const pickerLibraryPath = $("picker-library-path");
+const pickerLibraryWarn = $("picker-library-warn");
+const pickerWarnings = $("picker-warnings");
+const stageEmpty = $("stage-empty");
+const dropOverlay = $("drop-overlay");
 
 const charactersById = scene.charactersById;
 
@@ -242,6 +254,7 @@ function getActivePlayer() {
 
 function updateSpriteCounter() {
   characterCount.textContent = `Sprites ${scene.sprites.size}/${MAX_SPRITES}`;
+  updateStageEmpty();
 }
 
 function resetEdits() {
@@ -1084,10 +1097,7 @@ function buildPicker() {
   TAB_BUTTONS.clear();
   TAB_WRAPPERS.clear();
   if (!PICKER_TABS.length) {
-    const empty = document.createElement("div");
-    empty.className = "picker-grid";
-    empty.textContent = "No assets found — put supported files into folders of the content library.";
-    pickerGrids.appendChild(empty);
+    pickerGrids.appendChild(buildLibraryEmpty());
     return;
   }
   for (const tab of PICKER_TABS) {
@@ -1235,7 +1245,8 @@ function openPicker(mode = "add") {
   picker.classList.toggle("change-mode", pickerMode === "change");
   picker.classList.remove("hidden");
   pickerSearch.value = "";
-  pickerFolderRow.classList.add("hidden"); // fresh open: collapsed folder row
+  pickerFolderRow.classList.add("hidden"); // fresh open: collapsed path row
+  if (!librarySwitchInProgress) setFolderStatus("");
   // Re-apply the current tab/view (falling back to the first if the library
   // changed between opens).
   if (activeTabIdx >= PICKER_TABS.length) activeTabIdx = 0;
@@ -1251,139 +1262,272 @@ function closePicker() {
 }
 
 /* ------------------------------------------------------------------ *
- * Content-folder control (runtime switch of the library root)
+ * Library folder (runtime switch of the content library)
  *
- * GET/POST /api/content reports/switches the server's content root. The last
- * folder chosen here is remembered in localStorage and re-applied on boot
- * (applyPersistedContentRoot, above the manifest fetch) so a chosen library
- * survives restarts. Switching changes the whole library: the page reloads
- * and any on-stage characters that no longer exist are dropped.
+ * The picker's library bar shows the folder being read and changes it: the
+ * native folder dialog in the desktop app, a typed/pasted path in the
+ * browser, or a folder dropped onto the window. A candidate folder is
+ * scanned first (GET /api/content/preview) so the user learns what was found
+ * — or why nothing was — before anything changes. Switching points the
+ * server at the folder (POST /api/content), remembers it, and reloads.
  * ------------------------------------------------------------------ */
 
-/** Load the current + default content dirs into the folder row's input. */
-async function refreshFolderRow() {
-  pickerFolderStatus.textContent = "";
-  try {
-    const res = await fetch("api/content", { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    pickerFolderInput.value = data.dir || "";
-    pickerFolderInput.title = `Default: ${data.defaultDir || ""}`;
-  } catch (err) {
-    pickerFolderStatus.textContent = `Cannot read the content folder (${err.message}).`;
+let librarySwitchInProgress = false;
+
+/** Show a message under the library bar ("" hides it). */
+function setFolderStatus(message, { error = false } = {}) {
+  pickerFolderStatus.textContent = message;
+  pickerFolderStatus.classList.toggle("error", !!error);
+  pickerFolderStatus.classList.toggle("hidden", !message);
+}
+
+function setLibrarySwitchInProgress(busy) {
+  librarySwitchInProgress = busy;
+  for (const b of [pickerFolderBtn, pickerPathBtn, pickerFolderApply, pickerFolderReset]) b.disabled = busy;
+}
+
+/** Fill the library bar from the loaded manifest. */
+function renderLibraryBar() {
+  // LRM marks keep the path's slashes in place inside the RTL (end-visible) box.
+  pickerLibraryPath.textContent = LIBRARY.root ? `\u200e${LIBRARY.root}\u200e` : "Built-in list (no library server)";
+  pickerLibraryPath.title = LIBRARY.root ?? "";
+  const n = LIBRARY.warnings.length;
+  pickerLibraryWarn.classList.toggle("hidden", !n);
+  pickerLibraryWarn.textContent = `⚠ ${n} skipped`;
+  pickerWarnings.textContent = LIBRARY.warnings.join("\n");
+  // Without the desktop bridge "Choose folder…" is the path entry itself.
+  pickerPathBtn.classList.toggle("hidden", !desktopBridge);
+  for (const b of [pickerFolderBtn, pickerPathBtn, pickerFolderReset]) b.disabled = !LIBRARY.live;
+}
+
+/** Plain-language summary of what the scanner looks for. */
+const LIBRARY_HELP = `Spinal Board looks for Spine skeletons (<code>.skel</code> or <code>.json</code> with a matching <code>.atlas</code> and its <code>.png</code> textures — Spine 3.7 to 4.1), Live2D models, images, GIFs and videos.`;
+
+/** The picker body for a library with nothing in it. */
+function buildLibraryEmpty() {
+  const box = document.createElement("div");
+  box.className = "library-empty";
+  const where = LIBRARY.root
+    ? `<p class="library-empty-path">Looking in <code>${escapeHtml(LIBRARY.root)}</code></p>`
+    : "";
+  box.innerHTML = `
+    <h2>No characters found in this library</h2>
+    ${where}
+    <p>${LIBRARY_HELP}</p>
+    <p>Pick the folder you downloaded or extracted — any of these layouts work:</p>
+    <ul>
+      <li>a folder of character folders, e.g. <code>BD2 Spines\\char000101\\char000101.skel</code></li>
+      <li>a single character folder, or a folder with loose <code>.skel</code> + <code>.atlas</code> files</li>
+      <li>a library of tabs, e.g. <code>content\\characters\\…</code> and <code>content\\media\\…</code></li>
+    </ul>`;
+  const actions = document.createElement("div");
+  actions.className = "stage-empty-actions";
+  actions.style.justifyContent = "flex-start";
+  const choose = document.createElement("button");
+  choose.type = "button";
+  choose.className = "primary";
+  choose.textContent = "Choose library folder…";
+  choose.disabled = !LIBRARY.live;
+  choose.addEventListener("click", chooseLibraryFolder);
+  actions.appendChild(choose);
+  box.appendChild(actions);
+  const tip = document.createElement("p");
+  tip.style.marginTop = "12px";
+  tip.textContent = desktopBridge
+    ? "Tip: you can also drag a folder onto this window."
+    : "Tip: paste the folder's full path — in Windows Explorer, Shift + right-click the folder → “Copy as path”.";
+  box.appendChild(tip);
+  if (LIBRARY.warnings.length) {
+    const warn = document.createElement("pre");
+    warn.className = "picker-warnings";
+    warn.style.border = "none";
+    warn.style.padding = "0";
+    warn.textContent = `Skipped:\n${LIBRARY.warnings.slice(0, 20).join("\n")}${LIBRARY.warnings.length > 20 ? `\n… and ${LIBRARY.warnings.length - 20} more` : ""}`;
+    box.appendChild(warn);
   }
+  return box;
 }
 
-function setFolderBusy(busy) {
-  pickerFolderApply.disabled = busy;
-  pickerFolderReset.disabled = busy;
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-/** Apply the typed folder: switch the server root, remember it, reload. */
-async function applyContentFolder() {
-  const dir = pickerFolderInput.value.trim();
-  if (pickerFolderApply.disabled) return;
-  if (!dir) {
-    pickerFolderStatus.textContent = "Enter the folder path (or press Default).";
+/** "Choose folder…": native dialog in the desktop app, path entry otherwise. */
+async function chooseLibraryFolder() {
+  if (librarySwitchInProgress) return;
+  if (picker.classList.contains("hidden")) openPicker("add");
+  if (!desktopBridge) {
+    showPathEntry();
     return;
   }
-  setFolderBusy(true);
-  pickerFolderStatus.textContent = "";
+  let dir = null;
   try {
-    const previous = await currentContentDir();
-    // Ask the server first: an invalid folder yields an error with no reload.
-    const res = await fetch("api/content", {
+    dir = await desktopBridge.pickFolder(LIBRARY.root || "");
+  } catch (err) {
+    setFolderStatus(`Cannot open the folder dialog (${err.message}). Use “Paste path” instead.`, { error: true });
+    return;
+  }
+  if (dir) await switchLibrary(dir);
+}
+
+function showPathEntry() {
+  pickerFolderRow.classList.remove("hidden");
+  if (!pickerFolderInput.value) pickerFolderInput.value = LIBRARY.root || "";
+  pickerFolderInput.focus();
+  pickerFolderInput.select();
+}
+
+/**
+ * Point the library at `dir` ("" = the default folder): preview it, explain
+ * an empty result, confirm when the stage would lose characters, then switch
+ * and reload.
+ */
+async function switchLibrary(dir, { allowEmpty = false } = {}) {
+  if (librarySwitchInProgress) return;
+  setLibrarySwitchInProgress(true);
+  setFolderStatus(dir ? "Scanning folder…" : "");
+  try {
+    const res = await fetch(`api/content/preview?dir=${encodeURIComponent(dir)}`, { cache: "no-store" });
+    const preview = await res.json().catch(() => null);
+    if (!res.ok || !preview) throw new Error(`HTTP ${res.status}`);
+    if (!preview.ok) {
+      setFolderStatus(`Cannot use “${dir}”: ${preview.error}`, { error: true });
+      return;
+    }
+    if (preview.dir === LIBRARY.root) {
+      setFolderStatus(`Already using ${preview.dir}`);
+      return;
+    }
+    if (!preview.items && !allowEmpty) {
+      const why = preview.warnings.length ? `\nSkipped: ${preview.warnings.slice(0, 3).join("; ")}` : "";
+      setFolderStatus(
+        `Nothing usable found in ${preview.dir}.\nSpinal Board needs Spine skeletons (.skel or .json + .atlas + textures), Live2D models, images or videos.${why}`,
+        { error: true }
+      );
+      return;
+    }
+    const tabs = preview.tabs.length;
+    const summary = `${preview.items} item${preview.items === 1 ? "" : "s"}${tabs > 1 ? ` in ${tabs} tabs` : ""}`;
+    if (
+      scene.sprites.size &&
+      !window.confirm(
+        `Use this library folder?\n\n${preview.dir}\n(${summary})\n\nCharacters on the stage that are not in this folder will be removed from the scene.`
+      )
+    ) {
+      setFolderStatus("");
+      return;
+    }
+    const apply = await fetch("api/content", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dir }),
+      body: JSON.stringify({ dir: preview.dir }),
     });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data || !data.ok) {
-      pickerFolderStatus.textContent = `Cannot use that folder: ${(data && data.error) || `HTTP ${res.status}`}`;
-      return;
-    }
-    if (!previous || data.dir === previous) {
-      pickerFolderStatus.textContent = `Already using ${data.dir}`;
-      return;
-    }
-    if (
-      !window.confirm(`Switch the content library to:\n\n${data.dir}\n\nThe editor reloads and any characters not present in this folder are removed from the stage.`)
-    ) {
-      // Revert the switch we just made so the app keeps showing the old library.
-      try {
-        await fetch("api/content", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ dir: previous }),
-        });
-      } catch {}
+    const data = await apply.json().catch(() => null);
+    if (!apply.ok || !data?.ok) {
+      setFolderStatus(`Cannot use that folder: ${data?.error || `HTTP ${apply.status}`}`, { error: true });
       return;
     }
     try {
-      localStorage.setItem(CONTENT_FOLDER_KEY, data.dir);
+      if (dir) localStorage.setItem(CONTENT_FOLDER_KEY, data.dir);
+      else localStorage.removeItem(CONTENT_FOLDER_KEY);
+      sessionStorage.setItem(LIBRARY_SWITCHED_KEY, summary);
     } catch {}
     location.reload();
   } catch (err) {
-    pickerFolderStatus.textContent = `Failed: ${err.message}`;
+    setFolderStatus(`Failed: ${err.message}`, { error: true });
   } finally {
-    setFolderBusy(false);
+    setLibrarySwitchInProgress(false);
   }
 }
 
-async function currentContentDir() {
-  try {
-    const res = await fetch("api/content", { cache: "no-store" });
-    if (res.ok) {
-      const data = await res.json();
-      return data.dir || "";
+/** Set after a switch so the reloaded editor can confirm what was loaded. */
+const LIBRARY_SWITCHED_KEY = "lwpg.librarySwitched";
+
+/** Empty-stage guide: what to do next, depending on the library. */
+function updateStageEmpty() {
+  const empty = scene.sprites.size === 0 && !document.body.classList.contains("preview");
+  stageEmpty.classList.toggle("hidden", !empty);
+  // The card only depends on whether the library has items: build it once per kind.
+  if (!empty || stageEmpty.dataset.libraryHasItems === String(CHARACTERS.length > 0)) return;
+  stageEmpty.dataset.libraryHasItems = String(CHARACTERS.length > 0);
+  const card = document.createElement("div");
+  card.className = "stage-empty-card";
+  const actions = document.createElement("div");
+  actions.className = "stage-empty-actions";
+  const button = (label, primary, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    if (primary) b.className = "primary";
+    b.addEventListener("click", onClick);
+    actions.appendChild(b);
+  };
+  if (CHARACTERS.length) {
+    card.innerHTML = `<h2>Your stage is empty</h2><p>Add characters, images or videos from your library to start building a wallpaper.</p>`;
+    button("＋ Add character", true, () => openPicker("add"));
+  } else {
+    card.innerHTML = `<h2>Welcome to Spinal Board</h2><p>Start by choosing the folder that holds your Spine characters or media.</p>`;
+    button("Choose library folder…", true, chooseLibraryFolder);
+    if (LIBRARY.root) {
+      const where = document.createElement("p");
+      where.className = "library-empty-path";
+      where.style.marginTop = "12px";
+      where.textContent = `Current library: ${LIBRARY.root}`;
+      card.append(actions, where);
+      stageEmpty.replaceChildren(card);
+      return;
     }
-  } catch {}
-  return "";
+  }
+  card.appendChild(actions);
+  stageEmpty.replaceChildren(card);
 }
 
-/** Back to the default content folder (env/launch default); reload. */
-async function resetContentFolder() {
-  if (pickerFolderReset.disabled) return;
-  setFolderBusy(true);
-  pickerFolderStatus.textContent = "";
-  try {
-    const previous = await currentContentDir();
-    const res = await fetch("api/content", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dir: "" }),
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data || !data.ok) {
-      pickerFolderStatus.textContent = `Reset failed: ${(data && data.error) || `HTTP ${res.status}`}`;
+/**
+ * Drag a folder (or any file inside one) onto the window to use it as the
+ * library. Only the desktop app can see the dropped path.
+ */
+function initFolderDrop() {
+  const hasFiles = (ev) => [...(ev.dataTransfer?.types || [])].includes("Files");
+  let depth = 0;
+  window.addEventListener("dragenter", (ev) => {
+    if (!hasFiles(ev)) return;
+    depth++;
+    dropOverlay.classList.remove("hidden");
+  });
+  window.addEventListener("dragleave", (ev) => {
+    if (!hasFiles(ev)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) dropOverlay.classList.add("hidden");
+  });
+  window.addEventListener("dragover", (ev) => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "copy";
+  });
+  window.addEventListener("drop", (ev) => {
+    if (!hasFiles(ev)) return;
+    // Audio files dropped on the audio panel are handled there.
+    if (ev.defaultPrevented) {
+      depth = 0;
+      dropOverlay.classList.add("hidden");
       return;
     }
-    if (!previous || data.dir === previous) {
-      pickerFolderStatus.textContent = `Already using the default folder (${data.dir})`;
+    ev.preventDefault();
+    depth = 0;
+    dropOverlay.classList.add("hidden");
+    const file = ev.dataTransfer.files?.[0];
+    const path = file && desktopBridge ? desktopBridge.pathForFile(file) : "";
+    openPicker("add");
+    if (!path) {
+      setFolderStatus(
+        "Dropping folders works in the desktop app. Here, paste the folder's path instead.",
+        { error: true }
+      );
+      showPathEntry();
       return;
     }
-    if (
-      !window.confirm(`Reset the content library to the default folder:\n\n${data.dir}\n\nThe editor reloads and any characters not present in this folder are removed from the stage.`)
-    ) {
-      // Revert the reset so the app keeps showing the current library.
-      try {
-        await fetch("api/content", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ dir: previous }),
-        });
-      } catch {}
-      return;
-    }
-    try {
-      localStorage.removeItem(CONTENT_FOLDER_KEY);
-    } catch {}
-    location.reload();
-  } catch (err) {
-    pickerFolderStatus.textContent = `Reset failed: ${err.message}`;
-  } finally {
-    setFolderBusy(false);
-  }
+    switchLibrary(path);
+  });
 }
 
 /** On boot: point the server at the remembered content folder (if any) so the
@@ -1918,6 +2062,7 @@ function setPreview(on) {
   } else {
     updateEditOverlays();
   }
+  updateStageEmpty();
 }
 
 /* ------------------------------------------------------------------ *
@@ -2085,23 +2230,28 @@ function wireEvents() {
   });
   pickerSearch.addEventListener("input", () => filterGrid(pickerSearch.value));
 
-  // Content-folder control: toggle the folder row, apply/reset the root.
-  pickerFolderBtn.addEventListener("click", async () => {
-    const show = pickerFolderRow.classList.contains("hidden");
-    pickerFolderRow.classList.toggle("hidden", !show);
-    if (show) {
-      await refreshFolderRow();
-      pickerFolderInput.focus();
-    }
+  // Library bar: choose/paste/reset the library folder.
+  pickerFolderBtn.addEventListener("click", chooseLibraryFolder);
+  pickerPathBtn.addEventListener("click", () => {
+    if (pickerFolderRow.classList.contains("hidden")) showPathEntry();
+    else pickerFolderRow.classList.add("hidden");
   });
-  pickerFolderApply.addEventListener("click", applyContentFolder);
-  pickerFolderReset.addEventListener("click", resetContentFolder);
+  const applyTypedPath = () => {
+    const dir = pickerFolderInput.value.trim();
+    if (!dir) setFolderStatus("Enter the folder's path (or press Default).", { error: true });
+    else switchLibrary(dir);
+  };
+  pickerFolderApply.addEventListener("click", applyTypedPath);
+  pickerFolderReset.addEventListener("click", () => switchLibrary("", { allowEmpty: true }));
   pickerFolderInput.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
-      applyContentFolder();
+      applyTypedPath();
     }
   });
+  pickerLibraryWarn.addEventListener("click", () => pickerWarnings.classList.toggle("hidden"));
+  renderLibraryBar();
+  initFolderDrop();
   // Scroll the tab/subtab strips horizontally with the wheel when they are in
   // their horizontal-scroll mode (nothing to translate -> default behaviour).
   for (const strip of [pickerTabs, pickerSubtabs]) {
@@ -2555,6 +2705,14 @@ initScenes().then(() => {
     scene.stageRenderer.resize();
     updateEditOverlays();
   });
+  updateStageEmpty();
+  // Confirm a library switch once the reloaded editor is up.
+  let switched = null;
+  try {
+    switched = sessionStorage.getItem(LIBRARY_SWITCHED_KEY);
+    sessionStorage.removeItem(LIBRARY_SWITCHED_KEY);
+  } catch {}
+  if (switched) statusEl.textContent = `Library loaded: ${switched}`;
 });
 
 // Debug / automation handle (used by the e2e test; harmless in production).

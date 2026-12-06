@@ -8,14 +8,15 @@
   <!--
     Namespaced Spine runtimes (classic scripts, run before the module below).
     Each bundle is a self-contained IIFE; the wrapper assigns it to
-    window.spine37 / window.spine38 / window.spine40 / window.spine41 so all
+    window.spine37 / spine38 / spine40 / spine41 / spine42 so all
     can coexist. Runtimes are dispatched by the skeleton version header
-    (3.7.x / 3.8.x / 4.0.x / 4.1.x, binary .skel and JSON alike).
+    (3.7.x / 3.8.x / 4.0.x / 4.1.x / 4.2.x, binary .skel and JSON alike).
   -->
   <script src="vendor/spine-3.7.94/spine-webgl.global.js"></script>
   <script src="vendor/spine-3.8.95/spine-webgl.global.js"></script>
   <script src="vendor/spine-4.0.31/spine-webgl.global.js"></script>
   <script src="vendor/spine-4.1.56/spine-webgl.global.js"></script>
+  <script src="vendor/spine-4.2.120/spine-webgl.global.js"></script>
 </head>
 <body>
   <div id="app">
@@ -35,6 +36,8 @@
     <div id="main-row">
       <main id="stage">
         <canvas id="stage-canvas"></canvas>
+        <!-- Empty-stage guide (filled in by main.js). -->
+        <div id="stage-empty" class="stage-empty hidden"></div>
         <div id="guides-overlay" class="hidden" title="Target wallpaper aspect ratio"></div>
       </main>
 
@@ -258,24 +261,40 @@
         <div class="picker-header-row">
           <span class="picker-title">Choose characters (up to 30)</span>
           <input id="picker-search" type="search" placeholder="Filter…" autocomplete="off" spellcheck="false" />
-          <button id="picker-folder-btn" type="button" class="picker-folder-btn" title="Change which content library folder this picker reads from">Library folder…</button>
           <button id="picker-close" type="button" title="Close">✕</button>
         </div>
         <div id="picker-tabs" class="picker-tabs" role="tablist"></div>
       </div>
-      <div id="picker-folder-row" class="picker-folder-row hidden">
-        <label for="picker-folder-input">Content folder</label>
-        <input id="picker-folder-input" type="text" autocomplete="off" spellcheck="false" placeholder="Absolute path to a folder of assets (each direct subfolder becomes a tab)" />
-        <button id="picker-folder-apply" type="button" title="Use this folder as the content library">Use folder</button>
-        <button id="picker-folder-reset" type="button" title="Back to the default content library">Default</button>
-        <span id="picker-folder-status" class="picker-folder-status"></span>
+      <!-- Library bar: which folder the picker reads, and how to change it.
+           "Choose folder…" opens the native folder dialog in the desktop
+           app; the browser build types/pastes a path instead. -->
+      <div class="picker-library">
+        <span class="picker-library-label">Library</span>
+        <span id="picker-library-path" class="picker-library-path"></span>
+        <button id="picker-library-warn" type="button" class="picker-link-btn picker-library-warn hidden" title="Show files that were skipped"></button>
+        <span class="picker-library-actions">
+          <button id="picker-folder-btn" type="button" title="Use another folder as the library">Choose folder…</button>
+          <button id="picker-path-btn" type="button" class="picker-link-btn" title="Type or paste the path of a folder">Paste path</button>
+          <button id="picker-folder-reset" type="button" class="picker-link-btn" title="Back to the default library folder">Default</button>
+        </span>
       </div>
+      <div id="picker-folder-row" class="picker-folder-row hidden">
+        <input id="picker-folder-input" type="text" autocomplete="off" spellcheck="false" placeholder="Folder path, e.g. C:\Users\you\Downloads\BD2 Spines" />
+        <button id="picker-folder-apply" type="button" title="Use this folder as the library">Use folder</button>
+      </div>
+      <div id="picker-folder-status" class="picker-folder-status hidden" role="status"></div>
+      <pre id="picker-warnings" class="picker-warnings hidden"></pre>
       <div id="picker-subtabs" class="picker-tabs picker-subtabs hidden"></div>
       <div id="picker-grids"></div>
       <div class="picker-footer">
         <span id="picker-status"></span>
       </div>
     </div>
+  </div>
+
+  <!-- Shown while a folder is dragged over the window (desktop app). -->
+  <div id="drop-overlay" class="drop-overlay hidden" aria-hidden="true">
+    <div class="drop-overlay-card">Drop a folder to use it as your library</div>
   </div>
 
   <script type="module" src="dist/editor/editor.js"></script>

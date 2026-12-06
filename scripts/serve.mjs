@@ -25,8 +25,8 @@
  */
 import { createServer } from "node:http";
 import { readFile, stat, writeFile, unlink } from "node:fs/promises";
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { extname, join, normalize, isAbsolute, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, extname, join, normalize, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanContentRoot } from "./scan-assets.mjs";
 import { buildPackage, exportRootDir, openInFileManager } from "./export-package.mjs";
@@ -44,80 +44,130 @@ function resolveEnvDir(name, fallback) {
   return v && v.trim() ? (isAbsolute(v) ? v : join(ROOT, v)) : join(ROOT, fallback);
 }
 
-/** Content root: default ./content, overridable with LWPG_CONTENT (resolved
- *  once, then swappable at runtime via POST /api/content). */
+/** Content root: default ./content, overridable with LWPG_CONTENT. */
 function defaultContentDir() {
   return resolveEnvDir("LWPG_CONTENT", "content");
 }
-let CONTENT_DIR = defaultContentDir();
 
 /**
- * Resolve a runtime content-folder request to an absolute directory.
+ * Optional settings file (the desktop app passes one in its user-data
+ * folder) remembering the library chosen at runtime, so the choice survives
+ * restarts even when the editor's localStorage does not.
+ */
+const SETTINGS_FILE = process.env.LWPG_SETTINGS || "";
+
+function readSettings() {
+  if (!SETTINGS_FILE) return {};
+  try {
+    return JSON.parse(readFileSync(SETTINGS_FILE, "utf8")) || {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSettings(patch) {
+  if (!SETTINGS_FILE) return;
+  try {
+    mkdirSync(dirname(SETTINGS_FILE), { recursive: true });
+    writeFileSync(SETTINGS_FILE, JSON.stringify({ ...readSettings(), ...patch }, null, 2));
+  } catch (err) {
+    console.warn(`cannot save settings: ${err.message}`);
+  }
+}
+
+/**
+ * Resolve a requested library folder to an absolute directory.
  * - Empty/whitespace -> the default (reset).
- * - Absolute path -> used verbatim (must exist and be a directory).
+ * - Absolute path -> used verbatim; a FILE (a dropped .skel, say) means the
+ *   folder holding it.
  * - Relative path  -> resolved against the repo root (mirrors LWPG_CONTENT).
- * Leading/trailing quotes (pasted from Explorer) are stripped.
- * Returns null when the folder does not exist / is not a directory.
+ * Leading/trailing quotes (pasted from Explorer's "Copy as path") are
+ * stripped. Returns null when nothing usable exists there.
  */
 function resolveLibraryDir(value) {
   const raw = String(value ?? "").trim().replace(/^["']|["']$/g, "");
   if (!raw) return defaultContentDir();
   const resolved = isAbsolute(raw) ? normalize(raw) : normalize(join(ROOT, raw));
   try {
-    if (statSync(resolved).isDirectory()) return resolved;
+    const info = statSync(resolved);
+    if (info.isDirectory()) return resolved;
+    if (info.isFile()) return dirname(resolved);
   } catch {
-    /* not a directory / missing */
+    /* missing */
   }
   return null;
 }
 
-/** Top-level content folders (picker tabs), as { name, fs } pairs. */
-function libraryRoots() {
-  if (!existsSync(CONTENT_DIR)) return [];
-  return readdirSync(CONTENT_DIR)
-    .filter((f) => !f.startsWith("."))
-    .filter((f) => {
-      try {
-        return statSync(join(CONTENT_DIR, f)).isDirectory();
-      } catch {
-        return false;
-      }
-    })
-    .sort()
-    .map((name) => ({ name, fs: join(CONTENT_DIR, name) }));
+/** The remembered library when it still exists, else the default. */
+function initialContentDir() {
+  const saved = readSettings().contentDir;
+  return (saved && resolveLibraryDir(saved)) || defaultContentDir();
+}
+let CONTENT_DIR = initialContentDir();
+
+/**
+ * Library files are served under this URL prefix (/library/<path>), so a
+ * library folder can never shadow an app file (a folder named "src" or
+ * "dist" used to). Manifest URLs are root-relative; the manifest endpoint
+ * prefixes them and the endpoints taking URLs back accept either form.
+ */
+const LIBRARY_PREFIX = "library/";
+
+/** Root-relative form of a client URL ("library/a/b.wav" -> "a/b.wav"). */
+function libraryRel(url) {
+  const clean = String(url ?? "").replace(/^\/+/, "");
+  return clean.startsWith(LIBRARY_PREFIX) ? clean.slice(LIBRARY_PREFIX.length) : clean;
 }
 
-/** Folders that may receive uploaded custom audio (any content tab). */
-function audioRoots() {
-  return libraryRoots().map(({ name, fs }) => ({ fs, url: name }));
+/** Prefix every URL field of a manifest entry with the library mount. */
+function mountManifestEntry(c) {
+  const m = (u) => (u == null ? u : LIBRARY_PREFIX + u);
+  const out = { ...c };
+  if (out.url != null) out.url = m(out.url);
+  if (out.audioDir != null) out.audioDir = m(out.audioDir);
+  if (Array.isArray(out.audio)) out.audio = out.audio.map(m);
+  if (out.variants) {
+    out.variants = Object.fromEntries(
+      Object.entries(out.variants).map(([k, v]) => [k, { ...v, skel: m(v.skel), atlas: m(v.atlas) }])
+    );
+  }
+  return out;
 }
 
-/** True when `name` is a direct, non-hidden content-root folder. Decided by
- *  what exists on disk, NOT by a name pattern: library folders may contain
- *  spaces or non-ASCII characters (e.g. "Seek Girl III", "Black Market",
- *  Japanese titles), and every direct folder must be reachable. Traversal is
- *  still blocked by the containment check at the call site. */
+/**
+ * Resolve a root-relative path to an absolute path inside the library, or
+ * null when it would escape it.
+ */
+function resolveInsideLibrary(rel) {
+  const root = normalize(CONTENT_DIR).replace(/[\\/]+$/, "");
+  const target = normalize(join(root, rel));
+  return target === root || target.startsWith(root + sep) ? target : null;
+}
+
+/** True when `name` is a direct, non-hidden content-root folder (legacy
+ *  /<tab>/… URLs from scenes saved by earlier releases). */
 function isLibraryRoot(name) {
   if (!name || name.startsWith(".")) return false;
-  return libraryRoots().some((r) => r.name === name);
+  try {
+    return statSync(join(CONTENT_DIR, name)).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 const AUDIO_EXTS = [".wav", ".mp3", ".ogg", ".m4a"];
 const MAX_AUDIO_BYTES = 30 * 1024 * 1024;
 const BASE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_\-]*$/;
 
-/** Resolve a URL-ish folder like "assets/c010" to an absolute FS dir that is
- *  inside one of the content tabs. Returns null when invalid. */
+/** Resolve an asset folder URL ("library/characters/c010", or the
+ *  root-relative form) to an existing folder inside the library, or null. */
 function resolveAudioDir(urlFolder) {
-  const norm = String(urlFolder || "").replace(/^\/+/, "").replace(/\/+$/, "");
-  for (const root of audioRoots()) {
-    if (norm === root.url || norm.startsWith(root.url + "/")) {
-      const fsDir = join(root.fs, norm.slice(root.url.length).replace(/^\/+/, ""));
-      const resolved = normalize(fsDir);
-      if (resolved === root.fs || resolved.startsWith(root.fs + sep)) return fsDir;
-    }
+  const dir = resolveInsideLibrary(libraryRel(urlFolder).replace(/\/+$/, ""));
+  try {
+    return dir && statSync(dir).isDirectory() ? dir : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
 /** Read the raw request body (capped). */
@@ -193,8 +243,34 @@ const MIME = {
   ".woff2": "font/woff2",
 };
 
+/** Hostnames this loopback-only server answers to (DNS-rebinding guard). */
+const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * Reject requests that did not come from the editor itself: a foreign Host
+ * header (DNS rebinding) or, for state-changing methods, a cross-site
+ * Origin (any web page can fire a POST at 127.0.0.1).
+ */
+function isFromLocalEditor(req) {
+  const host = String(req.headers.host || "");
+  const hostname = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
+  if (!LOCAL_HOSTS.has(hostname.toLowerCase())) return false;
+  if (req.method === "GET" || req.method === "HEAD") return true;
+  const origin = req.headers.origin;
+  if (!origin || origin === "null") return !origin;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 const server = createServer(async (req, res) => {
   try {
+    if (!isFromLocalEditor(req)) {
+      res.writeHead(403, { "Content-Type": "text/plain" }).end("Forbidden");
+      return;
+    }
     const url = new URL(req.url, `http://${req.headers.host}`);
     let pathname = decodeURIComponent(url.pathname);
     if (pathname === "/") pathname = "/index.html";
@@ -220,14 +296,15 @@ const server = createServer(async (req, res) => {
       }
       const { fsPath, name } = await nextAudioName(folder, base, ext);
       await writeFile(fsPath, body);
-      const rel = `${url.searchParams.get("folder").replace(/^\/+|\/+$/g, "")}/${name}`;
+      const folderRel = libraryRel(url.searchParams.get("folder")).replace(/\/+$/, "");
+      const rel = LIBRARY_PREFIX + (folderRel ? `${folderRel}/${name}` : name);
       res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ path: rel, name }));
       return;
     }
 
     // Custom audio delete: removes a file from an asset folder.
     if (pathname === "/api/audio" && req.method === "DELETE") {
-      const target = String(url.searchParams.get("path") || "").replace(/^\/+/, "");
+      const target = libraryRel(url.searchParams.get("path"));
       const folder = resolveAudioDir(target.split("/").slice(0, -1).join("/"));
       const name = target.split("/").pop() || "";
       if (!folder || !AUDIO_EXTS.includes(extname(name).toLowerCase())) {
@@ -263,7 +340,23 @@ const server = createServer(async (req, res) => {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
       });
-      res.end(JSON.stringify({ characters, warnings }));
+      res.end(JSON.stringify({ characters: characters.map(mountManifestEntry), warnings, root: CONTENT_DIR }));
+      return;
+    }
+
+    // Library preview: what a folder would give WITHOUT switching to it, so
+    // the editor can show "found N characters" (or explain why nothing was
+    // found) before committing.
+    if (pathname === "/api/content/preview" && req.method === "GET") {
+      const dir = resolveLibraryDir(url.searchParams.get("dir"));
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+      if (!dir) {
+        res.end(JSON.stringify({ ok: false, error: "That folder does not exist." }));
+        return;
+      }
+      const { characters, warnings } = scanContentRoot(dir);
+      const tabs = [...new Set(characters.map((c) => c.tab))];
+      res.end(JSON.stringify({ ok: true, dir, items: characters.length, tabs, warnings }));
       return;
     }
 
@@ -288,6 +381,7 @@ const server = createServer(async (req, res) => {
             return;
           }
           CONTENT_DIR = target;
+          writeSettings({ contentDir: target === defaultContentDir() ? null : target });
           res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
           res.end(JSON.stringify({ ok: true, dir: CONTENT_DIR, defaultDir: defaultContentDir() }));
         } catch (err) {
@@ -372,14 +466,20 @@ const server = createServer(async (req, res) => {
       return;
     }
 
-    // Resolve inside ROOT only (no path traversal). Any direct folder of the
-    // content root is aliased from its name to <content>/<name>/, so every
-    // picker tab's assets are served under a stable URL prefix (/assets/…,
-    // /custom_assets/…, /live2d/… and anything the user adds later).
+    // Static files. /library/… is the content library; /cubism/… the
+    // user-supplied Cubism runtime; everything else the app itself. Legacy
+    // /<tab>/… URLs (scenes saved by earlier releases) still resolve into the
+    // library when no app file of that name exists.
     let fsPath;
-    // The Cubism runtime is referenced via the relative cubism/ path (matching
-    // the exported package layout); in the repo it lives under vendor/cubism.
-    if (pathname === "/cubism" || pathname.startsWith("/cubism/")) {
+    if (pathname.startsWith(`/${LIBRARY_PREFIX}`)) {
+      fsPath = resolveInsideLibrary(pathname.slice(LIBRARY_PREFIX.length + 1));
+      if (!fsPath) {
+        res.writeHead(403).end("Forbidden");
+        return;
+      }
+    } else if (pathname === "/cubism" || pathname.startsWith("/cubism/")) {
+      // Referenced via the relative cubism/ path (matching the exported
+      // package layout); in the repo it lives under vendor/cubism.
       fsPath = normalize(join(ROOT, "vendor", "cubism", pathname.slice("/cubism/".length)));
       const cubismRoot = join(ROOT, "vendor", "cubism");
       if (fsPath !== cubismRoot && !fsPath.startsWith(cubismRoot + sep)) {
@@ -387,19 +487,16 @@ const server = createServer(async (req, res) => {
         return;
       }
     } else {
+      fsPath = normalize(join(ROOT, pathname));
+      if (!fsPath.startsWith(ROOT) && !fsPath.startsWith(ROOT.replace(/\/$/, ""))) {
+        res.writeHead(403).end("Forbidden");
+        return;
+      }
       const firstSlash = pathname.indexOf("/", 1);
       const prefix = pathname.slice(1, firstSlash === -1 ? undefined : firstSlash);
-      if (pathname !== "/" && isLibraryRoot(prefix)) {
-        const contentRoot = join(CONTENT_DIR, prefix);
-        const rel = firstSlash === -1 ? "" : pathname.slice(firstSlash + 1);
-        fsPath = normalize(join(contentRoot, rel));
-        if (fsPath !== contentRoot && !fsPath.startsWith(contentRoot + sep)) {
-          res.writeHead(403).end("Forbidden");
-          return;
-        }
-      } else {
-        fsPath = normalize(join(ROOT, pathname));
-        if (!fsPath.startsWith(ROOT) && !fsPath.startsWith(ROOT.replace(/\/$/, ""))) {
+      if (!existsSync(fsPath) && isLibraryRoot(prefix)) {
+        fsPath = resolveInsideLibrary(pathname.slice(1));
+        if (!fsPath) {
           res.writeHead(403).end("Forbidden");
           return;
         }
@@ -427,7 +524,9 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
+// Loopback only: the API can read any folder the user points it at, so it
+// must never be reachable from the network.
+server.listen(PORT, "127.0.0.1", () => {
   console.log(`Spinal Board dev server: http://127.0.0.1:${PORT}/`);
   console.log(`Content root: ${CONTENT_DIR}`);
 });

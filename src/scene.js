@@ -59,7 +59,7 @@ export class SceneController {
   /**
    * @param {HTMLCanvasElement} canvas the shared stage canvas
    * @param {HTMLElement} stageEl element that receives the background style
-   * @param {Array} characters manifest entries (from loadCharacters())
+   * @param {Array} characters manifest entries (from loadLibrary())
    * @param {{persist?: boolean}} [options] set persist:false for read-only use
    */
   constructor(canvas, stageEl, characters, options = {}) {

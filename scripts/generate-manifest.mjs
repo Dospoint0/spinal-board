@@ -14,14 +14,13 @@
  * Honors LWPG_CONTENT like scripts/serve.mjs.
  */
 import { writeFileSync } from "node:fs";
-import { join, normalize } from "node:path";
+import { isAbsolute, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanContentRoot } from "./scan-assets.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
-const CONTENT_DIR = process.env.LWPG_CONTENT
-  ? normalize(join(ROOT, process.env.LWPG_CONTENT))
-  : join(ROOT, "content");
+const env = process.env.LWPG_CONTENT;
+const CONTENT_DIR = env ? normalize(isAbsolute(env) ? env : join(ROOT, env)) : join(ROOT, "content");
 const OUT = new URL("../src/manifest.js", import.meta.url).pathname;
 
 const { characters, warnings } = scanContentRoot(CONTENT_DIR);

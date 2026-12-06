@@ -15,11 +15,13 @@
  *   - Port: 8080 by default, next free port if busy.
  *   - Single instance; window closes the app, which stops the server child.
  *
- * No preload/IPC is needed for V1: audio upload, scene save and export all go
- * through the existing HTTP endpoints, and "Open folder" is served the same
- * way (cmd /c start on Windows).
+ * Audio upload, scene save, library switching and export all go through the
+ * HTTP endpoints. The preload (electron/preload.cjs) adds only what a browser
+ * page cannot do: a native folder dialog and the real path of a file or
+ * folder dropped onto the window. The chosen library is remembered by the
+ * server in <userData>/settings.json.
  */
-const { app, BrowserWindow, dialog } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
 const net = require("node:net");
@@ -39,6 +41,8 @@ const SERVER_ENTRY = path.join(ROOT, "scripts", "serve.mjs");
 if (!app.isPackaged) {
   app.setPath("userData", path.join(app.getPath("appData"), "spinal-board-dev"));
 }
+// Tests run the shell against a throwaway profile.
+if (process.env.LWPG_USER_DATA) app.setPath("userData", path.resolve(process.env.LWPG_USER_DATA));
 
 let mainWindow = null;
 let serverChild = null;
@@ -84,11 +88,11 @@ function resolveUserDirs() {
         "GIFs, videos and audio. Every DIRECT folder under this one becomes a",
         "picker tab in the editor (e.g. put a folder named `characters` here).",
         "",
-        "You can also point the editor at another library folder from the",
-        "Add character picker (\"Library folder…\"): type/paste the absolute",
-        "path of a folder whose subfolders hold assets — the choice is",
-        "remembered for the next launch. Nothing here is ever distributed:",
-        "exports copy only the files a scene references. See the app's",
+        "You can also use any other folder as your library: in the editor,",
+        "click \"Choose folder…\" (Add character → Library bar) or drag the",
+        "folder onto the window. The choice is remembered for the next launch.",
+        "Nothing here is ever distributed: exports copy only the files a scene",
+        "references. See the app's",
         "documentation for the full folder rules.",
         "",
       ].join("\n")
@@ -146,6 +150,7 @@ function startServer(port, dirs) {
   };
   if (dirs.content) env.LWPG_CONTENT = dirs.content;
   if (dirs.exports) env.LWPG_EXPORTS = dirs.exports;
+  env.LWPG_SETTINGS = path.join(app.getPath("userData"), "settings.json");
 
   const child = spawn(process.execPath, [SERVER_ENTRY, String(port)], {
     env,
@@ -162,6 +167,24 @@ function startServer(port, dirs) {
   });
   return child;
 }
+
+/* ------------------------------------------------------------------ *
+ * IPC (see electron/preload.cjs)
+ * ------------------------------------------------------------------ */
+
+/** Native folder dialog for choosing the content library. */
+ipcMain.handle("library:pick-folder", async (event, startDir) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  const defaultPath =
+    typeof startDir === "string" && startDir && fs.existsSync(startDir) ? startDir : app.getPath("documents");
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: "Choose your library folder",
+    buttonLabel: "Use this folder",
+    defaultPath,
+    properties: ["openDirectory", "dontAddToRecent"],
+  });
+  return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
+});
 
 /* ------------------------------------------------------------------ *
  * Window + lifecycle
@@ -181,9 +204,34 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      preload: path.join(__dirname, "preload.cjs"),
     },
   });
   mainWindow.once("ready-to-show", () => mainWindow?.show());
+
+  // The window only ever shows the local editor. Links to anything else open
+  // in the user's browser instead of inside the app (where they would also
+  // get the preload bridge).
+  const isAppUrl = (url) => {
+    try {
+      const u = new URL(url);
+      return u.hostname === "127.0.0.1" && Number(u.port) === serverPort;
+    } catch {
+      return false;
+    }
+  };
+  const openOutside = (url) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url).catch(() => {});
+  };
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (!isAppUrl(url)) openOutside(url);
+    return { action: "deny" };
+  });
+  mainWindow.webContents.on("will-navigate", (ev, url) => {
+    if (isAppUrl(url)) return;
+    ev.preventDefault();
+    openOutside(url);
+  });
   mainWindow.on("closed", () => {
     mainWindow = null;
   });

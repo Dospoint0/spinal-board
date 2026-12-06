@@ -1,31 +1,39 @@
 /**
  * Loads the character manifest.
  *
- * Primary source: the dev server's dynamic `api/manifest` endpoint, which
- * scans the content root (assets/ folders) on every request — newly added
- * folders show up on the next page load with no manual step. When the content
- * root is switched at runtime (see main.js + POST /api/content), the manifest
- * describes the CURRENT root, including an empty one (an empty library is a
- * valid state and must NOT fall back to the bundled manifest).
+ * Primary source: the local server's dynamic `api/manifest` endpoint, which
+ * scans the current library folder on every request — newly added folders
+ * show up on the next page load with no manual step. An empty library is a
+ * valid state and must NOT fall back to the bundled manifest.
  *
  * Fallback: the bundled src/manifest.js (generated), used only when the app is
- * served WITHOUT the API (plain static hosting, packaged Wallpaper Engine
- * wallpaper) — i.e. when the fetch fails or returns no characters array.
+ * served WITHOUT the API (plain static hosting) — i.e. when the fetch fails or
+ * returns no characters array.
  */
 import { CHARACTERS as BUNDLED_CHARACTERS } from "./manifest.js";
 
 /**
- * @returns {Promise<Array<{id: string, name: string, variants: object}>>}
+ * @returns {Promise<{characters: Array<object>, root: string|null, warnings: string[], live: boolean}>}
+ *   `root` is the library folder the server scanned (null without a server),
+ *   `warnings` lists files the scanner skipped, `live` is false when the
+ *   bundled fallback was used.
  */
-export async function loadCharacters() {
+export async function loadLibrary() {
   try {
     const res = await fetch("api/manifest", { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
-      if (Array.isArray(data.characters)) return data.characters;
+      if (Array.isArray(data.characters)) {
+        return {
+          characters: data.characters,
+          root: typeof data.root === "string" ? data.root : null,
+          warnings: Array.isArray(data.warnings) ? data.warnings : [],
+          live: true,
+        };
+      }
     }
   } catch {
     // No API (static deployment) — fall through to the bundled manifest.
   }
-  return BUNDLED_CHARACTERS;
+  return { characters: BUNDLED_CHARACTERS, root: null, warnings: [], live: false };
 }

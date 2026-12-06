@@ -477,25 +477,86 @@ body.panel-collapsed .panel-open {
   flex: 0 0 auto;
 }
 
-/* Folder control next to the search box. */
-.picker-folder-btn {
-  flex: 0 0 auto;
+/* Library bar: the folder the picker reads + how to change it. */
+.picker-library {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
   font-size: 12px;
-  padding: 4px 10px;
+  background: var(--panel-2);
 }
 
-/* Content-folder row (revealed by the "Library folder…" button). */
+.picker-library-label {
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+
+.picker-library-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl; /* keep the end of a long path (the folder name) visible */
+  text-align: left;
+  color: var(--text);
+}
+
+.picker-library-actions {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.picker-library-actions button {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+
+/* Quiet text-style buttons (secondary actions). */
+button.picker-link-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-dim);
+}
+
+button.picker-link-btn:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+button.picker-library-warn {
+  color: #e8b44f;
+  flex: 0 0 auto;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+
+.picker-library-warn.hidden,
+.picker-library-actions button.hidden {
+  display: none;
+}
+
+/* Path entry row (revealed by "Paste path", or "Choose folder…" in the
+   browser build where there is no native dialog). */
 .picker-folder-row {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
 
-.picker-folder-row label {
-  color: var(--text-dim);
-  flex: 0 0 auto;
+.picker-folder-row.hidden {
+  display: none;
 }
 
 #picker-folder-input {
@@ -515,12 +576,156 @@ body.panel-collapsed .panel-open {
 }
 
 .picker-folder-status {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+  white-space: pre-line;
+}
+
+.picker-folder-status.error {
+  color: #ff8a80;
+}
+
+.picker-folder-status.hidden,
+.picker-warnings.hidden {
+  display: none;
+}
+
+.picker-warnings {
+  margin: 0;
+  padding: 6px 12px;
+  max-height: 120px;
+  overflow: auto;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
   color: var(--text-dim);
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre-wrap;
+}
+
+/* Empty library: explain what the app looks for and offer the folder dialog. */
+.library-empty {
+  padding: 28px 32px;
+  max-width: 640px;
+  margin: 0 auto;
+  color: var(--text);
+  line-height: 1.5;
+  overflow: auto;
+}
+
+.library-empty h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.library-empty p {
+  margin: 0 0 10px;
+  color: var(--text-dim);
+}
+
+.library-empty code {
+  font-size: 12px;
+  background: var(--panel-2);
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: var(--text);
+}
+
+.library-empty ul {
+  margin: 0 0 16px;
+  padding-left: 18px;
+  color: var(--text-dim);
+}
+
+.library-empty li {
+  margin: 3px 0;
+}
+
+.library-empty-path {
+  word-break: break-all;
+  font-size: 12px;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  padding: 7px 14px;
+  font-weight: 600;
+}
+
+button.primary:hover {
+  filter: brightness(1.1);
+}
+
+/* Empty stage guide. */
+.stage-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.stage-empty.hidden {
+  display: none;
+}
+
+.stage-empty-card {
+  pointer-events: auto;
+  max-width: 420px;
+  padding: 24px 28px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.stage-empty-card h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  color: var(--text);
+}
+
+.stage-empty-card p {
+  margin: 0 0 14px;
+}
+
+.stage-empty-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+/* Drag-a-folder overlay. */
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 14, 22, 0.7);
+  pointer-events: none;
+}
+
+.drop-overlay.hidden {
+  display: none;
+}
+
+.drop-overlay-card {
+  padding: 28px 40px;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 600;
 }
 
 /* Character picker tabs (built by main.js: one per content folder). Shared by

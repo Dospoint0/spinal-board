@@ -17,9 +17,9 @@
  *   4. the first character in the manifest (default)
  */
 import { createWallpaperScene, attachWallpaperInput } from "./wallpaper-core.js";
-import { loadCharacters } from "./manifest-loader.js";
+import { loadLibrary } from "./manifest-loader.js";
 
-const CHARACTERS = await loadCharacters();
+const { characters: CHARACTERS } = await loadLibrary();
 const { scene } = createWallpaperScene(CHARACTERS);
 
 const params = new URLSearchParams(location.search);

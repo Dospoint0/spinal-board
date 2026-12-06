@@ -32,6 +32,7 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -86,6 +87,24 @@ function remapUrl(url) {
 }
 
 const isDir = (p) => statSync(p).isDirectory();
+
+/**
+ * Texture page file names listed in a Spine .atlas: a page header is a line
+ * naming an image file (no "key: value" pair). Works for the 3.x and 4.x
+ * atlas formats; returns [] when the file cannot be read.
+ */
+function atlasPages(atlasPath) {
+  let text;
+  try {
+    text = readFileSync(atlasPath, "utf8");
+  } catch {
+    return [];
+  }
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.includes(":") && /\.(png|jpe?g|webp|ktx2?|basis)$/i.test(l));
+}
 
 /** Copy every file of a folder tree (recursively, no hidden entries). */
 function copyTree(srcDir, destDir) {
@@ -183,10 +202,12 @@ export async function buildPackage(opts) {
       if (!v) return null;
       const skel = queueCopy(join(contentDir, v.skel));
       const atlas = queueCopy(join(contentDir, v.atlas));
-      // Textures + other support files live next to the skeleton; audio
-      // siblings (per-asset voice lines) go to the audio/ tree.
-      queueFolderFiles(v.skel, false);
-      queueFolderFiles(v.skel, true);
+      // Texture pages named by the atlas (a folder may hold many skeletons,
+      // so copying the whole folder would drag them all along). Atlases
+      // whose pages cannot be read fall back to every non-audio sibling.
+      const pages = atlasPages(join(contentDir, v.atlas));
+      const copiedPages = pages.map((p) => queueCopy(join(contentDir, dirname(v.atlas), p))).filter(Boolean);
+      if (!copiedPages.length) queueFolderFiles(v.skel, false);
       const audio = (char.audio || [])
         .map((u) => queueCopy(join(contentDir, u)))
         .filter(Boolean);
@@ -238,7 +259,8 @@ export async function buildPackage(opts) {
     // (snippet playback falls back to it when the file is no longer on the
     // sprite's manifest audio list).
     if (copy.audioSnippet && copy.audioSnippet.file) {
-      const f = String(copy.audioSnippet.file).replace(/^\/+/, "");
+      // The editor's URLs carry the server's /library/ mount; strip it.
+      const f = String(copy.audioSnippet.file).replace(/^\/+/, "").replace(/^library\//, "");
       if (existsSync(join(contentDir, f))) {
         copy.audioSnippet = { ...copy.audioSnippet, file: queueCopy(join(contentDir, f)) };
       }
@@ -261,7 +283,7 @@ export async function buildPackage(opts) {
   }
 
   // ---- Runtime (Spine runtimes are ours; copy when the scene uses Spine) --
-  // All four supported runtimes are copied (3.7.94/3.8.95/4.0.31/4.1.56) —
+  // Every supported runtime is copied (3.7.94/3.8.95/4.0.31/4.1.56/4.2.120) —
   // the bundled wallpaper runtime picks the right one from each skeleton's
   // version header at load time, mirroring the editor.
   const spineScripts = [];
@@ -271,6 +293,7 @@ export async function buildPackage(opts) {
       "spine-3.8.95",
       "spine-4.0.31",
       "spine-4.1.56",
+      "spine-4.2.120",
     ]) {
       const src = join(ROOT, "vendor", file, "spine-webgl.global.js");
       const dest = join(folder, "runtime", `${file}.js`);
@@ -512,7 +535,7 @@ export function openInFileManager(absPath) {
     platform === "darwin"
       ? ["open", [absPath]]
       : platform === "win32"
-        ? ["cmd", ["/c", "start", "", absPath]]
+        ? ["explorer.exe", [absPath]] // no cmd.exe parsing of "&", "^", … in names
         : ["xdg-open", [absPath]];
   try {
     const child = spawn(cmd[0], cmd[1], { detached: true, stdio: "ignore" });

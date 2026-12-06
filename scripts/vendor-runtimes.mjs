@@ -7,12 +7,13 @@
  *   - Spine 3.8.x (binary .skel, JSON) -> spine-webgl 3.8.95 (window.spine38)
  *   - Spine 4.0.x (binary .skel)       -> spine-webgl 4.0.31 (window.spine40)
  *   - Spine 4.1.x (binary .skel)       -> spine-webgl 4.1.56 (window.spine41)
+ *   - Spine 4.2.x (binary .skel, JSON) -> spine-webgl 4.2.120 (window.spine42)
  *
  * The binary formats differ between major versions and neither runtime
  * branches on the skeleton version, so each .skel must be decoded by the
  * runtime matching its version header. This script therefore vendors each
  * runtime and wraps each bundle in a function scope so the `spine` globals do
- * not collide; the browser gets window.spine37/spine38/spine40/spine41.
+ * not collide; the browser gets window.spine37/spine38/spine40/spine41/spine42.
  *
  * 4.x runtimes are fetched from npm (@esotericsoftware/spine-webgl).
  * 3.x runtimes never shipped on npm — they are fetched from the built output
@@ -23,7 +24,7 @@
  *   - spine-webgl.global.js (wrapper -> window.spineXX)
  *   - LICENSE
  *
- * Usage: node scripts/vendor-runtimes.mjs
+ * Usage: node scripts/vendor-runtimes.mjs [version …]   (default: all)
  * Requires network access (registry.npmjs.org + raw.githubusercontent.com).
  */
 import { execFileSync } from "node:child_process";
@@ -49,6 +50,7 @@ const RUNTIMES = [
   },
   { version: "4.0.31", global: "spine40", source: "npm", expect: ["SkeletonBinary", "TextureAtlas", "SceneRenderer", "AssetManager"] },
   { version: "4.1.56", global: "spine41", source: "npm", expect: ["SkeletonBinary", "TextureAtlas", "SceneRenderer", "AssetManager"] },
+  { version: "4.2.120", global: "spine42", source: "npm", expect: ["SkeletonBinary", "TextureAtlas", "SceneRenderer", "Physics"] },
 ];
 
 const NPM_TARBALLS = {
@@ -129,5 +131,6 @@ ${raw
   console.log(`vendored spine-${version} -> vendor/spine-${version}/ (global window.${global})`);
 }
 
-for (const entry of RUNTIMES) await build(entry);
+const only = process.argv.slice(2);
+for (const entry of RUNTIMES) if (!only.length || only.includes(entry.version)) await build(entry);
 console.log("done");

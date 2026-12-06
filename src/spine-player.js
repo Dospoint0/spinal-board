@@ -574,7 +574,7 @@ export class SpineModel {
   _computeBounds() {
     const s = this.skeleton;
     s.setToSetupPose();
-    s.updateWorldTransform();
+    s.updateWorldTransform(this._physics("reset"));
     const offset = new this.runtime.Vector2();
     const size = new this.runtime.Vector2();
     s.getBounds(offset, size);
@@ -591,7 +591,15 @@ export class SpineModel {
     if (!this.state || !this.skeleton || this.paused || !this.playing) return;
     this.state.update(delta);
     this.state.apply(this.skeleton);
-    this.skeleton.updateWorldTransform();
+    // 4.2 physics constraints advance on the skeleton's own clock; older
+    // runtimes ignore both the clock and the extra argument.
+    this.skeleton.update?.(delta);
+    this.skeleton.updateWorldTransform(this._physics("update"));
+  }
+
+  /** Spine 4.2 Physics mode (`update`/`reset`), undefined on older runtimes. */
+  _physics(mode) {
+    return this.runtime?.Physics?.[mode];
   }
 
   /**
