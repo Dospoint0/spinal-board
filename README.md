@@ -3,7 +3,7 @@
 Build custom animated desktop wallpapers from **your own** characters and media, then export one
 self-contained interactive wallpaper that runs in **Lively Wallpaper**, **Octos** and **Wallpaper Engine**.
 
-Compose Spine skeletons plus images/GIFs/videos on a stage, give each element its animation, click/hold
+Compose Spine skeletons (3.7–4.2) plus images/GIFs/videos on a stage, give each element its animation, click/hold
 reaction and audio, and export an **offline, interactive** wallpaper folder — the scene is baked in, so it
 works with no account, network or extra files.
 
@@ -15,42 +15,67 @@ works with no account, network or extra files.
 ## Install & run
 
 - **Windows app** — run the installer (`Spinal-Board-Setup-*.exe`). On first launch it creates
-  `Documents\SpinalBoard\` with a `content` folder ready for your library.
+  `Documents\SpinalBoard\` with a `content` folder, and asks you to choose your library folder.
 - **From source** — Node.js 20+, then:
 
   ```bash
-  npm install
-  npm run electron     # opens the editor window (the app)
-  # or: npm run serve  # browser version at http://127.0.0.1:8080
+  pnpm install
+  pnpm run electron     # opens the editor window (the app)
+  # or: pnpm run serve  # browser version at http://127.0.0.1:8080
+  pnpm test             # e2e tests (downloads public Spine samples once into .fixtures/)
   ```
 
 ---
 
 ## Your content library
 
-The app reads all characters/assets from a **content folder**. It shows one **tab per folder**:
+Spinal Board reads characters and media from a **library folder** on your computer. Nothing is copied
+or uploaded — the app just reads the folder you choose.
+
+**Choosing your library**
+
+- On first launch the stage shows **Choose library folder…** — click it and pick the folder you
+  downloaded or extracted (for example the folder holding your Spine characters).
+- Later, open **＋ Add character** and use **Choose folder…** in the *Library* bar, or simply
+  **drag a folder onto the window**.
+- The app tells you what it found before switching ("12 items in 3 tabs"), or why it found nothing.
+  Your choice is remembered for the next launch. **Default** goes back to
+  `Documents\SpinalBoard\content`.
+
+**What it looks for**
+
+- **Spine** skeletons — a `.skel` (or Spine `.json`) next to an `.atlas` with the same name, plus the
+  `.png` texture(s) the atlas lists. Spine **3.7, 3.8, 4.0, 4.1 and 4.2** exports are supported.
+  Unity-style `name.skel.bytes` + `name.atlas.txt` work too.
+- **Images / GIFs / videos** (PNG/JPEG/WebP/GIF, WebM/MP4) — each file is one item. Keep them in
+  folders *without* skeletons: files next to a skeleton are treated as its textures.
+- **Audio** (WAV/MP3/OGG/M4A) named after a character (`<name>_00.wav`, `_01`, …) becomes that
+  element's voice lines.
+- **Live2D** (`.model3.json`) — experimental, see Notes.
+
+**Any of these folder layouts work**
 
 ```
-Documents\SpinalBoard\content\     (source builds: ./content)
-├── characters\        → "Characters" tab
-├── media\             → "Media" tab
-└── live2d\            → "Live2D" tab (experimental — see Notes)
+BD2 Spines\                    a pack of character folders → one tab
+├── char000101\char000101.skel (+ .atlas, .png)
+└── char000102\char000102.skel …
+
+char000101\                    a single character → one item
+
+rips\a.skel, rips\b.skel …     loose skeletons → one item each
+
+content\                       a library of tabs: every folder of folders
+├── characters\c312\c312_00.skel    becomes a tab ("Characters", "Media", …)
+└── media\clip.webm
 ```
 
-Rules in short:
+A character folder can hold **variants**: `c312\aim\c312_aim_00.skel` (subfolder) or
+`c312\c312_cover_00.skel` (next to the base) show up as variants *aim* / *cover*.
 
-- **One folder inside the content folder = one picker tab** (named after the folder).
-- **A character = a folder holding its own skeleton**, e.g. a Spine character `c312` containing
-  `c312_00.skel` + `c312_00.atlas` + its textures. Subfolders like `aim\` or `cover\` holding
-  `<name>_<variant>_00.skel` become extra variants.
-- **Images / GIFs / videos** (PNG/JPEG/WebP/GIF, WebM/MP4): each file is one item. Put them in folders
-  with **no skeleton** — files sitting next to a skeleton are treated as that skeleton's textures.
-- **Audio** (WAV/MP3/OGG/M4A) placed next to a character (`<name>_00.wav`, `_01`, …) becomes that
-  element's selectable voice lines.
+If something is skipped (for example a `.skel` without its `.atlas`), the Library bar shows
+**⚠ N skipped** — click it to see why.
 
-**Using a different library?** Open **＋ Add character → Library folder…**, paste the path of another
-folder whose subfolders hold assets, and press **Use folder** — the app remembers your choice for the
-next launch. *(Advanced: launch with `LWPG_CONTENT` / `LWPG_EXPORTS` to override the default folders.)*
+*(Advanced: launch with `LWPG_CONTENT` / `LWPG_EXPORTS` to override the default folders.)*
 
 ---
 

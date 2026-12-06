@@ -1,6 +1,6 @@
 {
   "name": "spinal-board",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "author": "Spinal Board",
   "description": "Spinal Board — live wallpaper creator with spine support: compose a live wallpaper scene from mixed animated assets and export one interactive folder for Wallpaper Engine, Lively and Octos, plus a Windows desktop app (Electron).",

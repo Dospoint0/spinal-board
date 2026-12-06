@@ -11,7 +11,7 @@ committed).
 | --------- | ---- | ------- | -------------- |
 | [esbuild](https://esbuild.github.io/) | bundling (dev-time) | MIT | dev dependency |
 | [Electron](https://www.electronjs.org/) | desktop app shell (V1 Windows app) | MIT (Electron); its bundled Chromium/Node/V8 components carry their own permissive licenses (BSD/MIT-style) | dev dependency; the installed app IS an Electron app (NSIS package) |
-| [Spine Runtimes](http://esotericsoftware.com/) `spine-webgl` 4.0.31 + 4.1.56 | Spine .skel decoding/rendering | Spine Runtime License (free use incl. commercial apps; redistribution requires keeping the license notice) | vendored under `vendor/spine-4.0.31/`, `vendor/spine-4.1.56/`; each has its own `LICENSE`. **Exported wallpaper packages copy these runtimes into `runtime/` together with their `LICENSE.txt` files.** |
+| [Spine Runtimes](http://esotericsoftware.com/) `spine-webgl` 3.7.94, 3.8.95, 4.0.31, 4.1.56, 4.2.120 | Spine .skel/.json decoding/rendering | Spine Runtime License (free use incl. commercial apps; redistribution requires keeping the license notice) | vendored under `vendor/spine-<version>/`; each has its own `LICENSE`. **Exported wallpaper packages copy these runtimes into `runtime/` together with their `LICENSE.txt` files.** |
 | [gifuct-js](https://github.com/matt-way/gifuct-js) | animated GIF decoding | MIT | npm dependency, bundled |
 | [wavesurfer.js](https://wavesurferjs.org/) | audio waveform UI (editor only) | BSD-3-Clause | npm dependency, editor bundle only |
 | [Playwright](https://playwright.dev/) | e2e tests (dev-time) | Apache-2.0 | dev dependency |
@@ -27,4 +27,8 @@ committed).
   feature of this project.
 - **User content** (`content/`): all Spine/Live2D/media/audio assets are
   user-local. Exports copy only the referenced files.
+- **Test fixtures**: the e2e tests download Esoteric Software's public
+  `spineboy` example exports (from the spine-runtimes repository) into the
+  git-ignored `.fixtures/` folder at test time; they are never committed or
+  packaged. `tests/fixtures/media/` holds tiny generated sample media.
 - No other third-party binaries or asset packs are distributed.
