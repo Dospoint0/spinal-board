@@ -12,7 +12,7 @@ test("scenes isolate sprites and layers; rename/delete work", async ({ page }) =
 
   // Give the first scene sprites, then create a NEW EMPTY scene — none of the
   // current sprites may carry over.
-  await evalIn(page, `(() => { window.__spineViewer.addSprite("c313-2"); return true; })()`);
+  await evalIn(page, `(() => { window.__spineViewer.addSprite("hero41"); return true; })()`);
   await waitTruthy(page, `window.__spineViewer.sprites().length >= 2`);
   const before = await evalIn(page, `window.__spineViewer.sprites().length`);
 
@@ -24,7 +24,7 @@ test("scenes isolate sprites and layers; rename/delete work", async ({ page }) =
   expect(before).toBeGreaterThanOrEqual(2);
 
   // Put a sprite + its own layer into the empty scene.
-  await evalIn(page, `window.__spineViewer.selectCharacter("c313-2"); true`);
+  await evalIn(page, `window.__spineViewer.selectCharacter("hero41"); true`);
   await waitTruthy(page, `window.__spineViewer.player?.skeleton`);
   await evalIn(page, `window.__spineViewer.layers.add("Scene-2 layer"); true`);
 

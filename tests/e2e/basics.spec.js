@@ -24,9 +24,9 @@ test("picker: search, media subtab, image/video/gif sprites", async ({ page }) =
   await page.click("#add-char-btn");
   await expect(page.locator("#picker")).toBeVisible();
 
-  // Default tab is the first alphabetical library tab ("assets"); searching
-  // for "313" must narrow the visible cells to the single assets c313 entry.
-  await page.fill("#picker-search", "313");
+  // Default tab is the first alphabetical library tab ("characters");
+  // searching for "hero41" must narrow the visible cells to that one entry.
+  await page.fill("#picker-search", "hero41");
   await expect
     .poll(() => page.locator('.picker-cell:not([style*="display: none"])').count())
     .toBeGreaterThanOrEqual(1);

@@ -12,7 +12,8 @@ import { existsSync, readdirSync, statSync, rmSync, readFileSync } from "node:fs
 import { join } from "node:path";
 import { bootEditor, evalIn, waitTruthy, renderedPixels } from "./helpers.js";
 
-const EXPORTS = join(process.cwd(), "exports");
+// The test server exports here (playwright.config.mjs sets LWPG_EXPORTS).
+const EXPORTS = join(process.cwd(), ".fixtures", "exports");
 
 function newestExport() {
   if (!existsSync(EXPORTS)) return null;
@@ -65,7 +66,8 @@ test("exports one combined folder (WE + Octos) + .zip that plays back statically
   // The default boot sprite is an assets skeleton — copied into assets/.
   const assetFiles = readdirSync(root).length > 0;
   expect(assetFiles).toBe(true);
-  // Image sprite copied; nothing from an unreferenced tab (e.g. BD2) may leak.
+  // Image sprite copied; nothing from an unreferenced tab may leak, and only
+  // the variant in use travels (not its sibling skeletons).
   const walk = (d, acc = []) => {
     for (const f of readdirSync(d)) {
       const p = join(d, f);
@@ -76,7 +78,10 @@ test("exports one combined folder (WE + Octos) + .zip that plays back statically
   };
   const files = walk(root).map((p) => p.slice(root.length + 1).split("\\").join("/"));
   expect(files.some((f) => f.endsWith("sample.png") && f.startsWith("assets/"))).toBe(true);
-  expect(files.some((f) => f.includes("BD2"))).toBe(false);
+  expect(files.some((f) => f.includes("packs/") || f.includes("legacy/"))).toBe(false);
+  expect(files.some((f) => f.endsWith("hero40_00.skel"))).toBe(true);
+  expect(files.some((f) => f.endsWith("spineboy.png"))).toBe(true);
+  expect(files.some((f) => f.includes("hero40_cover_00") || f.includes("/aim/"))).toBe(false);
 
   // project.json declares the web wallpaper entry = index.html.
   const project = JSON.parse(readFileSync(rel("project.json"), "utf8"));
@@ -94,7 +99,7 @@ test("exports one combined folder (WE + Octos) + .zip that plays back statically
   expect(statSync(zipPath).size).toBeGreaterThan(0);
 
   // Load the exported wallpaper: fully static, renders, no page errors.
-  await page.goto(`/exports/${encodeURIComponent(folder)}/index.html`);
+  await page.goto(`/.fixtures/exports/${encodeURIComponent(folder)}/index.html`);
   await page.waitForFunction(() => window.__lwpg && window.__lwpg.ready === true, undefined, { timeout: 40000 });
   const drawn = await evalIn(page, `(() => { const st = window.__lwpg.stage; st.renderOnce(); return st.canvasPixels().drawn; })()`);
   expect(drawn).toBeGreaterThan(500);

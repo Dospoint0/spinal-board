@@ -1,78 +1,78 @@
 /**
- * Spine playback semantics (Playwright migration, Phase 4): version dispatch,
- * variant loading + defaults, click/hold behaviour. Uses the two dev fixture
- * characters (the assets/c312 + c313 skeletons, which also exist in Nikke —
- * ids may be "c312"/"c313" or deduped to "c312-2"/"c313-2").
+ * Spine playback semantics: version dispatch, variant loading + defaults,
+ * click/hold behaviour. Uses the fixture library's public spineboy exports
+ * (scripts/fetch-fixtures.mjs): hero40 (Spine 4.0, with aim/cover variants),
+ * hero41 (4.1), hero42 (4.2), boy38 (3.8 binary) and boy37 (3.7 JSON).
  */
 import { test, expect } from "playwright/test";
-import { bootEditor, evalIn, waitTruthy } from "./helpers.js";
+import { bootEditor, evalIn, renderedPixels, waitTruthy } from "./helpers.js";
 
-/** Resolve the fixture ids from the live manifest (312 -> Spine 4.0, 313 -> 4.1). */
-async function fixtureId(page, stem) {
-  const ids = await evalIn(
-    page,
-    `window.__spineViewer.CHARACTERS.filter((c) => c.id === "c${stem}" || c.id.startsWith("c${stem}-")).map((c) => c.id)`
-  );
-  // Prefer the base name (Nikke copy), else the deduped assets copy.
-  return ids.includes(`c${stem}`) ? `c${stem}` : ids[0];
-}
+const EXPECTED = {
+  hero40: { version: "4.0.31", anims: 11 },
+  hero41: { version: "4.1.17", anims: 11 },
+  hero42: { version: /^4\.2\./, anims: 11 },
+  boy38: { version: /^3\.8\./, anims: 11 },
+  boy37: { version: /^3\.7\./, anims: 7 },
+};
+/** spineboy-ess (the aim/cover variants) has 8 animations. */
+const VARIANT_ANIMS = 8;
 
-const EXPECTED = { 312: { version: "4.0.47", anims: 9 }, 313: { version: "4.1.20", anims: 15 } };
-const VARIANTS = { aim: 7, cover: 6 };
-
-async function loadFixture(page, stem) {
-  const id = await fixtureId(page, stem);
-  expect(id, `fixture ${stem} present`).toBeTruthy();
+/** Select a fixture and wait until ITS skeleton (by version) is loaded. */
+async function loadFixture(page, id) {
   await evalIn(page, `window.__spineViewer.selectCharacter(${JSON.stringify(id)}); true`);
+  const v = EXPECTED[id].version;
+  const check = v instanceof RegExp ? `${v}.test(ver)` : `ver === ${JSON.stringify(v)}`;
   await waitTruthy(
     page,
-    `window.__spineViewer.player?.skeleton && window.__spineViewer.player.skeleton.data.version === ${JSON.stringify(EXPECTED[stem].version)}`
+    `(() => { const v = window.__spineViewer; const s = v.sprites().find((x) => x.id === v.activeId);
+      const ver = v.player?.skeleton?.data.version; return s?.characterId === ${JSON.stringify(id)} && !!ver && ${check}; })()`
   );
   return id;
 }
 
-test("fixture versions and animation counts (4.0.x + 4.1.x)", async ({ page }) => {
+test("every supported Spine version loads (3.7 JSON, 3.8, 4.0, 4.1, 4.2)", async ({ page }) => {
   await bootEditor(page);
-  await loadFixture(page, 313);
-  expect(await evalIn(page, `window.__spineViewer.player.animationNames.length`)).toBe(EXPECTED[313].anims);
-  await loadFixture(page, 312);
-  expect(await evalIn(page, `window.__spineViewer.player.animationNames.length`)).toBe(EXPECTED[312].anims);
+  for (const [id, exp] of Object.entries(EXPECTED)) {
+    await loadFixture(page, id);
+    const version = await evalIn(page, `window.__spineViewer.player.skeleton.data.version`);
+    if (exp.version instanceof RegExp) expect(version).toMatch(exp.version);
+    else expect(version).toBe(exp.version);
+    expect(await evalIn(page, `window.__spineViewer.player.animationNames.length`), id).toBe(exp.anims);
+    expect(await renderedPixels(page), `${id} draws`).toBeGreaterThan(500);
+  }
   expect(await evalIn(page, `window.__spineViewer.player.currentAnimation`)).toBe("idle");
 });
 
-test("variants load with their default click animations", async ({ page }) => {
+test("variants in a subfolder and flat next to the base both load", async ({ page }) => {
   await bootEditor(page);
-  const id = await loadFixture(page, 312);
+  await loadFixture(page, "hero40");
+  const options = await page.locator("#variant-select option").allTextContents();
+  expect(options).toEqual(expect.arrayContaining(["normal", "aim", "cover"]));
 
-  for (const [variant, anims, click] of [
-    ["cover", VARIANTS.cover, "cover_reload"],
-    ["aim", VARIANTS.aim, "aim_fire"],
-  ]) {
+  for (const variant of ["cover", "aim"]) {
     await page.selectOption("#variant-select", variant);
-    await waitTruthy(page, `window.__spineViewer.player.animationNames.length === ${anims}`);
-    expect(await evalIn(page, `document.getElementById("click-select").value`)).toBe(click);
+    await waitTruthy(page, `window.__spineViewer.player.animationNames.length === ${VARIANT_ANIMS}`);
   }
-  // Back to normal for the remaining checks.
   await page.selectOption("#variant-select", "normal");
-  await waitTruthy(page, `window.__spineViewer.player.animationNames.length === ${EXPECTED[312].anims}`);
-  expect(id).toBeTruthy();
+  await waitTruthy(page, `window.__spineViewer.player.animationNames.length === ${EXPECTED.hero40.anims}`);
 });
 
 test("click/hold plays the click animation and returns to idle", async ({ page }) => {
   await bootEditor(page);
-  await loadFixture(page, 312);
+  await loadFixture(page, "hero40");
 
-  // Default click for the normal variant is "action".
-  expect(await evalIn(page, `document.getElementById("click-select").value`)).toBe("action");
+  // spineboy has no conventional reaction animation, so the default is none.
+  expect(await evalIn(page, `document.getElementById("click-select").value`)).toBe("none");
+  await page.selectOption("#click-select", "jump");
 
   const state = () => evalIn(page, `(() => { const t = window.__spineViewer.player.state.tracks[0]; return { name: t.animation?.name ?? null, loop: t.loop }; })()`);
 
-  // Press the sprite centre and hold: action must loop.
+  // Press the sprite centre and hold: the click animation must loop.
   await pressCenter(page, true);
   await page.waitForTimeout(300);
-  expect(await state()).toMatchObject({ name: "action", loop: true });
+  expect(await state()).toMatchObject({ name: "jump", loop: true });
   await page.waitForTimeout(900);
-  expect((await state()).name).toBe("action");
+  expect((await state()).name).toBe("jump");
   await release(page);
   // After release the instance finishes and the previous animation resumes.
   await page.waitForFunction(() => {

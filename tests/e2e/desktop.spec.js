@@ -1,55 +1,106 @@
 /**
- * Desktop smoke test (V1.1): launch the Electron shell (`electron .`) and
- * assert the editor window boots against the internal server.
+ * Desktop smoke tests: launch the Electron shell (`electron .`) and check the
+ * editor boots against the internal server, and that the library can be
+ * chosen with the native folder dialog (stubbed in the main process) and is
+ * remembered across restarts.
  *
- * Gated behind RUN_ELECTRON=1 because it needs a real display (Windows, or a
- * headless X server on POSIX) plus the local Electron binary
- * (`npm install` downloads it). Full NSIS/installer testing stays manual.
+ * Gated behind RUN_ELECTRON=1 because they need a display (Windows, a
+ * desktop session, or `xvfb-run` on Linux) plus the local Electron binary
+ * (`pnpm install` downloads it). Installer testing stays manual.
  */
 import { test, expect } from "playwright/test";
 import { _electron } from "playwright";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FIXTURE_LIBRARY } from "../../scripts/fetch-fixtures.mjs";
 
-const ELECTRON_ARGS = ["."];
-// Use a dedicated port so the app never collides with the dev server (8092)
-// or a manually running 8080.
+// A dedicated port so the app never collides with the test server (8092) or
+// a manually running 8080.
 const LWPG_PORT = 8137;
 
-test("electron shell opens the working editor", async () => {
-  test.skip(!process.env.RUN_ELECTRON, "set RUN_ELECTRON=1 on a machine with a display to run the desktop smoke test");
-
-  const args = [...ELECTRON_ARGS];
+async function launch(userData) {
+  const args = ["."];
   // Container/CI Chromium sandboxes + GPU stacks often can't start; opt out
   // explicitly (harmless on a normal Windows/Linux desktop run).
   if (process.env.LWPG_ELECTRON_NO_SANDBOX === "1") {
     args.push("--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage");
   }
+  const env = { ...process.env, LWPG_PORT: String(LWPG_PORT), LWPG_USER_DATA: userData };
+  // The default library is the fixture root; the tests switch to a sub-folder.
+  env.LWPG_CONTENT = FIXTURE_LIBRARY;
+  const electronApp = await _electron.launch({ args, cwd: process.cwd(), env, timeout: 90_000 });
+  const page = await electronApp.firstWindow();
+  await page.waitForFunction(() => !!window.__spineViewer, undefined, { timeout: 30_000 });
+  return { electronApp, page };
+}
 
-  const electronApp = await _electron.launch({
-    args,
-    cwd: process.cwd(),
-    env: { ...process.env, LWPG_PORT: String(LWPG_PORT) },
-    timeout: 90_000,
+test.describe("desktop app", () => {
+  test.skip(!process.env.RUN_ELECTRON, "set RUN_ELECTRON=1 on a machine with a display to run the desktop tests");
+
+  let userData;
+  test.beforeEach(() => {
+    userData = mkdtempSync(join(tmpdir(), "spinal-board-test-"));
+  });
+  test.afterEach(() => rmSync(userData, { recursive: true, force: true }));
+
+  test("electron shell opens the working editor", async () => {
+    const { electronApp, page } = await launch(userData);
+    try {
+      await page.waitForFunction(
+        () => {
+          const p = window.__spineViewer?.player;
+          return !!p && !!p.skeleton;
+        },
+        undefined,
+        { timeout: 40_000 }
+      );
+      expect(await page.title()).toMatch(/Spinal Board/);
+      expect(await page.evaluate(() => window.spinalBoard?.isDesktop)).toBe(true);
+      await page.waitForSelector("#export-btn", { timeout: 15_000 });
+    } finally {
+      await electronApp.close();
+    }
   });
 
-  try {
-    const page = await electronApp.firstWindow();
-    await page.waitForFunction(() => !!window.__spineViewer, undefined, { timeout: 30_000 });
-    // The default boot sprite must actually load (server + content served).
-    await page.waitForFunction(
-      () => {
-        const p = window.__spineViewer?.player;
-        return !!p && !!p.skeleton;
-      },
-      undefined,
-      { timeout: 40_000 }
-    );
-    expect(await page.title()).toMatch(/Spinal Board/);
+  test("native folder dialog switches the library and it is remembered", async () => {
+    const pack = join(FIXTURE_LIBRARY, "packs");
+    let { electronApp, page } = await launch(userData);
+    try {
+      // Stub the native dialog: answer with the pack folder.
+      await electronApp.evaluate(({ dialog }, dir) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+      }, pack);
+      page.on("dialog", (d) => d.accept());
 
-    // Sanity: the editor UI is present and an in-page export request reaches
-    // the internal server (small, side-effect-light call is skipped here —
-    // full export coverage lives in export.spec.js against the dev server).
-    await page.waitForSelector("#export-btn", { timeout: 15_000 });
-  } finally {
-    await electronApp.close();
-  }
+      await page.click("#add-char-btn");
+      // Desktop build: the path entry is a separate, secondary action.
+      await expect(page.locator("#picker-path-btn")).toBeVisible();
+      const boot = await page.evaluate(() => window.__spineViewer.bootId);
+      await page.click("#picker-folder-btn");
+      await page.waitForFunction(
+        (b) => window.__spineViewer && window.__spineViewer.bootId !== b && window.__spineViewer.CHARACTERS.length === 2,
+        boot,
+        { timeout: 30_000 }
+      );
+      await expect(page.locator("#status")).toContainText("Library loaded: 2 items");
+
+      // The server persisted the choice in the profile's settings file.
+      const settings = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8"));
+      expect(settings.contentDir).toBe(pack);
+    } finally {
+      await electronApp.close();
+    }
+
+    // A restart opens straight into the chosen library.
+    ({ electronApp, page } = await launch(userData));
+    try {
+      expect(await page.evaluate(() => window.__spineViewer.CHARACTERS.map((c) => c.id))).toEqual([
+        "char000101",
+        "char000102",
+      ]);
+    } finally {
+      await electronApp.close();
+    }
+  });
 });

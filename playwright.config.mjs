@@ -3,7 +3,9 @@
  * the former WebDriver-BiDi harness scripts/e2e-test.mjs).
  *
  * The dev server is started automatically on 127.0.0.1:8092 (port 8092 keeps
- * it clear of any manually-running 8080 dev server). Browsers are kept in the
+ * it clear of any manually-running 8080 dev server) against the fixture
+ * library built by scripts/fetch-fixtures.mjs (public Spine samples,
+ * downloaded once into the git-ignored .fixtures/ folder). Browsers are kept in the
  * workspace cache (.pw-browsers, git-ignored) so `npm test` works without a
  * system-wide browser cache.
  */
@@ -16,6 +18,7 @@ process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(root, ".pw-browsers");
 
 export default defineConfig({
   testDir: "tests/e2e",
+  globalSetup: "./tests/global-setup.mjs",
   timeout: 90_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
@@ -32,9 +35,10 @@ export default defineConfig({
     launchOptions: { args: ["--no-sandbox"] },
   },
   webServer: {
-    command: "node scripts/serve.mjs 8092",
+    command: "node scripts/fetch-fixtures.mjs && node scripts/serve.mjs 8092",
+    env: { LWPG_CONTENT: join(root, ".fixtures", "library"), LWPG_EXPORTS: join(root, ".fixtures", "exports") },
     url: "http://127.0.0.1:8092",
-    reuseExistingServer: true,
+    reuseExistingServer: false,
     timeout: 30_000,
   },
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],

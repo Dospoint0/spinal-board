@@ -157,7 +157,7 @@ test("content folder: picker row rejects a missing path, switches via UI, resets
   // An invalid path must fail with a message, NO dialog and NO reload.
   await page.fill("#picker-folder-input", join(TMP, "does-not-exist"));
   await page.click("#picker-folder-apply");
-  await expect(page.locator("#picker-folder-status")).toContainText("Cannot use that folder");
+  await expect(page.locator("#picker-folder-status")).toContainText("does not exist");
   await expect(page.locator("#picker")).toBeVisible();
 
   // A real path: confirm the switch dialog; the editor reloads on the library.
@@ -178,9 +178,7 @@ test("content folder: picker row rejects a missing path, switches via UI, resets
   await expect(page.locator("#picker")).toBeVisible();
   await expect(page.locator("#picker-tabs .picker-tab")).toHaveCount(3);
 
-  // Reset via the picker row: back to the default folder.
-  await page.click("#picker-folder-btn");
-  await expect(page.locator("#picker-folder-row")).toBeVisible();
+  // Reset via the library bar: back to the default folder.
   const bootBeforeReset = await bootId(page);
   await page.click("#picker-folder-reset");
   // Wait until a NEW document is booted (its manifest is non-empty again).

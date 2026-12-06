@@ -18,7 +18,7 @@ test("adding or removing sprites never re-flows existing layouts", async ({ page
 
   // Add two more sprites: the first one must NOT move or resize (no
   // equal-width re-flow); each new sprite is centred with its own fit.
-  await evalIn(page, `window.__spineViewer.addSprite("c313-2"); true`);
+  await evalIn(page, `window.__spineViewer.addSprite("hero41"); true`);
   await evalIn(page, `window.__spineViewer.addSprite("samples/sample.png"); true`);
   await waitTruthy(page, `window.__spineViewer.sprites().length === 3`);
   await waitTruthy(page, `window.__spineViewer.players.every((p) => !!p.skeleton)`);
