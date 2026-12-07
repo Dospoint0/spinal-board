@@ -1,3 +1,4 @@
+import { assetUrl } from "./asset-source.js";
 /**
  * Spine rendering for the viewer.
  *
@@ -61,7 +62,7 @@ function loadImageElement(url) {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error(`Cannot load image: ${url}`));
-    img.src = url;
+    img.src = assetUrl(url);
   });
 }
 
@@ -91,7 +92,7 @@ function loadVideoElement(url) {
       { once: true }
     );
     document.body.appendChild(video);
-    video.src = url;
+    video.src = assetUrl(url);
     video.load();
     video.play().catch(() => {});
   });
@@ -181,7 +182,7 @@ export class SpineModel {
     const token = ++this._loadToken;
     this._setStatus("Loading…");
     try {
-      const [skelRes, atlasRes] = await Promise.all([fetch(entry.skel), fetch(entry.atlas)]);
+      const [skelRes, atlasRes] = await Promise.all([fetch(assetUrl(entry.skel)), fetch(assetUrl(entry.atlas))]);
       if (!skelRes.ok) throw new Error(`Cannot fetch ${entry.skel} (HTTP ${skelRes.status})`);
       if (!atlasRes.ok) throw new Error(`Cannot fetch ${entry.atlas} (HTTP ${atlasRes.status})`);
       if (token !== this._loadToken) return;
@@ -346,7 +347,7 @@ export class SpineModel {
     const token = ++this._loadToken;
     this._setStatus("Loading GIF…");
     try {
-      const res = await fetch(url);
+      const res = await fetch(assetUrl(url));
       if (!res.ok) throw new Error(`Cannot fetch ${url} (HTTP ${res.status})`);
       const buffer = await res.arrayBuffer();
       if (token !== this._loadToken) return;
@@ -565,7 +566,7 @@ export class SpineModel {
             };
             image.onerror = () =>
               reject(new Error(`Failed to load texture image: ${baseDir}${page.name}`));
-            image.src = baseDir + page.name;
+            try { image.src = assetUrl(baseDir + page.name); } catch (err) { reject(err); }
           })
       )
     );

@@ -20,17 +20,29 @@ works with no account, network or extra files.
 
   ```bash
   pnpm install
-  pnpm run electron     # opens the editor window (the app)
-  # or: pnpm run serve  # browser version at http://127.0.0.1:8080
-  pnpm test             # e2e tests (downloads public Spine samples once into .fixtures/)
+  pnpm run build       # build the editor and wallpaper runtimes
+  pnpm run electron    # open the desktop editor
+  # or: pnpm run serve # local Node-backed editor at http://127.0.0.1:8080
+  pnpm test            # e2e tests (downloads public Spine samples once into .fixtures/)
+  ```
+
+### Static browser edition
+
+Open the web editor in a current desktop browser with WebGL. Use **Choose library folder…** or drop a folder, compose a scene, and hit **Export** to download an offline ZIP. The browser reads the selected files locally; it does not upload them. It keeps a local copy of the selected library in site storage so it can reopen it after a reload. Use **Clear local library** to remove that copy, or clear the site's browser data to remove all its local data. The editor does not modify your original files. Re-select a folder to pick up changes made outside the editor.
+
+The browser edition keeps uploaded audio in site storage and includes it in exports. It does not open the OS file manager; use the browser's downloads list instead. The desktop edition continues to support native folders and writes both an unpacked folder and a ZIP.
+
+To build for a static host (including GitHub Pages), run the command below and publish **only** the directory it prints. Do not publish the repository root, the local Node API, or user asset folders. See the [third-party notices](THIRD_PARTY_NOTICES.md) for Spine runtime licensing.
+
+  ```sh
+  node scripts/build-pages.mjs
   ```
 
 ---
 
 ## Your content library
 
-Spinal Board reads characters and media from a **library folder** on your computer. Nothing is copied
-or uploaded — the app just reads the folder you choose.
+Spinal Board reads characters and media from a **library folder** on your computer. Neither edition uploads your library. The desktop app reads the folder directly; the web editor keeps a copy in browser storage.
 
 **Choosing your library**
 
@@ -38,8 +50,8 @@ or uploaded — the app just reads the folder you choose.
   downloaded or extracted (for example the folder holding your Spine characters).
 - Later, open **＋ Add character** and use **Choose folder…** in the *Library* bar, or simply
   **drag a folder onto the window**.
-- The app tells you what it found before switching ("12 items in 3 tabs"), or why it found nothing.
-  Your choice is remembered for the next launch. **Default** goes back to
+- The app tells you what it found when switching ("12 items in 3 tabs"), or why it found nothing.
+  Your choice is remembered for the next launch. On desktop, **Default** goes back to
   `Documents\SpinalBoard\content`.
 
 **What it looks for**

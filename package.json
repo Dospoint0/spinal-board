@@ -47,6 +47,7 @@
       "wallpaper.html",
       "style.css",
       "scripts/**/*",
+      "src/library-scan.js",
       "dist/**/*",
       "vendor/spine-3.7.94/**/*",
       "vendor/spine-3.8.95/**/*",

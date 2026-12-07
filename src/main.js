@@ -13,6 +13,8 @@
 import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "./scene.js";
 import { Thumbnailer } from "./thumbnailer.js";
 import { loadLibrary } from "./manifest-loader.js";
+import { assetUrl, setLocalAssetSource } from "./asset-source.js";
+import { droppedSelection, folderSelection, prepareBrowserLibrary, readBrowserLibrary, saveBrowserLibrary } from "./browser-library.js";
 import { SPEEDS } from "./spine-player.js";
 import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "./audio.js";
 import { SnippetWaveform } from "./audio-snippet-editor.js";
@@ -26,7 +28,19 @@ const CONTENT_FOLDER_KEY = "lwpg.contentRoot";
 // current library folder on every request), falls back to the bundled
 // src/manifest.js when there is no server.
 await applyPersistedContentRoot();
-const LIBRARY = await loadLibrary();
+const serverLibrary = await loadLibrary();
+const browserMode = !serverLibrary.live && !window.spinalBoard?.isDesktop;
+let localLibrary = null;
+if (browserMode) {
+  try {
+    const record = await readBrowserLibrary();
+    if (record) localLibrary = await prepareBrowserLibrary(record);
+  } catch (error) {
+    console.warn("Could not restore the browser library:", error);
+  }
+  setLocalAssetSource(localLibrary?.assets);
+}
+const LIBRARY = localLibrary || serverLibrary;
 const CHARACTERS = LIBRARY.characters;
 
 // Native abilities offered by the desktop app's preload (electron/
@@ -317,7 +331,7 @@ function rebuildAudioPanel() {
 
     row.appendChild(name);
     row.appendChild(play);
-    row.appendChild(del);
+    if (!browserMode || line.idb) row.appendChild(del);
     audioCustom.appendChild(row);
   }
 
@@ -448,7 +462,7 @@ async function refreshSnippetEditor() {
   snippetFileUrl = line.url;
   snippetHint.textContent = "Loading waveform…";
   const sid = sprite.id;
-  const ok = await snippetEditor().load(line.url, snip ? snip.start : 0, snip ? snip.end : null);
+  const ok = await snippetEditor().load(assetUrl(line.url), snip ? snip.start : 0, snip ? snip.end : null);
   // The active sprite may have changed while the audio was decoding.
   const still = getActiveSprite();
   if (!still || still.id !== sid) return;
@@ -564,7 +578,7 @@ async function removeCustomAudio(sprite, line) {
   } else {
     // A file next to the asset — ask the dev server to delete it.
     try {
-      await fetch(`/api/audio?path=${encodeURIComponent(line.url)}`, { method: "DELETE" });
+      await fetch(`api/audio?path=${encodeURIComponent(line.url)}`, { method: "DELETE" });
     } catch {}
   }
   entry.custom = entry.custom.filter((l) => l !== line);
@@ -611,9 +625,9 @@ async function uploadCustomAudio(sprite, file) {
     return;
   }
   const base = character.audioBase;
-  try {
+  if (!browserMode) try {
     const res = await fetch(
-      `/api/audio?folder=${encodeURIComponent(character.audioDir)}&base=${encodeURIComponent(base)}&ext=${encodeURIComponent(ext)}`,
+      `api/audio?folder=${encodeURIComponent(character.audioDir)}&base=${encodeURIComponent(base)}&ext=${encodeURIComponent(ext)}`,
       { method: "POST", body: file }
     );
     if (res.ok) {
@@ -980,7 +994,7 @@ class CustomAssetThumbnailer {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
-      img.src = url;
+      img.src = assetUrl(url);
     });
   }
 
@@ -1015,7 +1029,7 @@ class CustomAssetThumbnailer {
         if (v.videoWidth) setTimeout(() => finish(v), 400);
       });
       document.body.appendChild(v);
-      v.src = url;
+      v.src = assetUrl(url);
       v.load();
       v.play().catch(() => {});
       setTimeout(() => finish(null), 4000);
@@ -1232,7 +1246,7 @@ function setCellThumbnail(id, url) {
     return;
   }
   const img = document.createElement("img");
-  img.src = url;
+  img.src = assetUrl(url);
   img.alt = id;
   img.loading = "lazy";
   img.addEventListener("load", () => cell.placeholder.remove());
@@ -1289,7 +1303,7 @@ function setLibrarySwitchInProgress(busy) {
 /** Fill the library bar from the loaded manifest. */
 function renderLibraryBar() {
   // LRM marks keep the path's slashes in place inside the RTL (end-visible) box.
-  pickerLibraryPath.textContent = LIBRARY.root ? `\u200e${LIBRARY.root}\u200e` : "Built-in list (no library server)";
+  pickerLibraryPath.textContent = LIBRARY.root ? `\u200e${LIBRARY.root}\u200e` : (browserMode ? "No local folder selected" : "Built-in list (no library server)");
   pickerLibraryPath.title = LIBRARY.root ?? "";
   const n = LIBRARY.warnings.length;
   pickerLibraryWarn.classList.toggle("hidden", !n);
@@ -1297,7 +1311,11 @@ function renderLibraryBar() {
   pickerWarnings.textContent = LIBRARY.warnings.join("\n");
   // Without the desktop bridge "Choose folder…" is the path entry itself.
   pickerPathBtn.classList.toggle("hidden", !desktopBridge);
-  for (const b of [pickerFolderBtn, pickerPathBtn, pickerFolderReset]) b.disabled = !LIBRARY.live;
+  for (const b of [pickerFolderBtn, pickerPathBtn, pickerFolderReset]) b.disabled = !browserMode && !LIBRARY.live;
+  if (browserMode) {
+    pickerFolderReset.textContent = "Clear local library";
+    pickerFolderReset.disabled = !localLibrary;
+  }
 }
 
 /** Plain-language summary of what the scanner looks for. */
@@ -1327,13 +1345,13 @@ function buildLibraryEmpty() {
   choose.type = "button";
   choose.className = "primary";
   choose.textContent = "Choose library folder…";
-  choose.disabled = !LIBRARY.live;
+  choose.disabled = !browserMode && !LIBRARY.live;
   choose.addEventListener("click", chooseLibraryFolder);
   actions.appendChild(choose);
   box.appendChild(actions);
   const tip = document.createElement("p");
   tip.style.marginTop = "12px";
-  tip.textContent = desktopBridge
+  tip.textContent = browserMode ? "Choose or drop a folder. Its files stay in this browser." : desktopBridge
     ? "Tip: you can also drag a folder onto this window."
     : "Tip: paste the folder's full path — in Windows Explorer, Shift + right-click the folder → “Copy as path”.";
   box.appendChild(tip);
@@ -1356,6 +1374,10 @@ function escapeHtml(s) {
 async function chooseLibraryFolder() {
   if (librarySwitchInProgress) return;
   if (picker.classList.contains("hidden")) openPicker("add");
+  if (browserMode) {
+    browserFolderInput().click();
+    return;
+  }
   if (!desktopBridge) {
     showPathEntry();
     return;
@@ -1368,6 +1390,52 @@ async function chooseLibraryFolder() {
     return;
   }
   if (dir) await switchLibrary(dir);
+}
+
+let folderInput;
+function browserFolderInput() {
+  if (folderInput) return folderInput;
+  folderInput = document.createElement("input");
+  folderInput.type = "file";
+  folderInput.id = "browser-library-folder";
+  folderInput.setAttribute("webkitdirectory", "");
+  folderInput.multiple = true;
+  folderInput.hidden = true;
+  folderInput.addEventListener("change", () => {
+    const record = folderSelection(folderInput.files);
+    folderInput.value = "";
+    if (record.entries.length) switchBrowserLibrary(() => record);
+  });
+  document.body.appendChild(folderInput);
+  return folderInput;
+}
+
+async function switchBrowserLibrary(select) {
+  if (librarySwitchInProgress) return;
+  setLibrarySwitchInProgress(true);
+  setFolderStatus("Scanning local files…");
+  try {
+    const record = await select();
+    const preview = record ? await prepareBrowserLibrary(record) : null;
+    if (preview && !preview.characters.length) {
+      setFolderStatus(`Nothing usable found in ${preview.root}.${preview.warnings.length ? ` ${preview.warnings.slice(0, 3).join("; ")}` : ""}`, { error: true });
+      return;
+    }
+    if (scene.sprites.size && !window.confirm("Change the local library? Characters not in the next library will not be available on the stage.")) {
+      setFolderStatus("");
+      return;
+    }
+    await saveBrowserLibrary(record);
+    if (preview) {
+      try { sessionStorage.setItem(LIBRARY_SWITCHED_KEY, `${preview.characters.length} local item(s)`); } catch {}
+    }
+    location.reload();
+  } catch (error) {
+    setFolderStatus(`Could not open the local library: ${error.message}`, { error: true });
+  } finally {
+    setLibrarySwitchInProgress(false);
+    if (!localLibrary) pickerFolderReset.disabled = true;
+  }
 }
 
 function showPathEntry() {
@@ -1515,6 +1583,11 @@ function initFolderDrop() {
     ev.preventDefault();
     depth = 0;
     dropOverlay.classList.add("hidden");
+    if (browserMode) {
+      openPicker("add");
+      switchBrowserLibrary(() => droppedSelection(ev.dataTransfer.items, ev.dataTransfer.files));
+      return;
+    }
     const file = ev.dataTransfer.files?.[0];
     const path = file && desktopBridge ? desktopBridge.pathForFile(file) : "";
     openPicker("add");
@@ -1995,6 +2068,23 @@ async function exportCurrentScene() {
   exportBtn.disabled = true;
   statusEl.textContent = "Exporting…";
   try {
+    if (browserMode) {
+      if (!localLibrary && rec.state.sprites?.length) throw new Error("Choose your asset library first.");
+      const { exportBrowserWallpaper } = await import("./browser-export.js");
+      const bgFile = scene.bgMode === "image" && scene.bgImageBlob
+        ? { ...bgBlobInfo(scene.bgImageBlob), data: scene.bgImageBlob } : null;
+      const report = await exportBrowserWallpaper({ name: rec.name, scene: rec.state, bgFile, characters: CHARACTERS, assets: localLibrary?.assets });
+      const url = URL.createObjectURL(report.blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = report.filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      statusEl.textContent = `Downloaded ${report.filename} (${report.sprites} sprite(s), ${report.files} files)`;
+      return;
+    }
     const payload = { name: rec.name, scene: rec.state };
     // Image/video background: the server cannot see the editor's blob, so the
     // bytes travel with the request (base64).
@@ -2242,7 +2332,7 @@ function wireEvents() {
     else switchLibrary(dir);
   };
   pickerFolderApply.addEventListener("click", applyTypedPath);
-  pickerFolderReset.addEventListener("click", () => switchLibrary("", { allowEmpty: true }));
+  pickerFolderReset.addEventListener("click", () => browserMode ? switchBrowserLibrary(() => null) : switchLibrary("", { allowEmpty: true }));
   pickerFolderInput.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
@@ -2551,6 +2641,7 @@ function wireEvents() {
   // metadata; Lively generates its own LivelyInfo.json on import) + a .zip for
   // Octos, then offer/perform the open-folder step.
   exportBtn.addEventListener("click", exportCurrentScene);
+  if (browserMode) openFolderBtn.classList.add("hidden");
   openFolderBtn.addEventListener("click", () => {
     if (lastExportName) openExportedFolder(lastExportName);
   });

@@ -1,3 +1,4 @@
+import { assetUrl } from "./asset-source.js";
 /**
  * scene.js — shared scene runtime for the Spine viewer.
  *
@@ -432,7 +433,7 @@ export class SceneController {
   _playAudioUrl(sprite, url) {
     this._stopSpriteAudio(sprite);
     try {
-      const audio = new Audio(url);
+      const audio = new Audio(assetUrl(url));
       audio.volume = this.audioVolume;
       audio.play().catch(() => {});
       sprite.audio = audio;
@@ -452,7 +453,7 @@ export class SceneController {
     const s = Math.max(0, Number(start) || 0);
     let e = Number(end);
     try {
-      const audio = new Audio(url);
+      const audio = new Audio(assetUrl(url));
       audio.volume = this.audioVolume;
       audio.preload = "auto";
       const begin = () => {

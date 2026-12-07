@@ -11,11 +11,15 @@ committed).
 | --------- | ---- | ------- | -------------- |
 | [esbuild](https://esbuild.github.io/) | bundling (dev-time) | MIT | dev dependency |
 | [Electron](https://www.electronjs.org/) | desktop app shell (V1 Windows app) | MIT (Electron); its bundled Chromium/Node/V8 components carry their own permissive licenses (BSD/MIT-style) | dev dependency; the installed app IS an Electron app (NSIS package) |
-| [Spine Runtimes](http://esotericsoftware.com/) `spine-webgl` 3.7.94, 3.8.95, 4.0.31, 4.1.56, 4.2.120 | Spine .skel/.json decoding/rendering | Spine Runtime License (free use incl. commercial apps; redistribution requires keeping the license notice) | vendored under `vendor/spine-<version>/`; each has its own `LICENSE`. **Exported wallpaper packages copy these runtimes into `runtime/` together with their `LICENSE.txt` files.** |
+| [Spine Runtimes](http://esotericsoftware.com/) `spine-webgl` 3.7.94, 3.8.95, 4.0.31, 4.1.56, 4.2.120 | Spine .skel/.json decoding/rendering | Spine Runtimes License; see licensing note below | vendored under `vendor/spine-<version>/`; each has its own `LICENSE`. **Exported wallpaper packages copy these runtimes into `runtime/` together with their `LICENSE.txt` files.** |
 | [gifuct-js](https://github.com/matt-way/gifuct-js) | animated GIF decoding | MIT | npm dependency, bundled |
 | [wavesurfer.js](https://wavesurferjs.org/) | audio waveform UI (editor only) | BSD-3-Clause | npm dependency, editor bundle only |
 | [Playwright](https://playwright.dev/) | e2e tests (dev-time) | Apache-2.0 | dev dependency |
 | [electron-builder](https://www.electron.build/) | NSIS packaging (dev-time) | MIT | dev dependency |
+
+### Spine licensing
+
+Spine Runtimes are not MIT-licensed. See the license next to each vendored runtime and [section 2 of the Spine Editor license](https://esotericsoftware.com/spine-editor-license#s2). Unless the product is distributed under applicable Spine Editor license rights, Spine runtime use requires each user to have their own Spine Editor license. Verify the terms before publicly distributing the editor or wallpapers containing those runtimes. The site build and wallpaper ZIPs retain the runtime notices.
 
 ## Explicitly never shipped
 

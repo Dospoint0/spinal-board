@@ -1,3 +1,4 @@
+import { assetUrl } from "./asset-source.js";
 /**
  * live2d.js — Live2D/Cubism runtime integration (user-provided, never shipped).
  *
@@ -108,7 +109,7 @@ export class Live2DModel {
       startFramework(F);
       this._modelDir = url.slice(0, url.lastIndexOf("/") + 1);
 
-      const settingRes = await fetch(url);
+      const settingRes = await fetch(assetUrl(url));
       if (!settingRes.ok) throw new Error(`Cannot fetch ${url} (HTTP ${settingRes.status})`);
       const settingBuf = await settingRes.arrayBuffer();
       if (token !== this._token) return;
@@ -117,7 +118,7 @@ export class Live2DModel {
 
       const mocName = setting.getModelFileName();
       if (!mocName) throw new Error(`${url}: no model (.moc3) referenced`);
-      const mocRes = await fetch(this._modelDir + mocName);
+      const mocRes = await fetch(assetUrl(this._modelDir + mocName));
       if (!mocRes.ok) throw new Error(`Cannot fetch ${this._modelDir}${mocName}`);
       const mocBuf = await mocRes.arrayBuffer();
       if (token !== this._token) return;
@@ -138,10 +139,10 @@ export class Live2DModel {
       const physicsFile = setting.getPhysicsFileName();
       const [poseRes, physicsRes] = await Promise.all([
         poseFile
-          ? fetch(this._modelDir + poseFile).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0)))
+          ? fetch(assetUrl(this._modelDir + poseFile)).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0)))
           : Promise.resolve(null),
         physicsFile
-          ? fetch(this._modelDir + physicsFile).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0)))
+          ? fetch(assetUrl(this._modelDir + physicsFile)).then((r) => (r.ok ? r.arrayBuffer() : new ArrayBuffer(0)))
           : Promise.resolve(null),
       ]);
       if (poseRes && poseRes.byteLength) user.loadPose(poseRes, poseRes.byteLength);
@@ -244,7 +245,7 @@ export class Live2DModel {
         const im = new Image();
         im.onload = () => resolve(im);
         im.onerror = () => reject(new Error(`Cannot load texture ${name}`));
-        im.src = this._modelDir + name;
+        try { im.src = assetUrl(this._modelDir + name); } catch (error) { reject(error); }
       });
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -352,7 +353,7 @@ export class Live2DModel {
     const entry = this.animCatalog.find((m) => m.name === name);
     const promise = (async () => {
       if (!entry || !this.user || !this.setting) return null;
-      const res = await fetch(this._modelDir + entry.file);
+      const res = await fetch(assetUrl(this._modelDir + entry.file));
       if (!res.ok) throw new Error(`Cannot fetch motion ${entry.file} (HTTP ${res.status})`);
       const buf = await res.arrayBuffer();
       const motion = this.user.loadMotion(
