@@ -14,7 +14,17 @@ import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } f
 import { Thumbnailer } from "./thumbnailer.js";
 import { loadLibrary } from "./manifest-loader.js";
 import { assetUrl, setLocalAssetSource } from "./asset-source.js";
-import { droppedSelection, folderSelection, prepareBrowserLibrary, readBrowserLibrary, saveBrowserLibrary } from "./browser-library.js";
+import {
+  droppedLibrary,
+  folderPermission,
+  folderSelection,
+  libraryFiles,
+  pickFolderLibrary,
+  prepareBrowserLibrary,
+  readBrowserLibrary,
+  saveBrowserLibrary,
+  supportsFolderAccess,
+} from "./browser-library.js";
 import { SPEEDS } from "./spine-player.js";
 import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "./audio.js";
 import { SnippetWaveform } from "./audio-snippet-editor.js";
@@ -32,12 +42,23 @@ await applyPersistedContentRoot();
 const serverLibrary = await loadLibrary();
 const browserMode = !serverLibrary.live && !window.spinalBoard?.isDesktop;
 let localLibrary = null;
+// A remembered folder the browser needs permission for again (asked on a click).
+let folderNeedsPermission = null;
+// Why a remembered library could not be opened (e.g. the folder was moved).
+let libraryRestoreError = null;
 if (browserMode) {
   try {
     const record = await readBrowserLibrary();
-    if (record) localLibrary = await prepareBrowserLibrary(record);
+    if (record?.handle && (await folderPermission(record.handle)) !== "granted") {
+      folderNeedsPermission = record;
+    } else if (record) {
+      localLibrary = await prepareBrowserLibrary(await libraryFiles(record));
+    }
   } catch (error) {
     console.warn("Could not restore the browser library:", error);
+    libraryRestoreError = error?.name === "NotFoundError"
+      ? "Your library folder could not be found. It may have been moved, renamed or deleted."
+      : `Your library could not be opened (${error?.message || error}).`;
   }
   setLocalAssetSource(localLibrary?.assets);
 }
@@ -242,8 +263,19 @@ scene.on("editsReset", () => {
   if (scene.getActiveSprite()) syncControlsToActive();
 });
 
+/** Background menu value for the current background: a bundled backdrop is
+ *  shown by name rather than as a generic "Image / Video…". */
+function backgroundSelectValue() {
+  if (scene.bgMode === "image") {
+    const name = scene.bgImageBlob?.name;
+    const preset = name && [...backgroundSelect.options].find((o) => o.value === `anime:${name}`);
+    if (preset) return preset.value;
+  }
+  return scene.bgMode;
+}
+
 scene.on("bgChanged", () => {
-  backgroundSelect.value = scene.bgMode;
+  backgroundSelect.value = backgroundSelectValue();
   backgroundColorInput.value = scene.bgColor;
   // Keep the current scene record in sync. (The background blob itself is
   // persisted by SceneController.applyBgImage / applyState into the bg DB
@@ -1306,8 +1338,12 @@ function setLibrarySwitchInProgress(busy) {
 /** Fill the library bar from the loaded manifest. */
 function renderLibraryBar() {
   // LRM marks keep the path's slashes in place inside the RTL (end-visible) box.
-  pickerLibraryPath.textContent = LIBRARY.root ? `\u200e${LIBRARY.root}\u200e` : (browserMode ? "No local folder selected" : "Built-in list (no library server)");
-  pickerLibraryPath.title = LIBRARY.root ?? "";
+  pickerLibraryPath.textContent = LIBRARY.root
+    ? `\u200e${LIBRARY.root}\u200e`
+    : folderNeedsPermission
+      ? `${folderNeedsPermission.name} (needs permission)`
+      : (browserMode ? "No local folder selected" : "Built-in list (no library server)");
+  pickerLibraryPath.title = LIBRARY.root ?? folderNeedsPermission?.name ?? "";
   const n = LIBRARY.warnings.length;
   pickerLibraryWarn.classList.toggle("hidden", !n);
   pickerLibraryWarn.textContent = `⚠ ${n} skipped`;
@@ -1317,8 +1353,29 @@ function renderLibraryBar() {
   for (const b of [pickerFolderBtn, pickerPathBtn, pickerFolderReset]) b.disabled = !browserMode && !LIBRARY.live;
   if (browserMode) {
     pickerFolderReset.textContent = "Clear local library";
-    pickerFolderReset.disabled = !localLibrary;
+    pickerFolderReset.disabled = !localLibrary && !folderNeedsPermission;
   }
+}
+
+/** One line on where the static editor keeps the chosen library. */
+function browserLibraryNote() {
+  return supportsFolderAccess()
+    ? "Your files stay where they are. The browser only remembers which folder you chose."
+    : "This browser keeps a copy of the folder's files, so it uses extra disk space.";
+}
+
+/** Primary actions for a remembered folder that needs permission again. */
+function reconnectActions(actions) {
+  const allow = document.createElement("button");
+  allow.type = "button";
+  allow.className = "primary";
+  allow.textContent = `Allow access to “${folderNeedsPermission.name}”`;
+  allow.addEventListener("click", reconnectLibraryFolder);
+  const other = document.createElement("button");
+  other.type = "button";
+  other.textContent = "Choose another folder…";
+  other.addEventListener("click", chooseLibraryFolder);
+  actions.append(allow, other);
 }
 
 /** Plain-language summary of what the scanner looks for. */
@@ -1328,6 +1385,17 @@ const LIBRARY_HELP = `Spinal Board looks for Spine skeletons (<code>.skel</code>
 function buildLibraryEmpty() {
   const box = document.createElement("div");
   box.className = "library-empty";
+  if (folderNeedsPermission) {
+    box.innerHTML = `
+      <h2>Reconnect your library</h2>
+      <p>Your browser needs your OK to read <code>${escapeHtml(folderNeedsPermission.name)}</code> again.</p>`;
+    const actions = document.createElement("div");
+    actions.className = "stage-empty-actions";
+    actions.style.justifyContent = "flex-start";
+    reconnectActions(actions);
+    box.appendChild(actions);
+    return box;
+  }
   const where = LIBRARY.root
     ? `<p class="library-empty-path">Looking in <code>${escapeHtml(LIBRARY.root)}</code></p>`
     : "";
@@ -1354,7 +1422,7 @@ function buildLibraryEmpty() {
   box.appendChild(actions);
   const tip = document.createElement("p");
   tip.style.marginTop = "12px";
-  tip.textContent = browserMode ? "Choose or drop a folder. Its files stay in this browser." : desktopBridge
+  tip.textContent = browserMode ? `Choose or drop a folder. ${browserLibraryNote()}` : desktopBridge
     ? "Tip: you can also drag a folder onto this window."
     : "Tip: paste the folder's full path — in Windows Explorer, Shift + right-click the folder → “Copy as path”.";
   box.appendChild(tip);
@@ -1378,7 +1446,9 @@ async function chooseLibraryFolder() {
   if (librarySwitchInProgress) return;
   if (picker.classList.contains("hidden")) openPicker("add");
   if (browserMode) {
-    browserFolderInput().click();
+    // Chromium: remember the folder itself. Elsewhere: copy the files in.
+    if (supportsFolderAccess()) switchBrowserLibrary(pickFolderLibrary);
+    else browserFolderInput().click();
     return;
   }
   if (!desktopBridge) {
@@ -1413,13 +1483,21 @@ function browserFolderInput() {
   return folderInput;
 }
 
+/**
+ * Switch the static editor's library. `select` resolves to a record to use,
+ * null to clear the library, or undefined when the user cancelled.
+ */
 async function switchBrowserLibrary(select) {
   if (librarySwitchInProgress) return;
   setLibrarySwitchInProgress(true);
   setFolderStatus("Scanning local files…");
   try {
     const record = await select();
-    const preview = record ? await prepareBrowserLibrary(record) : null;
+    if (record === undefined) {
+      setFolderStatus("");
+      return;
+    }
+    const preview = record ? await prepareBrowserLibrary(await libraryFiles(record)) : null;
     if (preview && !preview.characters.length) {
       setFolderStatus(`Nothing usable found in ${preview.root}.${preview.warnings.length ? ` ${preview.warnings.slice(0, 3).join("; ")}` : ""}`, { error: true });
       return;
@@ -1437,7 +1515,26 @@ async function switchBrowserLibrary(select) {
     setFolderStatus(`Could not open the local library: ${error.message}`, { error: true });
   } finally {
     setLibrarySwitchInProgress(false);
-    if (!localLibrary) pickerFolderReset.disabled = true;
+    if (!localLibrary && !folderNeedsPermission) pickerFolderReset.disabled = true;
+  }
+}
+
+/** Ask the browser for permission to read the remembered folder again. */
+async function reconnectLibraryFolder() {
+  if (!folderNeedsPermission || librarySwitchInProgress) return;
+  try {
+    const state = await folderPermission(folderNeedsPermission.handle, { request: true });
+    if (state === "granted") {
+      location.reload();
+      return;
+    }
+    const message = `Spinal Board was not allowed to read “${folderNeedsPermission.name}”. Allow access, or choose another folder.`;
+    statusEl.textContent = message;
+    setFolderStatus(message, { error: true });
+  } catch (error) {
+    const message = `Could not reconnect the library (${error.message}). Choose the folder again.`;
+    statusEl.textContent = message;
+    setFolderStatus(message, { error: true });
   }
 }
 
@@ -1536,6 +1633,14 @@ function updateStageEmpty() {
   if (CHARACTERS.length) {
     card.innerHTML = `<h2>Your stage is empty</h2><p>Add characters, images or videos from your library to start building a wallpaper.</p>`;
     button("＋ Add character", true, () => openPicker("add"));
+  } else if (folderNeedsPermission) {
+    card.innerHTML = `<h2>Welcome back</h2><p>Your browser needs your OK to read <strong></strong> again.</p>`;
+    card.querySelector("strong").textContent = folderNeedsPermission.name;
+    reconnectActions(actions);
+  } else if (libraryRestoreError) {
+    card.innerHTML = `<h2>Library not found</h2><p></p>`;
+    card.querySelector("p").textContent = `${libraryRestoreError} Choose it again to continue.`;
+    button("Choose library folder…", true, chooseLibraryFolder);
   } else {
     card.innerHTML = `<h2>Welcome to Spinal Board</h2><p>Start by choosing the folder that holds your Spine characters or media.</p>`;
     button("Choose library folder…", true, chooseLibraryFolder);
@@ -1587,8 +1692,10 @@ function initFolderDrop() {
     depth = 0;
     dropOverlay.classList.add("hidden");
     if (browserMode) {
+      // Read the dropped items now: they are unreadable once this event ends.
+      const select = droppedLibrary(ev.dataTransfer.items, ev.dataTransfer.files);
       openPicker("add");
-      switchBrowserLibrary(() => droppedSelection(ev.dataTransfer.items, ev.dataTransfer.files));
+      switchBrowserLibrary(select);
       return;
     }
     const file = ev.dataTransfer.files?.[0];
@@ -1808,6 +1915,9 @@ function emptySceneState() {
 /** Copy the current controller state into the current scene record. */
 function saveCurrentSceneState() {
   if (!scenesData) return;
+  // With the library unavailable (needs permission, or missing) no characters
+  // can load, so saving now would wipe every sprite from the scene.
+  if (folderNeedsPermission || libraryRestoreError) return;
   const rec = getCurrentSceneRec();
   if (!rec) return;
   rec.state = {
@@ -2658,7 +2768,7 @@ function wireEvents() {
     if (v === "image") {
       // "Image / Video…" opens the file picker; revert the select until an
       // image/video lands.
-      backgroundSelect.value = scene.bgMode;
+      backgroundSelect.value = backgroundSelectValue();
       backgroundFile.click();
       return;
     }
@@ -2813,7 +2923,7 @@ async function applyAnimeBackdrop(fileName) {
   } catch (err) {
     console.warn("cannot load backdrop:", err);
     statusEl.textContent = "Could not load that backdrop";
-    backgroundSelect.value = scene.bgMode;
+    backgroundSelect.value = backgroundSelectValue();
   }
 }
 

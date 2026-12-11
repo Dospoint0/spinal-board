@@ -23,9 +23,91 @@ async function libraryTransaction(mode, operation) {
   }
 }
 
+/**
+ * The saved library is one of:
+ *   { name, handle }   a folder the browser lets us re-read (File System
+ *                      Access API: Chrome, Edge and other Chromium browsers).
+ *                      Only the permission handle is stored; no file copies.
+ *   { name, entries }  a copy of every selected file (other browsers).
+ */
 export const readBrowserLibrary = () => libraryTransaction("readonly", (store) => store.get("selected"));
 export const saveBrowserLibrary = (record) => libraryTransaction("readwrite", (store) =>
   record ? store.put(record, "selected") : store.delete("selected"));
+
+/**
+ * Chromium 153 crashes the whole browser when an incognito window reads a
+ * saved folder handle back from IndexedDB (https://issues.chromium.org/issues/562119515,
+ * fixed in 154). Incognito can't be detected, so 153 copies files instead.
+ */
+function chromiumMajor() {
+  const brand = navigator.userAgentData?.brands?.find((b) => b.brand === "Chromium");
+  if (brand) return Number(brand.version);
+  const match = /Chrom(?:e|ium)\/(\d+)\./.exec(navigator.userAgent);
+  return match ? Number(match[1]) : null;
+}
+
+/** True where folders can be remembered instead of copied. */
+export const supportsFolderAccess = () => typeof window.showDirectoryPicker === "function" && chromiumMajor() !== 153;
+
+/** Open the system folder dialog. Resolves to a library record, or undefined if cancelled. */
+export async function pickFolderLibrary() {
+  try {
+    const handle = await window.showDirectoryPicker({ id: "spinal-board-library", mode: "read" });
+    return { name: handle.name, handle };
+  } catch (error) {
+    if (error?.name === "AbortError") return undefined;
+    throw error;
+  }
+}
+
+/** Read permission for a remembered folder: "granted", "prompt" or "denied".
+ *  With `request`, asks the user (needs a click or key press). */
+export async function folderPermission(handle, { request = false } = {}) {
+  const options = { mode: "read" };
+  if (request && typeof handle.requestPermission === "function") return handle.requestPermission(options);
+  if (typeof handle.queryPermission === "function") return handle.queryPermission(options);
+  return "granted";
+}
+
+/** List a remembered folder as { name, entries } without copying anything:
+ *  each File is a live reference to the file on disk. Hidden entries skipped. */
+export async function readFolderLibrary(record) {
+  const entries = [];
+  async function walk(dir, prefix) {
+    const pending = [];
+    for await (const [name, child] of dir.entries()) {
+      if (name.startsWith(".")) continue;
+      if (child.kind === "file") pending.push(child.getFile().then((file) => entries.push([prefix + name, file])));
+      else pending.push(walk(child, `${prefix}${name}/`));
+    }
+    await Promise.all(pending);
+  }
+  await walk(record.handle, "");
+  return { name: record.name, entries };
+}
+
+/** Files for a saved record, whichever kind it is. */
+export const libraryFiles = (record) => (record?.handle ? readFolderLibrary(record) : record);
+
+/**
+ * Turn a drop into a library selection. Must be called synchronously inside
+ * the drop event (the dropped items are unreadable afterwards). A single
+ * dropped folder is remembered by handle where supported; anything else is
+ * copied as before. Returns a function resolving to the record.
+ */
+export function droppedLibrary(items, files) {
+  const list = Array.from(items).filter((item) => item.kind === "file");
+  const only = list.length === 1 ? list[0] : null;
+  if (only && typeof only.getAsFileSystemHandle === "function" && only.webkitGetAsEntry?.()?.isDirectory) {
+    const pending = only.getAsFileSystemHandle();
+    return async () => {
+      const handle = await pending;
+      return handle?.kind === "directory" ? { name: handle.name, handle } : undefined;
+    };
+  }
+  const pending = droppedSelection(items, files);
+  return () => pending;
+}
 
 export function folderSelection(files) {
   const paths = Array.from(files, (file) => [file.webkitRelativePath || file.name, file]);

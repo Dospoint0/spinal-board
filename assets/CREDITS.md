@@ -4,8 +4,7 @@ Everything in `assets/` is human-made and royalty-free. Nothing here was generat
 
 | File | Asset | Author | Source | Licence |
 | --- | --- | --- | --- | --- |
-| `img/backgrounds/bg-01-school.jpg` | Anime school background (resized to 800×600) | Homunculus | [OpenGameArt.org](https://opengameart.org/content/anime-school-background) | [CC-BY 3.0](http://creativecommons.org/licenses/by/3.0/) |
-| `img/ui/panel-white.png`, `img/ui/panel-blue.png` | Pixel UI pack, 9-slice panels | Kenney (Kenney Vleugels) | [kenney.nl](https://kenney.nl) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (see `img/ui/LICENSE-pixel-ui-CC0.txt`) |
+| `img/backgrounds/bg-street.jpg` | Empty urban alley in anime style (Pixabay image 4784424, 1280×720 download, unmodified) | [woem](https://pixabay.com/users/woem-14858346/) | [Pixabay](https://pixabay.com/illustrations/street-cartoon-effect-picture-4784424/) | [Pixabay Content License](https://pixabay.com/service/license-summary/) |
 | `audio/sfx/click.ogg` | UI click (`click_001`) | Kenney | [kenney.nl](https://kenney.nl) — Interface Sounds | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `audio/sfx/add.ogg` | UI confirmation (`confirmation_001`) | Kenney | [kenney.nl](https://kenney.nl) — Interface Sounds | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | `audio/sfx/remove.ogg` | UI close (`close_001`) | Kenney | [kenney.nl](https://kenney.nl) — Interface Sounds | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
@@ -17,6 +16,12 @@ Everything in `assets/` is human-made and royalty-free. Nothing here was generat
 
 Spine runtimes (`vendor/spine-*`) are by Esoteric Software and are used under their own licence. See `vendor/spine-*/LICENSE`.
 
-## Still wanted
+## Notes on licences
 
-Only one anime-style backdrop is bundled so far. Every other search result turned up AI-generated art, which this project does not use. More hand-drawn backdrops with a CC0 or CC-BY licence can be added to `img/backgrounds/` and listed in the table above.
+- **Pixabay Content License:** free to use and modify, attribution not required (given here anyway). The image must not be sold or redistributed on its own in substantially the same form; it ships here as part of the editor.
+- **CC0:** no conditions; Kenney is credited as thanks for the sound effects.
+- **SIL OFL:** the fonts may be bundled with software; the licence text must travel with them (it does, in `fonts/`).
+
+## Adding backdrops
+
+Put the image in `img/backgrounds/`, add an `<option value="anime:FILE">` to the Background menu in `index.html` and `editor.html`, and add a row to the table above. Only use human-made art with a clear licence; no AI-generated images.

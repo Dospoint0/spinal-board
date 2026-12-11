@@ -1,12 +1,14 @@
 import { test, expect } from "playwright/test";
+import { chromium } from "playwright";
 import { readFile, mkdir, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { renderedPixels } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
-const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", json: "application/json", png: "image/png" };
-const artifact = /^(?:index\.html|wallpaper\.html|style\.css|dist\/(?:editor\/editor|template(?:-static)?\/wallpaper)\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE))$/;
+const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", json: "application/json", png: "image/png", jpg: "image/jpeg", ogg: "audio/ogg", woff2: "font/woff2", md: "text/markdown" };
+const artifact = /^(?:index\.html|wallpaper\.html|style\.css|dist\/(?:editor\/editor|template(?:-static)?\/wallpaper)\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE)|assets\/(?:[\w-]+\/)*[\w.-]+)$/;
+const HERO40_FILES = ["hero40_00.skel", "hero40_00.atlas", "hero40_cover_00.skel", "hero40_cover_00.atlas", "spineboy.png"];
 
 // Emulate project Pages under a subpath, with no API or access to the fixture library.
 async function serveStatic(page, base, root, allow, requests) {
@@ -36,6 +38,10 @@ test("static editor imports a local Spine folder, remembers it and downloads an 
   const requests = [];
   const browserErrors = [];
   page.on("pageerror", (error) => browserErrors.push(error.message));
+  // Behave like Firefox/Safari: no File System Access API, so files are copied.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showDirectoryPicker", { value: undefined, configurable: true, writable: true });
+  });
   await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), requests);
   await page.goto(SITE);
   const picker = page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" });
@@ -44,7 +50,7 @@ test("static editor imports a local Spine folder, remembers it and downloads an 
   // A single character folder, with a named cover variant and its shared texture.
   const dir = testInfo.outputPath("hero40");
   await mkdir(dir, { recursive: true });
-  for (const file of ["hero40_00.skel", "hero40_00.atlas", "hero40_cover_00.skel", "hero40_cover_00.atlas", "spineboy.png"]) {
+  for (const file of HERO40_FILES) {
     await copyFile(resolve(".fixtures/library/characters/hero40", file), resolve(dir, file));
   }
   const chooser = page.waitForEvent("filechooser");
@@ -91,4 +97,96 @@ test("static editor imports a local Spine folder, remembers it and downloads an 
   });
   expect(drawn).toBeGreaterThan(500);
   expect(playbackRequests.every(([, path]) => !path.startsWith("api/"))).toBe(true);
+});
+
+/** The saved library record, summarised: does it hold a folder handle or file copies? */
+const savedLibrary = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+  const open = indexedDB.open("spinal-board-browser-library", 1);
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const get = open.result.transaction("library").objectStore("library").get("selected");
+    get.onsuccess = () => {
+      const r = get.result;
+      open.result.close();
+      resolve(r ? { name: r.name, handle: r.handle?.kind ?? null, copies: r.entries?.length ?? 0 } : null);
+    };
+    get.onerror = () => reject(get.error);
+  };
+}));
+
+test("static editor remembers a folder by permission instead of copying it (Chromium)", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "File System Access API is Chromium-only");
+  // A normal on-disk profile: the bundled Chromium 153 crashes reading folder
+  // handles back in incognito-style contexts (https://issues.chromium.org/issues/562119515).
+  const context = await chromium.launchPersistentContext(testInfo.outputPath("profile"), { viewport: { width: 1280, height: 800 } });
+  try {
+    const page = context.pages()[0] ?? await context.newPage();
+    const browserErrors = [];
+    page.on("pageerror", (error) => browserErrors.push(error.message));
+    await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+    await page.addInitScript(() => {
+      // Report a fixed Chromium so the app doesn't apply its 153 copy fallback.
+      Object.defineProperty(navigator, "userAgentData", { value: { brands: [{ brand: "Chromium", version: "999" }] }, configurable: true });
+      // The system folder dialog can't be automated; hand back a real directory
+      // handle from the browser's private file system instead.
+      window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("hero40");
+    });
+    await page.goto(SITE);
+
+    // Put a character folder into that private file system.
+    const files = await Promise.all(HERO40_FILES.map(async (name) => [name, (await readFile(resolve(".fixtures/library/characters/hero40", name))).toString("base64")]));
+    await page.evaluate(async (list) => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("hero40", { create: true });
+      for (const [name, b64] of list) {
+        const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+        await writable.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+        await writable.close();
+      }
+    }, files);
+
+    await page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" }).click();
+    const addButton = page.locator("#stage-empty").getByRole("button", { name: /Add character/ });
+    await expect(addButton).toBeVisible();
+    // Only the folder handle is stored: no copies of the files.
+    expect(await savedLibrary(page)).toEqual({ name: "hero40", handle: "directory", copies: 0 });
+
+    await addButton.click();
+    await page.locator('.picker-cell[data-id="hero40"]').click();
+    await page.waitForFunction(() => !!window.__spineViewer?.player?.skeleton);
+    expect(await renderedPixels(page)).toBeGreaterThan(500);
+
+    // Next visit, still allowed: the scene comes back straight from the folder.
+    await page.reload();
+    await page.waitForFunction(() => !!window.__spineViewer?.player?.skeleton);
+
+    // Next visit, permission expired: one click on "Allow access" reconnects.
+    await page.addInitScript(() => {
+      const proto = Object.getPrototypeOf(FileSystemDirectoryHandle.prototype);
+      proto.queryPermission = async () => (sessionStorage.getItem("granted") ? "granted" : "prompt");
+      proto.requestPermission = async () => { sessionStorage.setItem("granted", "1"); return "granted"; };
+    });
+    await page.reload();
+    const allow = page.locator("#stage-empty").getByRole("button", { name: "Allow access to “hero40”" });
+    await expect(allow).toBeVisible();
+    await expect(page.locator("#picker-library-path")).toHaveText("hero40 (needs permission)");
+    await allow.click();
+    await page.waitForFunction(() => !!window.__spineViewer?.player?.skeleton);
+    expect(browserErrors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test("Chromium 153 copies files instead of remembering the folder (incognito crash guard)", async ({ page }) => {
+  await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgentData", { value: { brands: [{ brand: "Chromium", version: "153" }] }, configurable: true });
+    window.__pickerCalled = false;
+    window.showDirectoryPicker = async () => { window.__pickerCalled = true; throw new DOMException("no", "AbortError"); };
+  });
+  await page.goto(SITE);
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" }).click();
+  await chooser;
+  expect(await page.evaluate(() => window.__pickerCalled)).toBe(false);
 });
