@@ -23,6 +23,10 @@
     <!-- Top bar: global stage actions only (per-element settings live in the
          right-side panel). -->
     <header class="bar">
+      <div class="brand" aria-label="Spinal Board">
+        <span class="brand-mark" aria-hidden="true">♥</span>
+        <span class="brand-name">Spinal Board</span>
+      </div>
       <button id="add-char-btn" type="button" class="picker-button" title="Add characters to the stage (up to 30) [A]">
         <span>＋ Add character</span>
         <span class="caret">▾</span>
@@ -31,6 +35,7 @@
       <button id="reset-edits-btn" type="button" title="Reset tint, size, position and opacity of all sprites">Reset edits</button>
       <button id="reset-btn" type="button" title="Reset the stage to a single sprite">Reset</button>
       <span id="character-count" class="status"></span>
+      <button id="sfx-toggle" type="button" class="toggle-btn sfx-toggle" aria-pressed="true" title="Play pixel UI sound effects">Sound: on</button>
     </header>
 
     <div id="main-row">
@@ -236,6 +241,9 @@
           <option value="#ffffff">White</option>
           <option value="custom">Custom…</option>
           <option value="image">Image / Video…</option>
+          <optgroup label="Anime backdrops">
+            <option value="anime:bg-01-school.jpg">School (anime, CC-BY)</option>
+          </optgroup>
         </select>
       </label>
       <input type="color" id="background-color" value="#000000" title="Custom background colour" />
@@ -244,8 +252,33 @@
         <span>Vol</span>
         <input type="range" id="audio-volume" min="0" max="100" value="100" title="Global audio volume" />
       </label>
+      <button id="credits-btn" type="button" title="Asset and software credits">Credits</button>
       <span id="status" class="status"></span>
     </footer>
+  </div>
+
+  <!-- Credits: every image, sound, font and piece of code the app ships with.
+       The full list with links and licences is also in assets/CREDITS.md. -->
+  <div id="credits-dialog" class="credits hidden" role="dialog" aria-modal="true" aria-labelledby="credits-title">
+    <div class="credits-panel">
+      <div class="credits-header">
+        <span id="credits-title" class="picker-title">Credits</span>
+        <button id="credits-close" type="button" title="Close">✕</button>
+      </div>
+      <div class="credits-body">
+        <h3>Pixel UI kit</h3>
+        <p>Panel graphics by <a href="https://kenney.nl" target="_blank" rel="noopener">Kenney</a> (Kenney Vleugels), <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>. Thanks, Kenney!</p>
+        <h3>Sound effects</h3>
+        <p>Interface sounds by <a href="https://kenney.nl" target="_blank" rel="noopener">Kenney</a>, <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>.</p>
+        <h3>Fonts</h3>
+        <p><a href="https://fonts.google.com/specimen/Press+Start+2P" target="_blank" rel="noopener">Press Start 2P</a> (The Press Start 2P Project Authors) and <a href="https://fonts.google.com/specimen/VT323" target="_blank" rel="noopener">VT323</a> (The VT323 Project Authors), both under the <a href="https://openfontlicense.org" target="_blank" rel="noopener">SIL Open Font License</a>.</p>
+        <h3>Anime backdrops</h3>
+        <p>“Anime school background” by <a href="https://opengameart.org/users/homunculus" target="_blank" rel="noopener">Homunculus</a> on <a href="https://opengameart.org/content/anime-school-background" target="_blank" rel="noopener">OpenGameArt.org</a>, <a href="http://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC-BY 3.0</a>. Resized.</p>
+        <h3>Spine runtimes</h3>
+        <p>Spine by Esoteric Software, see <a href="vendor/spine-4.2.120/LICENSE" target="_blank" rel="noopener">the bundled licence</a>.</p>
+        <p class="credits-full"><a href="assets/CREDITS.md" target="_blank" rel="noopener">Full credits with licences</a></p>
+      </div>
+    </div>
   </div>
 
   <div id="preview-hint" class="preview-hint hidden">Preview — press Esc to exit</div>

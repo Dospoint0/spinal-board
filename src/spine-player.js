@@ -1243,7 +1243,19 @@ export class StageRenderer {
     if (di >= 0) this._drawOrder.splice(di, 1);
     model.dispose();
     this.resize();
-    if (!this.models.length) this._stopLoop();
+    if (!this.models.length) {
+      // The render loop stops with the last model, so nothing else would
+      // repaint the canvas: clear it now or the removed sprite stays on screen.
+      this._stopLoop();
+      this._clearCanvas();
+    }
+  }
+
+  _clearCanvas() {
+    if (!this.gl) return;
+    const gl = this.gl;
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
   /**

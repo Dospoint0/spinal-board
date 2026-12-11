@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Build and stage a GitHub Pages artifact. Prints its absolute path to stdout. */
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, realpath, stat } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -43,4 +43,9 @@ for (const file of files) {
   await mkdir(dirname(target), { recursive: true });
   await copyFile(join(root, file), target);
 }
+
+// Bundled art, sounds and fonts (with their licences and assets/CREDITS.md).
+const assetsSource = join(root, "assets");
+if (await realpath(assetsSource) !== assetsSource) throw new Error("Refusing to publish a symlinked assets directory");
+await cp(assetsSource, join(stage, "assets"), { recursive: true, dereference: false, verbatimSymlinks: false });
 console.log(stage);

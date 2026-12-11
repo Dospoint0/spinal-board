@@ -1,13 +1,18 @@
 /* Minimal, dependency-free layout for the Spine viewer. */
 
+/* Soft pink / blue pixel-game palette (see the "Pixel pastel theme" section at
+   the end of this file). Colours are referenced through these variables. */
 :root {
-  --bg: #16181d;
-  --panel: #1f232b;
-  --panel-2: #262b35;
-  --text: #e8eaf0;
-  --text-dim: #9aa3b2;
-  --accent: #4f8cff;
-  --border: #333a45;
+  --bg: #ffe9f3;
+  --panel: #fff7fb;
+  --panel-2: #e3f0ff;
+  --text: #3f2d56;
+  --text-dim: #7b6a92;
+  --accent: #ff8fc1;
+  --border: #3f2d56;
+  --pixel-blue: #8ec5ff;
+  --pixel-pink: #ffb3d6;
+  --pixel-shadow: #b9a6d6;
 }
 
 * {
@@ -1379,3 +1384,262 @@ body.wallpaper #stage-canvas {
 
 /* Per-tab subtab grids live inside .picker-tab-grids wrappers; each grid
    keeps the shared .picker-grid styling. */
+
+/* ==========================================================================
+ * Pixel pastel theme — soft pink and blue, chunky pixel borders.
+ * Fonts: Press Start 2P (headings) and VT323 (body), both SIL OFL (assets/fonts).
+ * Panel art: Kenney's Pixel UI pack, CC0 (assets/img/ui).
+ * ========================================================================== */
+
+@font-face {
+  font-family: "Pixel Head";
+  src: url("assets/fonts/PressStart2P-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Pixel Body";
+  src: url("assets/fonts/VT323-Regular.woff2") format("woff2");
+  font-display: swap;
+}
+
+body {
+  font-family: "Pixel Body", "VT323", ui-monospace, monospace;
+  font-size: 19px;
+  line-height: 1.15;
+  background-color: var(--bg);
+  /* Faint pixel checker across the whole page. */
+  background-image:
+    linear-gradient(45deg, rgba(142, 197, 255, 0.12) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 179, 214, 0.12) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(142, 197, 255, 0.12) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 179, 214, 0.12) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  image-rendering: pixelated;
+}
+
+/* Top and bottom bars read as chunky pixel toolbars. */
+.bar {
+  background: var(--panel);
+  border-bottom: 3px solid var(--border);
+  box-shadow: inset 0 -3px 0 var(--pixel-pink);
+}
+
+footer.bar {
+  border-top: 3px solid var(--border);
+  border-bottom: none;
+  box-shadow: inset 0 3px 0 var(--pixel-blue);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 4px;
+}
+
+.brand-mark {
+  font-size: 24px;
+  color: #ff5fa2;
+  text-shadow: 2px 2px 0 var(--pixel-blue);
+}
+
+.brand-name {
+  font-family: "Pixel Head", monospace;
+  font-size: 12px;
+  color: var(--text);
+  text-shadow: 2px 2px 0 var(--pixel-pink);
+  letter-spacing: 0.5px;
+}
+
+/* Buttons: flat pixel blocks with a hard drop shadow that "presses" in. */
+button {
+  font-family: "Pixel Body", monospace;
+  font-size: 19px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 3px solid var(--border);
+  border-radius: 0;
+  padding: 4px 10px 3px;
+  box-shadow: 0 4px 0 var(--pixel-shadow);
+  transition: transform 40ms steps(2), box-shadow 40ms steps(2), background-color 80ms steps(2);
+}
+
+button:hover:not(:disabled) {
+  background: var(--pixel-pink);
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 var(--pixel-shadow);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--pixel-shadow);
+}
+
+button:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+button.primary,
+.picker-button {
+  background: var(--pixel-blue);
+  border: 6px solid transparent;
+  border-image: url("assets/img/ui/panel-blue.png") 16 fill / 6px stretch;
+}
+
+button.primary:hover:not(:disabled),
+.picker-button:hover:not(:disabled) {
+  background: #b9dcff;
+}
+
+/* Toggles: pink while on, blue while off. */
+.toggle-btn[aria-pressed="true"],
+.toggle-btn.active {
+  background: var(--pixel-pink);
+}
+
+.sfx-toggle[aria-pressed="false"] {
+  background: var(--panel-2);
+  color: var(--text-dim);
+}
+
+/* Form controls. */
+select,
+input[type="text"],
+input[type="search"],
+input[type="number"],
+input[type="color"],
+input[type="url"] {
+  font-family: "Pixel Body", monospace;
+  font-size: 18px;
+  background: #ffffff;
+  color: var(--text);
+  border: 3px solid var(--border);
+  border-radius: 0;
+  box-shadow: inset 2px 2px 0 var(--pixel-shadow);
+}
+
+input[type="range"] {
+  accent-color: #ff6fae;
+}
+
+input[type="checkbox"] {
+  accent-color: #ff6fae;
+}
+
+.panel-header,
+.picker-header {
+  font-family: "Pixel Head", monospace;
+}
+
+.panel-title,
+.picker-title,
+.credits-header .picker-title {
+  font-family: "Pixel Head", monospace;
+  font-size: 11px;
+  color: var(--text);
+}
+
+.panel-section h3,
+.credits-body h3 {
+  font-family: "Pixel Head", monospace;
+  font-size: 9px;
+  letter-spacing: 0.5px;
+  color: var(--text);
+  text-transform: uppercase;
+}
+
+/* Floating panels: pixel frames with a hard shadow. */
+#settings-panel,
+.picker-panel,
+.multiselect-panel,
+.credits-panel {
+  background: var(--panel);
+  border: 8px solid transparent;
+  border-image: url("assets/img/ui/panel-white.png") 16 fill / 8px stretch;
+  border-radius: 0;
+  box-shadow: 6px 6px 0 var(--pixel-shadow);
+}
+
+.panel-empty {
+  color: var(--text-dim);
+}
+
+.status {
+  color: var(--text-dim);
+}
+
+#stage {
+  background-color: transparent;
+}
+
+/* Picker cells and tabs. */
+.picker-tab,
+.picker-cell {
+  border-radius: 0;
+  border: 3px solid var(--border);
+}
+
+.picker-tab.active,
+.picker-cell.on-stage {
+  background: var(--pixel-pink);
+}
+
+/* Credits dialog (opened from the footer). */
+.credits {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(63, 45, 86, 0.45);
+}
+
+.credits.hidden {
+  display: none;
+}
+
+.credits-panel {
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+.credits-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--pixel-pink);
+  border-bottom: 3px solid var(--border);
+}
+
+.credits-body {
+  overflow: auto;
+  padding: 10px 16px 14px;
+}
+
+.credits-body h3 {
+  margin: 14px 0 4px;
+}
+
+.credits-body p {
+  margin: 0 0 6px;
+  font-size: 19px;
+}
+
+.credits-body a {
+  color: #2f6fc0;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+}
+
+.credits-full {
+  margin-top: 16px !important;
+}

@@ -46,6 +46,7 @@
       "editor.html",
       "wallpaper.html",
       "style.css",
+      "assets/**/*",
       "scripts/**/*",
       "src/library-scan.js",
       "dist/**/*",

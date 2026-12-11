@@ -1,9 +1,9 @@
 name: Deploy browser editor to GitHub Pages
 
 on:
-  # The initial deployment must work before this workflow is merged to main.
+  # The site is published from main only.
   push:
-    branches: [feat/library-folder-picker]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/feat/library-folder-picker' || github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers

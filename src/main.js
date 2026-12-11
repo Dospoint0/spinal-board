@@ -18,6 +18,7 @@ import { droppedSelection, folderSelection, prepareBrowserLibrary, readBrowserLi
 import { SPEEDS } from "./spine-player.js";
 import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "./audio.js";
 import { SnippetWaveform } from "./audio-snippet-editor.js";
+import { initSound, play as playSound, isSfxOn, setSfxOn } from "./sfx.js";
 
 // The picker's "content folder" control remembers its choice under this key;
 // it is re-applied to the server on every boot BEFORE the manifest is fetched
@@ -201,11 +202,13 @@ const charactersById = scene.charactersById;
  * ------------------------------------------------------------------ */
 
 scene.on("spriteAdded", () => {
+  playSound("add");
   updateSpriteCounter();
   refreshPickerCells();
 });
 
 scene.on("spriteRemoved", (sprite) => {
+  playSound("remove");
   if (sprite.overlay) {
     sprite.overlay.remove();
     sprite.overlay = null;
@@ -2648,6 +2651,10 @@ function wireEvents() {
 
   backgroundSelect.addEventListener("change", () => {
     const v = backgroundSelect.value;
+    if (v.startsWith(ANIME_BACKDROP_PREFIX)) {
+      applyAnimeBackdrop(v.slice(ANIME_BACKDROP_PREFIX.length));
+      return;
+    }
     if (v === "image") {
       // "Image / Video…" opens the file picker; revert the select until an
       // image/video lands.
@@ -2786,9 +2793,62 @@ function onKeyDown(ev) {
  * Boot
  * ------------------------------------------------------------------ */
 
+/* ------------------------------------------------------------------ *
+ * Anime backdrops, sound toggles and the credits dialog
+ * ------------------------------------------------------------------ */
+
+/** Option values in the background select look like "anime:<file name>". */
+const ANIME_BACKDROP_PREFIX = "anime:";
+
+/** Load a bundled backdrop and apply it through the normal image-background
+ *  path, so it persists per scene and is included in exports. */
+async function applyAnimeBackdrop(fileName) {
+  statusEl.textContent = "Loading backdrop…";
+  try {
+    const res = await fetch(`assets/img/backgrounds/${fileName}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    scene.applyBgImage(new File([blob], fileName, { type: blob.type || "image/jpeg" }));
+    statusEl.textContent = "Backdrop applied";
+  } catch (err) {
+    console.warn("cannot load backdrop:", err);
+    statusEl.textContent = "Could not load that backdrop";
+    backgroundSelect.value = scene.bgMode;
+  }
+}
+
+function wireSoundControls() {
+  const sfxBtn = $("sfx-toggle");
+  const paint = () => {
+    sfxBtn.setAttribute("aria-pressed", String(isSfxOn()));
+    sfxBtn.textContent = isSfxOn() ? "Sound: on" : "Sound: off";
+  };
+  sfxBtn.addEventListener("click", () => {
+    setSfxOn(!isSfxOn());
+    paint();
+  });
+  paint();
+}
+
+function wireCredits() {
+  const dialog = $("credits-dialog");
+  const close = () => dialog.classList.add("hidden");
+  $("credits-btn").addEventListener("click", () => dialog.classList.remove("hidden"));
+  $("credits-close").addEventListener("click", close);
+  dialog.addEventListener("click", (ev) => {
+    if (ev.target === dialog) close();
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !dialog.classList.contains("hidden")) close();
+  });
+}
+
 buildPicker();
 populateSpeedSelect();
 wireEvents();
+initSound();
+wireSoundControls();
+wireCredits();
 restoreGuides();
 restorePanelState();
 initScenes().then(() => {
