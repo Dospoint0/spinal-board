@@ -1,3 +1,109 @@
 {
-  "scenes": []
+  "scenes": [
+    {
+      "id": "demo",
+      "format": "spinal-board-scene",
+      "version": 1,
+      "name": "Demo",
+      "backdropDefault": false,
+      "background": {
+        "preset": "anime:bg-street.jpg"
+      },
+      "state": {
+        "active": "bundled/slasher-skeleton",
+        "layers": [
+          {
+            "id": "layer-1",
+            "name": "Layer 1"
+          }
+        ],
+        "sprites": [
+          {
+            "characterId": "bundled/slasher-skeleton",
+            "kind": "spine",
+            "variant": "normal",
+            "animation": "idle",
+            "clickAnimation": "attack",
+            "speed": 1,
+            "loop": true,
+            "paused": false,
+            "x": 0.44648524693080344,
+            "y": 0.8327153460322819,
+            "scale": 1,
+            "fw": 0.1674398860904016,
+            "fh": 0.21930442930630312,
+            "opacity": 1,
+            "tint": "#ffffff",
+            "brightness": 1,
+            "rgb": {
+              "r": 1,
+              "g": 1,
+              "b": 1
+            },
+            "mirror": false,
+            "layer": "layer-1",
+            "audioCategories": [],
+            "muted": false,
+            "charScale": 1,
+            "heightCm": null,
+            "groundAnchor": {
+              "u": 0.4526737845517734,
+              "v": 0.937611392657205,
+              "key": "anime:bg-street.jpg"
+            }
+          }
+        ],
+        "zOrder": [
+          "bundled/slasher-skeleton"
+        ],
+        "audioVolume": 1,
+        "perspective": {
+          "guides": {
+            "frame": {
+              "kind": "image",
+              "key": "anime:bg-street.jpg",
+              "w": 1280,
+              "h": 720
+            },
+            "elements": [
+              {
+                "id": "side-mxjnr2bk-pz2t",
+                "type": "side",
+                "side": "left",
+                "bottom": [
+                  {
+                    "u": 0.1841577540106952,
+                    "v": 0.791443803640064
+                  },
+                  {
+                    "u": 0.500200538256407,
+                    "v": 0.6231729086343344
+                  }
+                ],
+                "top": [
+                  {
+                    "u": 0.18696523714466257,
+                    "v": 0.367201441567394
+                  },
+                  {
+                    "u": 0.33856950997395585,
+                    "v": 0.4049910624761268
+                  }
+                ],
+                "heightCm": 182.88
+              }
+            ]
+          },
+          "auto": true,
+          "override": 1,
+          "defaultHeightCm": 167.64,
+          "relK": null
+        },
+        "bg": {
+          "mode": "image",
+          "color": "#000000"
+        }
+      }
+    }
+  ]
 }

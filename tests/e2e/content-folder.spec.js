@@ -123,7 +123,8 @@ test("content folder: runtime switch is persisted and the tab/subtab strips scro
   // The 50-subtab tab: its subtab strip must also scroll horizontally.
   await page.click('#picker-tabs [data-tab="zzsub"]');
   await expect(page.locator("#picker-subtabs")).toBeVisible();
-  await expect(page.locator("#picker-subtabs .picker-tab")).toHaveCount(50);
+  await expect(page.locator("#picker-subtabs .picker-tab[data-subtab]")).toHaveCount(50);
+  await expect(page.locator("#picker-subtabs [data-all]")).toHaveAttribute("aria-pressed", "true");
   const subOverflow = await evalIn(page, `(() => {
     const el = document.getElementById("picker-subtabs");
     return { scroll: el.classList.contains("scroll"), sw: el.scrollWidth, cw: el.clientWidth };

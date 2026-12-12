@@ -2,6 +2,8 @@
 
 Spinal Board does not ship user libraries or proprietary Cubism runtimes. The [asset credits](assets/CREDITS.md) document the editor’s bundled backdrop, sounds, fonts and CC0 demo character. The demo’s CC0 dedication does not cover the Spine software that renders it.
 
+Exported wallpapers that use speech bubbles copy the needed SIL OFL 1.1 typefaces (Comic Neue and Bangers for the comic look, Press Start 2P and VT323 for the pixel look) into `fonts/`, together with each font’s `OFL-*.txt` licence. The bubbles themselves are drawn in code.
+
 ## Runtime dependencies bundled into the app / exported wallpapers
 
 | Component | Role | License | Where it lives |

@@ -1,6 +1,7 @@
 import { listAudioUploads } from "./audio.js";
 import { isSafeArchivePath, storedZip } from "./browser-export-zip.js";
 import { bundledWallpaperAsset } from "./bundled-library.js";
+import { bubbleFontFiles, EXPORT_FONT_DIR } from "./bubble-config.js";
 
 const SPINE_VERSIONS = ["3.7.94", "3.8.95", "4.0.31", "4.1.56", "4.2.120"];
 const URL_KINDS = new Set(["image", "video", "gif", "live2d"]);
@@ -297,6 +298,11 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
   } else if (bg.mode === "image") {
     bg.mode = "transparent";
   }
+
+  // Speech-bubble typefaces (OFL; licence texts travel with them).
+  const fontFiles = bubbleFontFiles(sprites).flatMap((font) => [font.file, font.license]);
+  const fonts = await Promise.all(fontFiles.map(async (file) => (await fetchStatic(`assets/fonts/${file}`)).blob()));
+  fontFiles.forEach((file, i) => files.set(`${EXPORT_FONT_DIR}${file}`, fonts[i]));
 
   const spine = [...registry.values()].some((entry) => entry.kind === "spine");
   const [template, css, runtime, ...spineFiles] = await Promise.all([

@@ -580,6 +580,39 @@ export class SpineModel {
     const size = new this.runtime.Vector2();
     s.getBounds(offset, size);
     this.bounds = { x: offset.x, y: offset.y, w: size.x, h: size.y };
+    // Setup-pose bone positions: speech bubbles that follow a bone move by
+    // how far it is from here.
+    this.setupBones = new Map(s.bones.map((b) => [b.data.name, { x: b.worldX, y: b.worldY }]));
+  }
+
+  /** Bone names of a Spine skeleton (none for media sprites). */
+  get boneNames() {
+    return this.kind === "spine" && this.skeleton ? this.skeleton.bones.map((b) => b.data.name) : [];
+  }
+
+  /** Model world space -> canvas CSS pixels (inverse of screenToWorld). */
+  worldToScreen(wx, wy, canvasW, canvasH) {
+    if (!this.camera) return null;
+    const cam = this.camera;
+    const vw = Math.abs(cam.viewportWidth);
+    const vh = cam.viewportHeight;
+    const zoom = cam.zoom;
+    if (!vw || !vh || !zoom) return null;
+    const cw = canvasW || 1;
+    const x = ((wx - (cam.position.x - (zoom * vw) / 2)) / (zoom * vw)) * cw;
+    const y = (canvasH || 1) - ((wy - (cam.position.y - (zoom * vh) / 2)) / (zoom * vh)) * (canvasH || 1);
+    return { x: this.mirror ? cw - x : x, y };
+  }
+
+  /** How far (CSS px) a bone has moved on screen from its setup pose. */
+  boneScreenOffset(name, canvasW, canvasH) {
+    if (this.kind !== "spine" || !name) return null;
+    const bone = this.skeleton?.findBone?.(name);
+    const setup = this.setupBones?.get(name);
+    if (!bone || !setup) return null;
+    const now = this.worldToScreen(bone.worldX, bone.worldY, canvasW, canvasH);
+    const then = this.worldToScreen(setup.x, setup.y, canvasW, canvasH);
+    return now && then ? { x: now.x - then.x, y: now.y - then.y } : null;
   }
 
   /** Advance the animation state (spine only — GIFs advance on wall clock,

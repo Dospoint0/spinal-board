@@ -42,6 +42,7 @@ import { extname, join, normalize, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanContentRoot } from "./scan-assets.mjs";
 import { bundledWallpaperAsset } from "../src/bundled-library.js";
+import { bubbleFontFiles, EXPORT_FONT_DIR } from "../src/bubble-config.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -281,6 +282,17 @@ export async function buildPackage(opts) {
       }
     }
     sprites.push(copy);
+  }
+
+  // ---- Speech-bubble typefaces (OFL; licence texts travel with them) ----
+  const fontFiles = bubbleFontFiles(sprites);
+  if (fontFiles.length) mkdirSync(join(folder, EXPORT_FONT_DIR), { recursive: true });
+  for (const font of fontFiles) {
+    for (const file of [font.file, font.license]) {
+      const src = join(ROOT, "assets", "fonts", file);
+      copyFileSync(src, join(folder, EXPORT_FONT_DIR, file));
+      bytes += statSync(src).size;
+    }
   }
 
   // ---- Background -------------------------------------------------------

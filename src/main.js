@@ -33,6 +33,7 @@ import { initSound, play as playSound, isSfxOn, setSfxOn } from "./sfx.js";
 import { initDisclaimer, initTheme } from "./site-chrome.js";
 import { initPerspective, newScenePerspective, normaliseSettings, validGuideSet } from "./perspective-ui.js";
 import { BUNDLED_CHARACTERS } from "./bundled-library.js";
+import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES, BUBBLE_SAMPLE_TEXT } from "./bubble-config.js";
 
 // The picker's "content folder" control remembers its choice under this key;
 // it is re-applied to the server on every boot BEFORE the manifest is fetched
@@ -138,6 +139,20 @@ const audioCustom = $("audio-custom");
 const audioCatWrap = $("audio-cat-wrap");
 const audioOptions = $("audio-options");
 const audioMute = $("audio-mute");
+const bubbleShape = $("bubble-shape");
+const bubbleOptions = $("bubble-options");
+const bubbleTheme = $("bubble-theme");
+const bubbleLines = $("bubble-lines");
+const bubbleOrder = $("bubble-order");
+const bubbleSize = $("bubble-size");
+const bubbleSeconds = $("bubble-seconds");
+const bubblePreview = $("bubble-preview");
+const bubblePlaceBtn = $("bubble-place");
+const bubblePlaceReset = $("bubble-place-reset");
+const bubbleBoneField = $("bubble-bone-field");
+const bubbleBone = $("bubble-bone");
+const bubblePlaceHint = $("bubble-place-hint");
+let bubbleEditSprite = null; // sprite whose bubble is being positioned
 const audioVolumeRange = $("audio-volume");
 const audioSnippetEl = $("audio-snippet");
 const snippetFileSel = $("snippet-file");
@@ -238,6 +253,7 @@ scene.on("status", (sprite, msg) => {
 scene.on("animationsChanged", (sprite, names, selected) => {
   if (sprite.id === scene.activeSpriteId) {
     onActiveAnimationsChanged(sprite, names, selected, { forceDefault: true });
+    if (sprite.bubble) populateBubbleBones(sprite); // bones are known once loaded
   }
 });
 
@@ -750,9 +766,140 @@ function syncControlsToActive() {
   if (scene.layers.some((l) => l.id === sprite.layer)) layerSelect.value = sprite.layer;
   else layerSelect.value = scene.layers[0]?.id ?? "";
   audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
+  syncBubbleControls(sprite);
   rebuildAudioPanel();
   updatePlayPauseLabel();
   statusEl.textContent = sprite.statusText;
+}
+
+/* ------------------------------------------------------------------ *
+ * Speech bubble (shown when the element is clicked)
+ * ------------------------------------------------------------------ */
+
+function fillSelect(select, entries) {
+  for (const [value, label] of entries) {
+    const opt = document.createElement("option");
+    opt.value = value;
+    opt.textContent = label;
+    select.appendChild(opt);
+  }
+}
+
+/** Bone choices for the active Spine sprite ("Element" = no bone). */
+function populateBubbleBones(sprite) {
+  const bones = scene.spriteBones(sprite);
+  bubbleBoneField.classList.toggle("hidden", !bones.length);
+  const key = `${sprite?.id}|${bones.length}`;
+  if (bubbleBone.dataset.key !== key) {
+    bubbleBone.dataset.key = key;
+    bubbleBone.replaceChildren();
+    fillSelect(bubbleBone, [["", "Element"], ...bones.map((name) => [name, `Bone: ${name}`])]);
+  }
+  const bone = sprite?.bubble?.bone ?? "";
+  if (bone && !bones.includes(bone)) fillSelect(bubbleBone, [[bone, `Bone: ${bone} (missing)`]]);
+  bubbleBone.value = bone;
+}
+
+function syncBubbleControls(sprite) {
+  const b = sprite?.bubble;
+  if (bubbleEditSprite && (!b || bubbleEditSprite !== sprite?.id)) stopBubblePlacement();
+  bubbleShape.value = b?.shape ?? "";
+  bubbleOptions.classList.toggle("hidden", !b);
+  if (!b) return;
+  populateBubbleBones(sprite);
+  bubblePlaceReset.disabled = !b.place;
+  bubbleTheme.value = b.theme;
+  if (document.activeElement !== bubbleLines) bubbleLines.value = b.lines.join("\n");
+  bubbleOrder.value = b.order;
+  bubbleSize.value = b.size;
+  bubbleSeconds.value = [...bubbleSeconds.options].some((o) => Number(o.value) === b.seconds) ? String(b.seconds) : "0";
+}
+
+/** Read the bubble controls into the active sprite. */
+function applyBubbleControls({ preview = false } = {}) {
+  const sprite = getActiveSprite();
+  if (!sprite) return;
+  const shape = bubbleShape.value;
+  if (!shape) {
+    scene.setSpriteBubble(sprite.id, null);
+    syncBubbleControls(sprite);
+    return;
+  }
+  let lines = bubbleLines.value.split(/\r?\n/);
+  if (!sprite.bubble && !lines.some((l) => l.trim())) lines = [BUBBLE_SAMPLE_TEXT[shape] ?? "Hello!"];
+  scene.setSpriteBubble(sprite.id, {
+    shape,
+    theme: bubbleTheme.value,
+    lines,
+    order: bubbleOrder.value,
+    size: bubbleSize.value,
+    seconds: Number(bubbleSeconds.value),
+    place: sprite.bubble?.place ?? null,
+    bone: sprite.bubble ? bubbleBone.value : "",
+  });
+  syncBubbleControls(sprite);
+  // While positioning, the pinned bubble reflects every change.
+  if (bubbleEditSprite === sprite.id) scene.editSpriteBubble(sprite, BUBBLE_SAMPLE_TEXT[shape]);
+  else if (preview) scene.showSpriteBubble(sprite);
+}
+
+/* Positioning: the bubble stays up with drag handles until "Done". */
+
+function startBubblePlacement() {
+  const sprite = getActiveSprite();
+  if (!sprite?.bubble) return;
+  if (document.body.classList.contains("preview")) setPreview(false);
+  bubbleEditSprite = sprite.id;
+  bubblePlaceBtn.textContent = "Done";
+  bubblePlaceBtn.setAttribute("aria-pressed", "true");
+  bubblePlaceBtn.classList.add("active");
+  bubblePlaceHint.classList.remove("hidden");
+  scene.editSpriteBubble(sprite, BUBBLE_SAMPLE_TEXT[sprite.bubble.shape]);
+}
+
+function stopBubblePlacement() {
+  if (!bubbleEditSprite) return;
+  bubbleEditSprite = null;
+  scene.stopBubbleEdit();
+  bubblePlaceBtn.textContent = "Position on stage";
+  bubblePlaceBtn.setAttribute("aria-pressed", "false");
+  bubblePlaceBtn.classList.remove("active");
+  bubblePlaceHint.classList.add("hidden");
+}
+
+function initBubbleControls() {
+  fillSelect(bubbleShape, BUBBLE_SHAPES);
+  fillSelect(bubbleTheme, BUBBLE_THEMES);
+  fillSelect(bubbleSize, BUBBLE_SIZES);
+  bubbleTheme.value = "comic";
+  bubbleSize.value = "m";
+  bubbleShape.addEventListener("change", () => applyBubbleControls({ preview: true }));
+  for (const el of [bubbleTheme, bubbleOrder, bubbleSize]) el.addEventListener("change", () => applyBubbleControls({ preview: true }));
+  bubbleSeconds.addEventListener("change", () => applyBubbleControls());
+  bubbleLines.addEventListener("input", () => applyBubbleControls());
+  bubbleLines.addEventListener("blur", () => syncBubbleControls(getActiveSprite()));
+  bubblePreview.addEventListener("click", () => {
+    const sprite = getActiveSprite();
+    if (!sprite?.bubble) return;
+    stopBubblePlacement();
+    scene.showSpriteBubble(sprite);
+  });
+  bubbleBone.addEventListener("change", () => applyBubbleControls({ preview: true }));
+  bubblePlaceBtn.addEventListener("click", () => (bubbleEditSprite ? stopBubblePlacement() : startBubblePlacement()));
+  bubblePlaceReset.addEventListener("click", () => {
+    const sprite = getActiveSprite();
+    if (!sprite?.bubble) return;
+    sprite.bubble.place = null;
+    scene.persistStage();
+    syncBubbleControls(sprite);
+    if (bubbleEditSprite !== sprite.id) scene.showSpriteBubble(sprite);
+  });
+  scene.on("bubbleMoved", (sprite) => {
+    if (sprite === getActiveSprite()) bubblePlaceReset.disabled = !sprite.bubble?.place;
+  });
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && bubbleEditSprite) stopBubblePlacement();
+  });
 }
 
 function populateVariantSelectFor(sprite) {
@@ -1117,7 +1264,16 @@ function buildPicker() {
   buildPickerGrid();
 }
 
-/** Render just the current path and immediate children, regardless of depth. */
+/** True when `folder` is `ancestor` or nested anywhere below it. */
+function folderWithin(folder, ancestor) {
+  for (let f = folder; f; f = f.parent) if (f === ancestor) return true;
+  return false;
+}
+
+/** Folders act as filters: a folder shows every asset nested below it, and
+ *  the chip row narrows the view to one subfolder. In a folder without
+ *  subfolders the row keeps showing its siblings so the filter can be
+ *  switched in one click ("All" returns to the parent). */
 function renderPickerFolders(searching) {
   const path = [];
   for (let folder = activePickerFolder; folder; folder = folder.parent) path.unshift(folder);
@@ -1148,10 +1304,24 @@ function renderPickerFolders(searching) {
   }
   pickerBreadcrumbs.scrollLeft = pickerBreadcrumbs.scrollWidth;
 
-  for (const child of sortedPickerFolders(activePickerFolder.children)) {
-    const button = makeFolderButton(child, "picker-tab picker-folder", () => showPickerFolder(child, true));
-    button.dataset.subtab = child.name;
-    pickerSubtabs.appendChild(button);
+  const filterBase = activePickerFolder.children.size ? activePickerFolder : activePickerFolder.parent;
+  if (filterBase) {
+    const all = makeFolderButton(filterBase, "picker-tab picker-folder picker-all", () => showPickerFolder(filterBase, true));
+    all.textContent = "All";
+    all.dataset.all = "";
+    all.setAttribute("aria-label", `All of ${filterBase.label}`);
+    all.title = `Everything in ${filterBase.path}`;
+    pickerSubtabs.appendChild(all);
+    for (const child of sortedPickerFolders(filterBase.children)) {
+      const button = makeFolderButton(child, "picker-tab picker-folder", () => showPickerFolder(child, true));
+      button.dataset.subtab = child.name;
+      pickerSubtabs.appendChild(button);
+    }
+    for (const button of pickerSubtabs.children) {
+      const active = button === all ? filterBase === activePickerFolder : button.dataset.subtab === activePickerFolder.name && filterBase !== activePickerFolder;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    }
   }
   pickerSubtabs.classList.toggle("hidden", !pickerSubtabs.childElementCount);
 }
@@ -1162,8 +1332,9 @@ function showPickerFolder(folder, moveFocus = false) {
   pickerSearch.value = "";
   applyPickerView();
   if (moveFocus) {
-    const backTo = [...pickerSubtabs.children].find((child) => previous?.parent === folder && child.dataset.subtab === previous.name);
-    (backTo ?? pickerSubtabs.firstElementChild ?? pickerGrids).focus();
+    const chips = [...pickerSubtabs.children];
+    const backTo = chips.find((child) => previous?.parent === folder && child.dataset.subtab === previous.name);
+    (backTo ?? chips.find((child) => child.classList.contains("active")) ?? pickerSubtabs.firstElementChild ?? pickerGrids).focus();
   }
 }
 
@@ -1178,7 +1349,7 @@ function applyPickerView() {
   let count = 0;
   pickerGrids.scrollTop = 0;
   for (const [id, cell] of gridCells) {
-    const visible = searching ? terms.every((term) => cell.searchText.includes(term)) : cell.folder === activePickerFolder;
+    const visible = searching ? terms.every((term) => cell.searchText.includes(term)) : folderWithin(cell.folder, activePickerFolder);
     cell.root.style.display = visible ? "" : "none";
     if (!visible) continue;
     count++;
@@ -1186,7 +1357,7 @@ function applyPickerView() {
   }
   refreshPickerCells();
   pickerEmpty.hidden = !pickerRoots.size || count > 0;
-  pickerEmpty.textContent = searching ? "No assets match your search." : "Choose a folder above.";
+  pickerEmpty.textContent = searching ? "No assets match your search." : "This folder has no assets.";
 
   if (!pickerRoots.size) {
     pickerStatus.textContent = "No assets found.";
@@ -1634,7 +1805,10 @@ function updateStageEmpty() {
   } else {
     card.innerHTML = `<h2>Welcome to Spinal Board</h2><p>Start by choosing the folder that holds your Spine characters or media.</p>`;
     button("Choose library folder…", true, chooseLibraryFolder);
-    if (browserMode && BUNDLED_CHARACTERS.length) button("Browse demo assets", false, () => openPicker("add"));
+    if (browserMode && BUNDLED_CHARACTERS.length) {
+      button("Open demo scene", false, openDemoScene);
+      button("Browse demo assets", false, () => openPicker("add"));
+    }
     if (LIBRARY.root) {
       const where = document.createElement("p");
       where.className = "library-empty-path";
@@ -2148,6 +2322,26 @@ async function importSceneFile(file) {
   }
 }
 
+const DEMO_EXAMPLE_ID = "demo";
+
+/** Switch to the bundled demo scene, re-adding it if it was deleted. */
+async function openDemoScene() {
+  const id = `example-${DEMO_EXAMPLE_ID}`;
+  try {
+    if (!scenesData) throw new Error("scenes are still loading");
+    if (scenesData.list.some((s) => s.id === id)) {
+      await switchScene(id);
+      return;
+    }
+    const res = await fetch(EXAMPLES_URL, { cache: "no-store" });
+    const ex = res.ok ? (await res.json())?.scenes?.find((s) => s?.id === DEMO_EXAMPLE_ID) : null;
+    if (!ex) throw new Error("the demo scene is not part of this build");
+    await addSceneFromFile(ex, { switchTo: true, id });
+  } catch (err) {
+    statusEl.textContent = `Cannot open the demo scene: ${err.message}`;
+  }
+}
+
 /** Load bundled example scenes (once per browser) and backdrop defaults. */
 async function loadExamples() {
   let data = null;
@@ -2170,6 +2364,10 @@ async function loadExamples() {
   if (!Array.isArray(seeded)) seeded = [];
   for (const ex of examples) {
     if (!ex?.id || seeded.includes(ex.id)) continue;
+    // Bundled demo characters exist only where the examples library is
+    // offered (the static web editor); elsewhere wait rather than seed a
+    // scene whose sprites cannot load.
+    if (Array.isArray(ex.state?.sprites) && ex.state.sprites.some((s) => !charactersById.has(s?.characterId))) continue;
     try {
       await addSceneFromFile(ex, { switchTo: false, id: `example-${ex.id}` });
       seeded.push(ex.id);
@@ -2407,6 +2605,7 @@ async function openExportedFolder(name) {
 
 function setPreview(on) {
   if (on) {
+    stopBubblePlacement();
     // Preview is a viewing mode: dragging/removing sprites via the edit
     // overlays must not be possible in it, so leave edit mode on the way in
     // (also clears any in-progress drag/resize and the overlays).
@@ -2941,6 +3140,7 @@ function wireEvents() {
     rebuildAudioPanel();
     scene.persistStage();
   });
+  initBubbleControls();
   audioMute.addEventListener("change", () => {
     const sprite = getActiveSprite();
     if (!sprite) return;
@@ -3245,7 +3445,16 @@ window.__spineViewer = {
       audioSnippet: s.audioSnippet ? { ...s.audioSnippet } : null,
       categories: s.audioEntry ? [...s.audioEntry.categories.keys()] : [],
       audioCategories: [...s.audioCategories],
+      bubble: s.bubble ? { ...s.bubble, lines: [...s.bubble.lines] } : null,
     }));
+  },
+  /** Sprite ids that currently show a speech bubble. */
+  get bubbleKeys() {
+    return scene.bubbles?.keys ?? [];
+  },
+  /** Layout of a sprite's bubble on the stage (centre, half size, tail tip). */
+  bubbleBox(spriteId) {
+    return scene.bubbles?.boxOf(spriteId) ?? null;
   },
   get audioVolume() {
     return scene.audioVolume;

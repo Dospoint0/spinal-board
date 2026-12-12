@@ -223,3 +223,21 @@ test("Chromium 153 copies files instead of remembering the folder (incognito cra
   await chooser;
   expect(await page.evaluate(() => window.__pickerCalled)).toBe(false);
 });
+
+test("the static site ships the demo scene and opens it from the welcome card", async ({ page }) => {
+  const browserErrors = [];
+  page.on("pageerror", (error) => browserErrors.push(error.message));
+  await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+  await page.goto(SITE);
+  await expect.poll(() => page.evaluate(() => window.__spineViewer?.scenes.list().map((s) => s.name) ?? []))
+    .toContain("Demo");
+  // Seeding never replaces the visitor's current (empty) scene.
+  expect(await page.evaluate(() => window.__spineViewer.sprites())).toEqual([]);
+  await page.locator("#stage-empty").getByRole("button", { name: "Open demo scene" }).click();
+  await page.waitForFunction(() => window.__spineViewer.scenes.current() === "example-demo");
+  await page.waitForFunction(() => !!window.__spineViewer?.player?.skeleton);
+  expect((await page.evaluate(() => window.__spineViewer.sprites())).map((s) => s.characterId)).toEqual(["bundled/slasher-skeleton"]);
+  expect(await renderedPixels(page)).toBeGreaterThan(500);
+  await expect(page.locator("#background-select")).toHaveValue("anime:bg-street.jpg");
+  expect(browserErrors).toEqual([]);
+});

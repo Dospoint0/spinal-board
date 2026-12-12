@@ -112,16 +112,26 @@ test("nested folders preserve direct assets, sibling names and global search", a
     ...c, name: c.id === "aurora.png" ? "Morning Glow" : c.name, url: `picker-test/${c.url}`,
   } : c));
   await openPicker(page);
-  await expect(card(page, "root.png")).toBeVisible();
-  await expect(card(page, violet)).toBeHidden();
-  for (const name of ["animals", "night_sky"]) await childFolder(page, name).click();
+  // A folder lists everything nested below it; subfolders narrow the view.
+  for (const id of ["root.png", violet, amber, folderCard]) await expect(card(page, id)).toBeVisible();
+  await expect(card(page, "aurora.png")).toBeHidden();
+  await childFolder(page, "animals").click();
+  await expect(card(page, "root.png")).toBeHidden();
+  for (const id of [violet, amber, folderCard]) await expect(card(page, id)).toBeVisible();
+  await childFolder(page, "night_sky").click();
   await expect(card(page, folderCard)).toBeVisible();
+  await expect(card(page, violet)).toBeVisible();
+  await expect(card(page, amber)).toBeHidden();
   await childFolder(page, "shared").click();
   await expect(childFolder(page, "Wolf")).toHaveCount(0);
+  await expect(card(page, folderCard)).toBeHidden();
   await childFolder(page, "finish").click();
   await expect(card(page, violet)).toBeVisible();
   await expect(card(page, amber)).toBeHidden();
   await expect(page.locator("#picker-breadcrumbs [aria-current=location]")).toHaveText("Finish");
+  // A leaf keeps its sibling filters, with "All" returning to the parent.
+  await expect(childFolder(page, "finish")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#picker-subtabs [data-all]")).toHaveAttribute("aria-pressed", "false");
 
   const search = page.getByRole("searchbox", { name: "Search the library" });
   await search.fill("MORNING glow");

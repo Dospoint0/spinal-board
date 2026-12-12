@@ -21,13 +21,14 @@ import {
   attachWallpaperInput,
   exposeReadyProbe,
 } from "./wallpaper-core.js";
+import { EXPORT_FONT_DIR } from "./bubble-config.js";
 
 const baked = readBakedScene();
 if (!baked) {
   // Not an exported page (e.g. opened directly) — nothing to render.
   console.warn("exported wallpaper: no baked #lwpg-scene found");
 } else {
-  const { scene } = createWallpaperScene(baked.characters, { audioNoDb: true });
+  const { scene } = createWallpaperScene(baked.characters, { audioNoDb: true, bubbleFontBase: EXPORT_FONT_DIR });
   await applyBakedScene(scene, baked);
   attachWallpaperInput({ canvas: document.getElementById("stage-canvas"), scene });
   exposeReadyProbe(scene);

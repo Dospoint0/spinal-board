@@ -103,6 +103,64 @@
             </div>
           </section>
 
+          <section class="panel-section" id="bubble-section">
+            <h3>Speech bubble</h3>
+            <label class="field">
+              <span>On click</span>
+              <select id="bubble-shape" title="Show a speech bubble when this element is clicked">
+                <option value="">No bubble</option>
+              </select>
+            </label>
+            <div id="bubble-options" class="bubble-options hidden">
+              <label class="field">
+                <span>Look</span>
+                <select id="bubble-theme" title="Comic, visual-novel or pixel-art styling"></select>
+              </label>
+              <label class="field bubble-lines-field">
+                <span>Lines</span>
+                <textarea id="bubble-lines" rows="3" maxlength="6000" placeholder="One line per click" title="Each line is shown on its own click"></textarea>
+              </label>
+              <div class="field-row">
+                <label class="field">
+                  <span>Order</span>
+                  <select id="bubble-order" title="Show lines in turn or at random">
+                    <option value="cycle">In turn</option>
+                    <option value="random">Random</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Size</span>
+                  <select id="bubble-size"></select>
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field">
+                  <span>Show for</span>
+                  <select id="bubble-seconds" title="How long the bubble stays up">
+                    <option value="0">Auto</option>
+                    <option value="2">2 s</option>
+                    <option value="3">3 s</option>
+                    <option value="5">5 s</option>
+                    <option value="8">8 s</option>
+                    <option value="12">12 s</option>
+                  </select>
+                </label>
+                <button id="bubble-preview" type="button" title="Show the next line now">▶ Preview</button>
+              </div>
+              <div class="field-row">
+                <button id="bubble-place" type="button" aria-pressed="false" title="Drag the bubble on the stage, and the pink dot to point its tail">Position on stage</button>
+                <button id="bubble-place-reset" type="button" title="Go back to automatic placement above the head">Auto position</button>
+              </div>
+              <label class="field" id="bubble-bone-field">
+                <span>Moves with</span>
+                <select id="bubble-bone" title="Spine only: the bubble also follows this bone while the character animates">
+                  <option value="">Element</option>
+                </select>
+              </label>
+              <div id="bubble-place-hint" class="panel-hint hidden">Drag the bubble to move it and the pink dot to the mouth. Its position is saved relative to the element, so it moves, scales and mirrors with it.</div>
+            </div>
+          </section>
+
           <section class="panel-section">
             <h3>Transform</h3>
             <label class="field slider-field">

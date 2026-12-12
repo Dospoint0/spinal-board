@@ -7,7 +7,7 @@ Compose Spine skeletons (3.7–4.2) plus images/GIFs/videos on a stage, give eac
 reaction and audio, and export an **offline, interactive** wallpaper folder — the scene is baked in, so it
 works with no account, network or extra files.
 
-> Bring your own library, or try the web editor’s **Examples → Spine → Slasher Skeleton** (CC0).
+> Bring your own library, or try the web editor’s **Demo** scene (welcome screen → **Open demo scene**, or **Scenes → Demo**) and **Examples → Spine → Slasher Skeleton** (CC0).
 > The bundled assets are human-made; see the [asset credits](assets/CREDITS.md). The editor defaults to crimson/dark gray; use the header’s **Theme** button to switch to pastel.
 
 ---
@@ -97,8 +97,20 @@ If something is skipped (for example a `.skel` without its `.atlas`), the Librar
 2. **Click an element on the stage** → the right panel edits it: variant & animation, click/hold
    animation, audio, scale/opacity/colour/mirror, layer.
 3. **Edit mode** (top bar) drags/resizes elements on the stage; **Scenes** saves several arrangements;
-   **Guides** overlays your monitor ratio (16:9, 21:9, …). In the picker, scroll to load more thumbnails, use **Thumbnail size** to zoom, and navigate nested folders with the breadcrumb trail. Search matches names, IDs and folder paths across the library.
+   **Guides** overlays your monitor ratio (16:9, 21:9, …). In the picker, a folder shows everything inside it, including its subfolders. Use the folder chips as filters (**All** shows the whole folder) and the breadcrumb trail to go back up. Scroll to load more thumbnails and use **Thumbnail size** to zoom. Search matches names, IDs and folder paths across the library.
 4. **Preview** (`F`, `Esc` to leave), then hit **Export**.
+
+### Speech bubbles
+
+Under **Speech bubble** in the right panel, set **On click** to show a bubble whenever the element is clicked in Preview or the exported wallpaper:
+
+- **Shapes:** speech bubble, rectangle, thought cloud, shout burst, whisper (dashed) and onomatopoeia (sound-effect text with no bubble).
+- **Looks:** **Comic** (inked outlines, Comic Neue and Bangers), **Visual novel** (translucent panels, typewriter text, a name tag on rectangles) and **Pixel art** (stepped outlines on a pixel grid, Press Start 2P and VT323).
+- **Lines:** one per click, shown in turn or at random. **Size** and **Show for** control size and timing (**Auto** depends on text length). **▶ Preview** shows the next line.
+- **Position:** **Position on stage** keeps the bubble up with handles. Drag the bubble where you want it, and drag the pink dot to the character’s mouth to aim the tail. The position is saved relative to the element (Spine, image, GIF or video), so the bubble moves, scales and mirrors with it. **Auto position** returns to automatic placement above the head.
+- **Moves with (Spine only):** pick a bone, such as the head, and the bubble follows that bone while the character animates.
+
+The bubbles are drawn in code, so they stay sharp at any resolution. The only bundled files are the OFL fonts, which exports include in `fonts/` only when a bubble uses them.
 
 ### Perspective and character height
 
@@ -112,7 +124,7 @@ Sizing is an estimate from one image; it works best with a flat surface and stra
 
 Guides save per scene. **Save as backdrop default** makes the same guides available to other scenes using that backdrop; scene guides override the default. **Scenes → Export file** saves an editable `.spinal-scene.json` with the backdrop and effective guides. **Import file** adds it as another scene. Personal library assets aren’t embedded; reconnect the library to load those sprites.
 
-To author the bundled tutorial, make a new empty scene, choose **Anime street**, mark its guides, and export a scene file. To package it, add that object to `assets/examples/examples.json` under `scenes` with a unique `id`. Set `backdropDefault: true` only if those guides should apply by default to other scenes using the backdrop. Rebuild the static site. The CC0 Slasher Skeleton in **Examples → Spine** can be added without choosing a library folder.
+The bundled **Demo** scene lives in `assets/examples/examples.json`. It is added once to each browser’s scene list, and only where its characters are available (the web editor’s bundled examples). To package another scene, export it as a scene file and add that object to `scenes` with a unique `id`. Set `backdropDefault: true` only if those guides should apply by default to other scenes using the backdrop. Rebuild the static site. The CC0 Slasher Skeleton in **Examples → Spine** can be added without choosing a library folder.
 
 ## Export
 

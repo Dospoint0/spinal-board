@@ -36,6 +36,7 @@ export function createWallpaperScene(characters, options = {}) {
   const scene = new SceneController(canvas, stage, characters, {
     persist: false,
     audioNoDb: options.audioNoDb === true,
+    bubbleFontBase: options.bubbleFontBase,
   });
   // A sprite without an explicit click animation falls back to its default:
   // Spine uses the variant default (normal -> action, aim -> aim_fire, cover ->

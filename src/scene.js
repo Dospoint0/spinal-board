@@ -26,6 +26,8 @@ import { assetUrl } from "./asset-source.js";
 import { SpineModel, StageRenderer } from "./spine-player.js";
 import { AudioCatalog } from "./audio.js";
 import { classifyCharacter, loadSpriteMedia } from "./sprite-adapters.js";
+import { normaliseBubble } from "./bubble-config.js";
+import { BubbleLayer } from "./speech-bubble.js";
 
 export const MAX_SPRITES = 30;
 
@@ -77,6 +79,11 @@ export class SceneController {
     this.activeSpriteId = null;
     this.spriteSeq = 0;
     this.holdingSprite = null; // sprite with an active click animation
+    /** Speech bubbles shown on click (created on first use). Exported
+     *  wallpapers load the bubble fonts from their own fonts/ folder. */
+    this.bubbles = null;
+    this.bubbleEditId = null; // sprite whose bubble is being positioned
+    this.bubbleFontBase = options.bubbleFontBase ?? "assets/fonts/";
 
     // Background state: "transparent" | "#hex" | "custom" | "image".
     this.bgMode = "transparent";
@@ -213,6 +220,10 @@ export class SceneController {
             }
           : null,
       muted: settings ? !!settings.muted : false,
+      /** Speech bubble shown on click (see bubble-config.js) and the index
+       *  of the line shown last. */
+      bubble: normaliseBubble(settings?.bubble),
+      bubbleIndex: -1,
       /** Perspective auto-sizing: character scale (0.1–2, 1 = standing at
        *  full height) and an optional real-height override in cm for this
        *  sprite (null = the character's / scene default height). */
@@ -301,6 +312,8 @@ export class SceneController {
         } catch {}
       }
     }
+    if (this.bubbleEditId === id) this.bubbleEditId = null;
+    this.bubbles?.hide(id, { immediate: true });
     this.stageRenderer.removeModel(sprite.model);
     this.stageRenderer.applyLayerOrder(this.layers.map((l) => l.id));
     this.sprites.delete(id);
@@ -501,11 +514,119 @@ export class SceneController {
   /** Press a sprite: play its voice line and start the click (hold) animation. */
   pressSprite(sprite) {
     this.playSpriteAudio(sprite);
+    this.showSpriteBubble(sprite);
     const name = sprite.clickAnimation;
     if (name && name !== "none") {
       this.holdingSprite = sprite;
       sprite.model.startClickAnimation(name);
     }
+  }
+
+  /** Pop up the sprite's next speech-bubble line, if it has a bubble. */
+  showSpriteBubble(sprite) {
+    const bubble = sprite?.bubble;
+    if (!bubble || !bubble.lines.length) return null;
+    if (this.bubbleEditId === sprite.id) return null; // being positioned
+    const n = bubble.lines.length;
+    let index = (sprite.bubbleIndex + 1) % n;
+    if (bubble.order === "random" && n > 1) {
+      index = Math.floor(Math.random() * (n - 1));
+      if (index >= sprite.bubbleIndex) index++;
+    }
+    sprite.bubbleIndex = index;
+    return this._bubbleLayer().show(sprite.id, this._bubbleSource(sprite), bubble, bubble.lines[index], {
+      name: this.charactersById.get(sprite.characterId)?.name ?? "",
+    });
+  }
+
+  /** Keep the sprite's bubble up with drag handles so it can be positioned. */
+  editSpriteBubble(sprite, sampleText = "…") {
+    const bubble = sprite?.bubble;
+    if (!bubble) return null;
+    this.bubbleEditId = sprite.id;
+    const text = bubble.lines[Math.max(0, sprite.bubbleIndex)] ?? bubble.lines[0] ?? sampleText;
+    return this._bubbleLayer().show(sprite.id, this._bubbleSource(sprite), bubble, text, {
+      name: this.charactersById.get(sprite.characterId)?.name ?? "",
+      editing: {
+        onMove: ({ body, tip }) => {
+          if (!sprite.bubble) return;
+          const place = this._bubblePlaceFrom(sprite, body, tip);
+          if (place) sprite.bubble.place = place;
+        },
+        onEnd: () => {
+          this.persistStage();
+          this.emit("bubbleMoved", sprite);
+        },
+      },
+    });
+  }
+
+  /** Leave bubble positioning (removes the handles and the bubble). */
+  stopBubbleEdit() {
+    const id = this.bubbleEditId;
+    this.bubbleEditId = null;
+    if (id) this.bubbles?.hide(id, { immediate: true });
+  }
+
+  _bubbleLayer() {
+    this.bubbles ??= new BubbleLayer(this.stage, { fontBase: this.bubbleFontBase });
+    return this.bubbles;
+  }
+
+  _spriteRect(sprite) {
+    return sprite.model.modelRect?.(this.canvas.clientWidth || 1, this.canvas.clientHeight || 1) ?? null;
+  }
+
+  /** Live geometry of a sprite's bubble: placed points follow the sprite box
+   *  (and mirror with it); a followed Spine bone adds its motion. */
+  _bubbleSource(sprite) {
+    return {
+      geo: () => {
+        const rect = this._spriteRect(sprite);
+        if (!rect || !this.sprites.has(sprite.id)) return null;
+        const place = sprite.bubble?.place;
+        const at = (p) => p && {
+          x: rect.left + (sprite.model.mirror ? 1 - p.u : p.u) * (rect.right - rect.left),
+          y: rect.top + p.v * (rect.bottom - rect.top),
+        };
+        return { rect, body: at(place?.body), tip: at(place?.tip) };
+      },
+      offset: () => sprite.bubble?.bone
+        ? sprite.model.boneScreenOffset?.(sprite.bubble.bone, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1) ?? null
+        : null,
+    };
+  }
+
+  /** Stage points -> a bubble place in fractions of the sprite box. */
+  _bubblePlaceFrom(sprite, body, tip) {
+    const rect = this._spriteRect(sprite);
+    if (!rect) return null;
+    const w = rect.right - rect.left || 1;
+    const h = rect.bottom - rect.top || 1;
+    const frac = (p) => {
+      if (!p) return null;
+      const u = (p.x - rect.left) / w;
+      return { u: sprite.model.mirror ? 1 - u : u, v: (p.y - rect.top) / h };
+    };
+    return normaliseBubble({ shape: "speech", place: { body: frac(body), tip: frac(tip) } }).place;
+  }
+
+  /** Set (or clear with null) a sprite's speech bubble. */
+  setSpriteBubble(spriteId, bubble) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return;
+    sprite.bubble = normaliseBubble(bubble);
+    sprite.bubbleIndex = -1;
+    if (!sprite.bubble) {
+      if (this.bubbleEditId === spriteId) this.bubbleEditId = null;
+      this.bubbles?.hide(spriteId, { immediate: true });
+    }
+    this.persistStage();
+  }
+
+  /** Bone names a bubble can follow (Spine sprites only). */
+  spriteBones(sprite) {
+    return sprite?.kind === "spine" ? sprite.model.boneNames ?? [] : [];
   }
 
   /** Release the held sprite: finish the click animation gracefully. */
@@ -646,6 +767,7 @@ export class SceneController {
       audioCategories: [...s.audioCategories],
       audioSnippet: s.audioSnippet ? { ...s.audioSnippet } : undefined,
       muted: s.muted,
+      bubble: s.bubble ? { ...s.bubble, lines: [...s.bubble.lines] } : undefined,
       charScale: s.charScale ?? 1,
       heightCm: s.heightCm ?? null,
       groundAnchor: s.groundAnchor ? { ...s.groundAnchor } : undefined,

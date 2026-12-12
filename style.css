@@ -2455,3 +2455,36 @@ button.danger {
   outline-offset: 0;
   box-shadow: 0 0 0 calc(var(--px) * 4) rgba(229, 48, 79, 0.25);
 }
+
+/* --- Speech bubble controls ------------------------------------------------ */
+
+.bubble-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.bubble-options.hidden {
+  display: none;
+}
+
+.bubble-lines-field {
+  align-items: flex-start;
+}
+
+#bubble-lines {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 64px;
+  resize: vertical;
+  font-family: var(--font-body);
+  font-size: 20px;
+  line-height: 1.05;
+  color: var(--ink);
+  background: var(--field);
+  border: var(--px) solid var(--line);
+  border-radius: 0;
+  padding: 2px 6px;
+  box-shadow: inset var(--px) var(--px) 0 var(--lav-300);
+}
