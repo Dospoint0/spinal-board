@@ -1,9 +1,6 @@
 # Third-party notices
 
-The Live Wallpaper Generator (Spinal Board) ships **code only**. It never ships
-game/character content or proprietary runtimes (see `.gitignore` — `content/`,
-`vendor/cubism/` contents, `dist/`, `release/` and `.pw-browsers/` are never
-committed).
+Spinal Board does not ship user libraries or proprietary Cubism runtimes. The [asset credits](assets/CREDITS.md) document the editor’s bundled backdrop, sounds, fonts and CC0 demo character. The demo’s CC0 dedication does not cover the Spine software that renders it.
 
 ## Runtime dependencies bundled into the app / exported wallpapers
 

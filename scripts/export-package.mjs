@@ -41,6 +41,7 @@ import { spawn } from "node:child_process";
 import { extname, join, normalize, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanContentRoot } from "./scan-assets.mjs";
+import { bundledWallpaperAsset } from "../src/bundled-library.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -147,20 +148,21 @@ export async function buildPackage(opts) {
   const dirs = ["assets", "audio", "runtime", "cubism"];
   for (const d of dirs) mkdirSync(join(folder, d), { recursive: true });
 
-  const copied = new Map(); // abs source -> package dest path
+  const copied = new Map(); // absolute library source or fixed bundle path -> package dest path
   const registry = new Map(); // charId -> packaged entry
   let spineUsed = false;
   let bytes = 0;
 
-  const queueCopy = (absSrc) => {
+  const queueCopy = (absSrc, packagePath) => {
     if (!existsSync(absSrc)) return null;
-    if (copied.has(absSrc)) return copied.get(absSrc);
-    const rel = remapUrl(normalize(absSrc).slice(normalize(contentDir).length + 1).split("\\").join("/"));
+    const key = packagePath ?? absSrc;
+    if (copied.has(key)) return copied.get(key);
+    const rel = packagePath ?? remapUrl(normalize(absSrc).slice(normalize(contentDir).length + 1).split("\\").join("/"));
     const dest = join(folder, rel);
     mkdirSync(dirname(dest), { recursive: true });
     copyFileSync(absSrc, dest);
     bytes += statSync(absSrc).size;
-    copied.set(absSrc, rel);
+    copied.set(key, rel);
     return rel;
   };
 
@@ -184,6 +186,18 @@ export async function buildPackage(opts) {
   const planCharacter = (sprite) => {
     const id = sprite.characterId;
     if (registry.has(id)) return registry.get(id);
+    const bundled = bundledWallpaperAsset(id);
+    if (bundled) {
+      for (const { source, destination } of bundled.files) {
+        if (!queueCopy(join(ROOT, source), destination)) {
+          throw new Error(`Missing bundled wallpaper export resource ${source}`);
+        }
+      }
+      const entry = { ...bundled.entry, audio: [] };
+      spineUsed = true;
+      registry.set(id, entry);
+      return entry;
+    }
     const char = byId.get(id);
     if (!char) return null;
 
@@ -255,6 +269,7 @@ export async function buildPackage(opts) {
     const entry = planCharacter(sprite);
     if (!entry) continue;
     const copy = { ...sprite };
+    if (bundledWallpaperAsset(copy.characterId)) copy.variant = entry.variant;
     // audioSnippet.file is a content-relative URL; remap it into the package
     // (snippet playback falls back to it when the file is no longer on the
     // sprite's manifest audio list).

@@ -7,8 +7,8 @@ Compose Spine skeletons (3.7–4.2) plus images/GIFs/videos on a stage, give eac
 reaction and audio, and export an **offline, interactive** wallpaper folder — the scene is baked in, so it
 works with no account, network or extra files.
 
-> This is a creator tool for your own assets. **No artwork ships with it** — everything you see in the app
-> comes from folders you provide.
+> Bring your own library, or try the web editor’s **Examples → Spine → Slasher Skeleton** (CC0).
+> The bundled assets are human-made; see the [asset credits](assets/CREDITS.md). The editor defaults to crimson/dark gray; use the header’s **Theme** button to switch to pastel.
 
 ---
 
@@ -28,7 +28,7 @@ works with no account, network or extra files.
 
 ### Static browser edition
 
-Open the web editor in a current desktop browser with WebGL. Use **Choose library folder…** or drop a folder, compose a scene, and hit **Export** to download an offline ZIP. The browser reads the selected files locally; it does not upload them. It keeps a local copy of the selected library in site storage so it can reopen it after a reload. Use **Clear local library** to remove that copy, or clear the site's browser data to remove all its local data. The editor does not modify your original files. Re-select a folder to pick up changes made outside the editor.
+Open the web editor in a current desktop browser with WebGL. Use **Choose library folder…** or drop a folder, compose a scene, and hit **Export** to download an offline ZIP. The browser reads the selected files locally; it does not upload them. Supported Chromium versions remember the folder and may ask for access again; other browsers keep a local copy in site storage. Use **Clear local library** to disconnect it, or clear the site's browser data to remove all its local data. The editor does not modify your original files.
 
 The browser edition keeps uploaded audio in site storage and includes it in exports. It does not open the OS file manager; use the browser's downloads list instead. The desktop edition continues to support native folders and writes both an unpacked folder and a ZIP.
 
@@ -97,8 +97,22 @@ If something is skipped (for example a `.skel` without its `.atlas`), the Librar
 2. **Click an element on the stage** → the right panel edits it: variant & animation, click/hold
    animation, audio, scale/opacity/colour/mirror, layer.
 3. **Edit mode** (top bar) drags/resizes elements on the stage; **Scenes** saves several arrangements;
-   **Guides** overlays your monitor ratio (16:9, 21:9, …).
+   **Guides** overlays your monitor ratio (16:9, 21:9, …). In the picker, scroll to load more thumbnails, use **Thumbnail size** to zoom, and navigate nested folders with the breadcrumb trail. Search matches names, IDs and folder paths across the library.
 4. **Preview** (`F`, `Esc` to leave), then hit **Export**.
+
+### Perspective and character height
+
+Open **Perspective** (`P`) to mark a flat ground plane. Drag the panel by its header if it covers a spot you need to click. You can mix guide types:
+
+- **Left / right side lines:** for each side, click twice along a receding ground edge, then twice along the same boundary at a known height (6 ft by default).
+- **Two 6 ft posts** or **Height post:** mark feet and tops at different depths. A single post needs another guide to establish the horizon.
+- **Ground rectangle:** go around four corners in order. Enter width (corner 1 to 2) and length (2 to 3) if known. An unsized rectangle gives relative scale. Use **Eye test** to position and size a reference sprite by eye, enter its real height, and save it. A second reference at a different depth helps check agreement.
+
+Sizing is an estimate from one image; it works best with a flat surface and straight lines, and can be less accurate in stylized, heavily tilted or cropped images. Size is anchored at each sprite’s feet. **Size & height** lets you mark head and feet, set a height for the asset, or override it for just one sprite. Unset heights use the scene default (5′6″). In auto-size mode the slider, resize handle and `+` / `−` adjust the 0.1–2× character scale; the labels describe height and don’t change its animation. The Perspective panel has an overall 0.25–4× multiplier, an auto-size toggle, and an ft/in ↔ cm switch. Above the horizon, a sprite keeps its last size and shows a red editor outline.
+
+Guides save per scene. **Save as backdrop default** makes the same guides available to other scenes using that backdrop; scene guides override the default. **Scenes → Export file** saves an editable `.spinal-scene.json` with the backdrop and effective guides. **Import file** adds it as another scene. Personal library assets aren’t embedded; reconnect the library to load those sprites.
+
+To author the bundled tutorial, make a new empty scene, choose **Anime street**, mark its guides, and export a scene file. To package it, add that object to `assets/examples/examples.json` under `scenes` with a unique `id`. Set `backdropDefault: true` only if those guides should apply by default to other scenes using the backdrop. Rebuild the static site. The CC0 Slasher Skeleton in **Examples → Spine** can be added without choosing a library folder.
 
 ## Export
 

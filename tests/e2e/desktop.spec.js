@@ -32,6 +32,11 @@ async function launch(userData) {
   const electronApp = await _electron.launch({ args, cwd: process.cwd(), env, timeout: 90_000 });
   const page = await electronApp.firstWindow();
   await page.waitForFunction(() => !!window.__spineViewer, undefined, { timeout: 30_000 });
+  // Dismiss the first-run "No AI-generated assets" dialog so it can't block clicks.
+  await page.evaluate(() => {
+    localStorage.setItem("spinalBoard.disclaimerSeen", "1");
+    document.getElementById("disclaimer-dialog")?.classList.add("hidden");
+  });
   return { electronApp, page };
 }
 

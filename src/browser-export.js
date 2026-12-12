@@ -1,5 +1,6 @@
 import { listAudioUploads } from "./audio.js";
 import { isSafeArchivePath, storedZip } from "./browser-export-zip.js";
+import { bundledWallpaperAsset } from "./bundled-library.js";
 
 const SPINE_VERSIONS = ["3.7.94", "3.8.95", "4.0.31", "4.1.56", "4.2.120"];
 const URL_KINDS = new Set(["image", "video", "gif", "live2d"]);
@@ -235,12 +236,20 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
 
   const sprites = [];
   for (const sprite of scene.sprites) {
-    const char = byId.get(sprite?.characterId);
+    const bundled = bundledWallpaperAsset(sprite?.characterId);
+    const char = bundled?.entry ?? byId.get(sprite?.characterId);
     if (!char) continue;
     const kind = URL_KINDS.has(char.kind) ? char.kind : "spine";
     let entry = registry.get(char.id);
     const snapshot = { ...sprite };
-    if (kind === "spine") {
+    if (bundled) {
+      if (!entry) {
+        const blobs = await Promise.all(bundled.files.map(async ({ source }) => (await fetchStatic(source)).blob()));
+        bundled.files.forEach(({ destination }, i) => files.set(destination, blobs[i]));
+        entry = { ...bundled.entry, audio: await prepareAudio(char) };
+      }
+      snapshot.variant = entry.variant;
+    } else if (kind === "spine") {
       const variants = char.variants || {};
       const variant = sprite.variant && Object.hasOwn(variants, sprite.variant) ? sprite.variant :
         Object.hasOwn(variants, "normal") ? "normal" : Object.keys(variants)[0];

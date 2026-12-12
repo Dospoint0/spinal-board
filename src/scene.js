@@ -93,6 +93,10 @@ export class SceneController {
     // layer sprites follow the last-moved-on-top rule (see StageRenderer).
     this.layers = [{ id: "layer-1", name: "Layer 1" }];
 
+    /** Perspective guides + auto-size settings of the current scene (owned
+     *  and normalised by the editor's src/perspective-ui.js). */
+    this.perspective = null;
+
     /** Called with captureStage() every time the stage is persisted (the
      *  editor wires this to keep its current scene record up to date). */
     this.onPersist = null;
@@ -209,6 +213,15 @@ export class SceneController {
             }
           : null,
       muted: settings ? !!settings.muted : false,
+      /** Perspective auto-sizing: character scale (0.1–2, 1 = standing at
+       *  full height) and an optional real-height override in cm for this
+       *  sprite (null = the character's / scene default height). */
+      charScale: settings && typeof settings.charScale === "number" ? settings.charScale : 1,
+      heightCm: settings && Number(settings.heightCm) > 0 ? Number(settings.heightCm) : null,
+      perspInvalid: false,
+      groundAnchor: Number.isFinite(settings?.groundAnchor?.u) && Number.isFinite(settings?.groundAnchor?.v)
+        ? { u: settings.groundAnchor.u, v: settings.groundAnchor.v, key: settings.groundAnchor.key ?? null }
+        : null,
       audio: null, // currently playing Audio, if any
       layer: settings && this.layers.some((l) => l.id === settings.layer)
         ? settings.layer
@@ -507,6 +520,8 @@ export class SceneController {
   resetEdits() {
     for (const sprite of this.sprites.values()) {
       sprite.model.layoutConfig = { x: null, y: null, scale: 1, fw: null, fh: null };
+      sprite.charScale = 1;
+      sprite.groundAnchor = null;
       sprite.model.setMirror(false);
       sprite.opacity = 1;
       sprite.tint = "#ffffff";
@@ -631,6 +646,9 @@ export class SceneController {
       audioCategories: [...s.audioCategories],
       audioSnippet: s.audioSnippet ? { ...s.audioSnippet } : undefined,
       muted: s.muted,
+      charScale: s.charScale ?? 1,
+      heightCm: s.heightCm ?? null,
+      groundAnchor: s.groundAnchor ? { ...s.groundAnchor } : undefined,
     };
   }
 
@@ -647,6 +665,9 @@ export class SceneController {
         .map((model) => this.findSpriteByModel(model)?.characterId ?? null)
         .filter(Boolean),
       audioVolume: this.audioVolume,
+      // Perspective guides + auto-size settings (editor only; exports bake
+      // the resulting sizes into fw/fh).
+      perspective: this.perspective ? JSON.parse(JSON.stringify(this.perspective)) : undefined,
     };
   }
 
@@ -912,6 +933,10 @@ export class SceneController {
   async applyState(state, opts = {}) {
     state = state || {};
     for (const s of [...this.sprites.values()]) this.removeSprite(s.id);
+
+    // Perspective settings first (null for scenes saved before the feature),
+    // so any save triggered while the rest loads carries this scene's guides.
+    this.perspective = state.perspective ? JSON.parse(JSON.stringify(state.perspective)) : null;
 
     // Background mode/colour first; the blob is applied async below.
     this.bgMode = state.bg?.mode || "transparent";

@@ -18,8 +18,10 @@
  */
 import { createWallpaperScene, attachWallpaperInput } from "./wallpaper-core.js";
 import { loadLibrary } from "./manifest-loader.js";
+import { BUNDLED_CHARACTERS } from "./bundled-library.js";
 
-const { characters: CHARACTERS } = await loadLibrary();
+const library = await loadLibrary();
+const CHARACTERS = library.live ? library.characters : [...library.characters, ...BUNDLED_CHARACTERS];
 const { scene } = createWallpaperScene(CHARACTERS);
 
 const params = new URLSearchParams(location.search);

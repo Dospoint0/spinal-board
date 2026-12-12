@@ -30,6 +30,23 @@ export default defineConfig({
     viewport: { width: 1280, height: 800 },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // The "No AI-generated assets" dialog opens on a browser's first visit
+    // and would block stage clicks in fresh contexts; mark it as seen.
+    // tests/e2e/disclaimer.spec.js clears this to test the dialog itself.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://127.0.0.1:8092",
+          localStorage: [{ name: "spinalBoard.disclaimerSeen", value: "1" }],
+        },
+        {
+          // Static-site origin used by tests/e2e/browser.spec.js.
+          origin: "https://example.test",
+          localStorage: [{ name: "spinalBoard.disclaimerSeen", value: "1" }],
+        },
+      ],
+    },
     // Headless environments (containers/CI) often lack a usable Chromium
     // sandbox; disable it there — harmless locally.
     launchOptions: { args: ["--no-sandbox"] },

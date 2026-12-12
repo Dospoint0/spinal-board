@@ -84,8 +84,15 @@ test("video and gif sprites animate (frames/signatures change)", async ({ page }
   await waitTruthy(page, `window.__spineViewer.player?.gifFrames && window.__spineViewer.player.gifFrames.length >= 2`);
   const gif = await evalIn(page, `(() => {
     const p = window.__spineViewer.player;
+    // Sample just before and after the first frame boundary. An arbitrary
+    // wall-clock jump can land on the same frame after the GIF loops.
+    const now = performance.now();
+    const firstDelay = p.gifFrames[0].delay || 100;
+    p.gifTime = 0;
+    p.gifLastTick = now - firstDelay;
+    p.gifTick(now - firstDelay);
     const idx0 = p.gifIndex;
-    p.gifTick(performance.now() + 400);
+    p.gifTick(now + 1);
     return { frames: p.gifFrames.length, idx0, idx1: p.gifIndex };
   })()`);
   expect(gif.frames).toBeGreaterThanOrEqual(2);

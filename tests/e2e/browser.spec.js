@@ -99,6 +99,36 @@ test("static editor imports a local Spine folder, remembers it and downloads an 
   expect(playbackRequests.every(([, path]) => !path.startsWith("api/"))).toBe(true);
 });
 
+test("static editor can use and export the bundled CC0 demo without a local library", async ({ page, context }, testInfo) => {
+  await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+  await page.goto(SITE);
+  await page.getByRole("button", { name: "Browse demo assets" }).click();
+  await page.locator("#picker-search").fill("Slasher Skeleton");
+  await page.locator('.picker-cell[data-id="bundled/slasher-skeleton"]').click();
+  await page.waitForFunction(() => window.__spineViewer?.player?.skeleton);
+  await expect(page.locator("#animation-select option[value=idle]")).toHaveCount(1);
+  const downloading = page.waitForEvent("download");
+  await page.locator("#picker-close").click();
+  await page.locator("#export-btn").click();
+  const zip = testInfo.outputPath("demo.zip");
+  await (await downloading).saveAs(zip);
+  const files = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" });
+  expect(files).toContain("bundled/spine/slasher-skeleton/LICENSE-CC0.txt");
+  expect(files).toContain("bundled/spine/slasher-skeleton/PROVENANCE.md");
+  const extracted = testInfo.outputPath("demo-wallpaper");
+  await mkdir(extracted, { recursive: true });
+  execFileSync("unzip", ["-q", zip, "-d", extracted]);
+  const wallpaper = await context.newPage();
+  await serveStatic(wallpaper, "https://wallpaper.test/", extracted, (p) => !p.includes(".."), []);
+  await wallpaper.goto("https://wallpaper.test/");
+  await wallpaper.waitForFunction(() => window.__lwpg?.ready);
+  expect(await wallpaper.evaluate(() => {
+    const stage = window.__lwpg.stage;
+    stage.renderOnce();
+    return stage.canvasPixels().drawn;
+  })).toBeGreaterThan(500);
+});
+
 /** The saved library record, summarised: does it hold a folder handle or file copies? */
 const savedLibrary = (page) => page.evaluate(() => new Promise((resolve, reject) => {
   const open = indexedDB.open("spinal-board-browser-library", 1);
@@ -130,6 +160,9 @@ test("static editor remembers a folder by permission instead of copying it (Chro
       // The system folder dialog can't be automated; hand back a real directory
       // handle from the browser's private file system instead.
       window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("hero40");
+      // Persistent profiles skip the config's storageState: keep the
+      // first-visit "No AI-generated assets" dialog out of the way.
+      try { localStorage.setItem("spinalBoard.disclaimerSeen", "1"); } catch {}
     });
     await page.goto(SITE);
 

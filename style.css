@@ -34,6 +34,132 @@
   --pixel-pink: var(--pink-200);
   --pixel-shadow: var(--lav-300);
   --thumb-bg: #f3ecfa;
+
+  /* Theme hooks (the crimson theme below overrides these). */
+  --line: var(--ink); /* pixel outlines and frame borders */
+  --field: #ffffff; /* text fields, selects, checkboxes */
+  --link: #2f6fc0; /* links in dialogs */
+  --scrim: rgba(63, 45, 86, 0.45); /* backdrop behind modal windows */
+  --on-accent: var(--ink); /* text on accent-filled controls */
+}
+
+/* ===== Crimson / dark gray theme =====
+ *
+ * Default theme (html[data-theme="crimson"], set by the inline script in the
+ * editor page's <head> from localStorage "spinalBoard.theme"; the header
+ * "Theme" toggle switches to "pastel" = the plain :root palette above).
+ * Only colours change: the pixel unit, notched outlines, hard shadows and
+ * pixel fonts of the "Pixel pastel theme" section are shared. Palette names
+ * are reused by role (pink-* = page/selection, blue-* = buttons/primary),
+ * and --ink becomes the light text colour while --line keeps outlines dark.
+ * The exported wallpaper never sets data-theme, so it is unaffected.
+ */
+html[data-theme="crimson"] {
+  color-scheme: dark;
+
+  /* Palette */
+  --ink: #ececf0; /* text */
+  --ink-soft: #a8a8b3; /* secondary text */
+  --line: #0b0b0e; /* outlines */
+  --cream: #26262b; /* panels */
+  --pink-50: #1b1b1f; /* page, panel headers */
+  --pink-100: #212126; /* page checker */
+  --pink-200: #8b0f2a; /* hover, selected (dark crimson) */
+  --pink-400: #d01436; /* accent (crimson) */
+  --blue-50: #323238; /* buttons, wells */
+  --blue-200: #3f3f47; /* raised / neutral hover */
+  --blue-400: #d01436; /* primary (crimson) */
+  --lav-300: #050507; /* hard shadows */
+  --danger: #e5304f;
+  --danger-dark: #a3162f;
+  --warn-ink: #f2b25c;
+  --crimson-hi: #e8355a; /* hover on crimson-filled controls */
+
+  /* Roles */
+  --text: var(--ink);
+  --text-dim: var(--ink-soft);
+  --border: var(--line);
+  --thumb-bg: #2e2e34;
+  --field: #141417;
+  --link: #ff6f8a;
+  --scrim: rgba(5, 5, 7, 0.7);
+  --on-accent: #ffffff;
+}
+
+/* Crimson-filled controls read in white; their hover goes lighter. */
+html[data-theme="crimson"] button.primary,
+html[data-theme="crimson"] .picker-button,
+html[data-theme="crimson"] .toggle-btn[aria-pressed="true"],
+html[data-theme="crimson"] .toggle-btn.active,
+html[data-theme="crimson"] .picker-tab.active,
+html[data-theme="crimson"] .picker-check {
+  color: var(--on-accent);
+}
+
+html[data-theme="crimson"] button.primary:hover:not(:disabled),
+html[data-theme="crimson"] .picker-button:hover:not(:disabled),
+html[data-theme="crimson"] .toggle-btn[aria-pressed="true"]:hover:not(:disabled),
+html[data-theme="crimson"] .toggle-btn.active:hover:not(:disabled) {
+  background: var(--crimson-hi);
+}
+
+/* Both bars get a dark-crimson pixel rule. */
+html[data-theme="crimson"] footer.bar {
+  box-shadow: 0 calc(var(--px) * -2) 0 var(--pink-200);
+}
+
+html[data-theme="crimson"] .brand-mark {
+  color: #ff2b54;
+}
+
+html[data-theme="crimson"] #guides-overlay {
+  box-shadow: 0 0 0 2000px rgba(5, 5, 7, 0.3);
+}
+
+/* ===== Disclaimer dialog (both themes; reuses the Credits dialog look) ===== */
+
+#disclaimer-dialog {
+  z-index: 1001;
+}
+
+.disclaimer-panel {
+  width: min(560px, calc(100vw - 48px));
+}
+
+.disclaimer-panel .credits-body p,
+.disclaimer-list {
+  margin: 12px 0 0;
+  font-size: 20px;
+}
+
+.disclaimer-list {
+  padding-left: 0;
+  list-style: none;
+  color: var(--text-dim);
+}
+
+.disclaimer-list li::before {
+  content: "▸ ";
+  color: var(--accent);
+}
+
+.disclaimer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+}
+
+.disclaimer-actions button {
+  min-width: 96px;
+}
+
+/* "No-AI asset statement…" in the Credits dialog reads like its links. */
+.credits-body button.picker-link-btn {
+  color: var(--link);
+  margin: 0;
+  padding: 0 2px;
 }
 
 * {
@@ -454,7 +580,7 @@ body.panel-collapsed .panel-open {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(63, 45, 86, 0.45);
+  background: var(--scrim);
 }
 
 .picker.hidden {
@@ -463,7 +589,8 @@ body.panel-collapsed .panel-open {
 
 .picker-panel {
   width: min(920px, 94vw);
-  max-height: 86vh;
+  height: min(760px, 86vh);
+  max-height: 86dvh;
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -754,8 +881,7 @@ button.primary:hover {
   font-weight: 600;
 }
 
-/* Character picker tabs (built by main.js: one per content folder). Shared by
-   the tab strip (#picker-tabs) and the subtab strip (#picker-subtabs). */
+/* Folder shortcuts: the library tabs and the current folder's children. */
 .picker-tabs {
   width: 100%;
   min-width: 0;
@@ -818,35 +944,87 @@ button.primary:hover {
   min-width: 0;
 }
 
-.picker-grid {
+.picker-breadcrumbs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding: 6px 12px;
+  color: var(--text);
+}
+
+.picker-breadcrumbs > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.picker-breadcrumbs > :not(:first-child)::before {
+  content: "/";
+  color: var(--text-dim);
+  margin-right: 8px;
+}
+
+button.picker-crumb {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  color: var(--text-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  box-shadow: none;
+}
+
+button.picker-crumb:hover:not(:disabled) {
+  color: var(--text);
+  background: transparent;
+}
+
+.picker-breadcrumbs.hidden,
+.picker-subtabs.hidden {
+  display: none;
+}
+
+.picker-subtabs {
+  flex: 0 0 auto;
+  padding: 2px 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.picker-folder::before {
+  content: "▸";
+  margin-right: 6px;
+}
+
+/* One consistent scroll viewport for folder contents and search results. */
+#picker-grids {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+#picker-grids:focus-visible {
+  outline-offset: -2px;
+}
+
+.picker-grid {
   padding: 12px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  grid-template-columns: repeat(auto-fill, min(100%, var(--picker-card-size, 120px)));
   gap: 10px;
-  min-height: 0;
 }
 
-/* Per-tab grid wrappers (#picker-grids -> .picker-tab-grids -> .picker-grid).
-   There is no global .hidden rule, so each toggled element gets one here. */
-#picker-grids {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
+.picker-grid:empty {
+  padding: 0;
 }
 
-.picker-tab-grids {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.picker-tab-grids.hidden,
-.picker-grid.hidden {
-  display: none;
+.picker-empty {
+  color: var(--text-dim);
+  margin: 12px;
 }
 
 .picker-cell {
@@ -855,6 +1033,7 @@ button.primary:hover {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
+  margin: 0;
   padding: 8px;
   background: var(--panel-2);
   border: 1px solid var(--border);
@@ -953,12 +1132,55 @@ button.primary:hover {
   color: var(--text-dim);
 }
 
+.picker-location {
+  display: none;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl; /* keep the nearest folder visible on a narrow card */
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.picker-grid.searching .picker-location {
+  display: block;
+}
+
 .picker-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
   padding: 8px 12px;
   border-top: 1px solid var(--border);
   color: var(--text-dim);
   font-size: 16px;
   flex: 0 0 auto;
+}
+
+.picker-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+#picker-zoom {
+  width: clamp(72px, 15vw, 136px);
+}
+
+@media (max-width: 530px) {
+  .picker-header-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  #picker-search {
+    grid-area: 2 / 1 / 3 / 3;
+    width: 100%;
+  }
 }
 
 /* Edit mode */
@@ -999,7 +1221,7 @@ button.primary:hover {
   border-radius: 0;
   background: var(--danger-dark);
   color: #fff;
-  border: 1px solid var(--ink);
+  border: 1px solid var(--line);
   font-size: 16px;
   cursor: pointer;
   pointer-events: auto;
@@ -1133,7 +1355,7 @@ body.preview #guides-overlay {
   top: 10px;
   right: 12px;
   z-index: 300;
-  background: rgba(63, 45, 86, 0.45);
+  background: var(--scrim);
   color: #fff;
   padding: 6px 10px;
   border-radius: 0;
@@ -1282,16 +1504,6 @@ body.wallpaper #stage-canvas {
   user-select: none;
 }
 
-/* Subtabs row (under the picker header when the active tab has subtabs) */
-.picker-subtabs {
-  flex: 0 0 auto;
-  padding: 2px 12px 8px;
-}
-
-.picker-subtabs.hidden {
-  display: none;
-}
-
 /* Layers management panel */
 #layers-panel {
   width: 280px;
@@ -1403,9 +1615,6 @@ body.wallpaper #stage-canvas {
   border-color: var(--danger-dark);
 }
 
-/* Per-tab subtab grids live inside .picker-tab-grids wrappers; each grid
-   keeps the shared .picker-grid styling. */
-
 /* ==========================================================================
  * Pixel pastel theme
  *
@@ -1439,15 +1648,15 @@ body.wallpaper #stage-canvas {
   --font-body: "Pixel Body", ui-monospace, monospace;
   /* Notched outline: four offset copies leave the corner pixels empty. */
   --outline-1:
-    0 calc(var(--px) * -1) 0 0 var(--ink),
-    0 var(--px) 0 0 var(--ink),
-    calc(var(--px) * -1) 0 0 0 var(--ink),
-    var(--px) 0 0 0 var(--ink);
+    0 calc(var(--px) * -1) 0 0 var(--line),
+    0 var(--px) 0 0 var(--line),
+    calc(var(--px) * -1) 0 0 0 var(--line),
+    var(--px) 0 0 0 var(--line);
   --outline-2:
-    0 calc(var(--px) * -2) 0 0 var(--ink),
-    0 calc(var(--px) * 2) 0 0 var(--ink),
-    calc(var(--px) * -2) 0 0 0 var(--ink),
-    calc(var(--px) * 2) 0 0 0 var(--ink);
+    0 calc(var(--px) * -2) 0 0 var(--line),
+    0 calc(var(--px) * 2) 0 0 var(--line),
+    calc(var(--px) * -2) 0 0 0 var(--line),
+    calc(var(--px) * 2) 0 0 0 var(--line);
 }
 
 body {
@@ -1476,14 +1685,14 @@ body {
   gap: 16px;
   padding: 10px 14px;
   background: var(--cream);
-  border-bottom: calc(var(--px) * 2) solid var(--ink);
+  border-bottom: calc(var(--px) * 2) solid var(--line);
   box-shadow: 0 calc(var(--px) * 2) 0 var(--pink-200);
   position: relative;
   z-index: 5;
 }
 
 footer.bar {
-  border-top: calc(var(--px) * 2) solid var(--ink);
+  border-top: calc(var(--px) * 2) solid var(--line);
   border-bottom: none;
   box-shadow: 0 calc(var(--px) * -2) 0 var(--blue-200);
 }
@@ -1506,7 +1715,7 @@ footer.bar {
   font-size: 16px;
   line-height: 1;
   color: var(--pink-400);
-  text-shadow: var(--px) var(--px) 0 var(--ink);
+  text-shadow: var(--px) var(--px) 0 var(--line);
 }
 
 .brand-name {
@@ -1596,8 +1805,8 @@ input[type="url"] {
   font-family: var(--font-body);
   font-size: 20px;
   color: var(--ink);
-  background: #ffffff;
-  border: var(--px) solid var(--ink);
+  background: var(--field);
+  border: var(--px) solid var(--line);
   border-radius: 0;
   padding: 2px 6px;
   box-shadow: inset var(--px) var(--px) 0 var(--lav-300);
@@ -1607,9 +1816,9 @@ input[type="color"] {
   width: 36px;
   height: 28px;
   padding: 2px;
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
   border-radius: 0;
-  background: #ffffff;
+  background: var(--field);
 }
 
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
@@ -1628,7 +1837,7 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 8px;
   background: var(--blue-50);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
 }
 
 input[type="range"]::-webkit-slider-thumb {
@@ -1637,14 +1846,14 @@ input[type="range"]::-webkit-slider-thumb {
   height: 20px;
   margin-top: -8px;
   background: var(--pink-400);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
   border-radius: 0;
 }
 
 input[type="range"]::-moz-range-track {
   height: 8px;
   background: var(--blue-50);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
 }
 
 input[type="range"]::-moz-range-progress {
@@ -1656,7 +1865,7 @@ input[type="range"]::-moz-range-thumb {
   width: 12px;
   height: 20px;
   background: var(--pink-400);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
   border-radius: 0;
 }
 
@@ -1668,15 +1877,15 @@ input[type="checkbox"] {
   width: 18px;
   height: 18px;
   margin: 0;
-  background: #ffffff;
-  border: var(--px) solid var(--ink);
+  background: var(--field);
+  border: var(--px) solid var(--line);
   border-radius: 0;
   cursor: pointer;
 }
 
 input[type="checkbox"]:checked {
   background: var(--pink-400);
-  box-shadow: inset 0 0 0 calc(var(--px) * 2) #ffffff;
+  box-shadow: inset 0 0 0 calc(var(--px) * 2) var(--field);
 }
 
 input[type="checkbox"]:disabled {
@@ -1705,7 +1914,7 @@ select:focus-visible {
 ::-webkit-scrollbar-track { background: var(--pink-50); }
 ::-webkit-scrollbar-thumb {
   background: var(--blue-200);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
 }
 ::-webkit-scrollbar-corner { background: var(--pink-50); }
 
@@ -1738,11 +1947,11 @@ select:focus-visible {
 /* The docked settings panel: a solid edge rather than a floating frame. */
 #settings-panel {
   background: var(--cream);
-  border-left: calc(var(--px) * 2) solid var(--ink);
+  border-left: calc(var(--px) * 2) solid var(--line);
 }
 
 .panel-header {
-  border-bottom: var(--px) solid var(--ink);
+  border-bottom: var(--px) solid var(--line);
   background: var(--pink-50);
 }
 
@@ -1794,14 +2003,14 @@ select:focus-visible {
 
 .picker-header {
   background: var(--pink-50);
-  border-bottom: var(--px) solid var(--ink);
+  border-bottom: var(--px) solid var(--line);
 }
 
 .picker-tab {
   font-size: 20px;
   color: var(--ink);
   background: var(--blue-50);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
 }
 
 .picker-tab:hover {
@@ -1810,30 +2019,30 @@ select:focus-visible {
 
 .picker-tab.active {
   background: var(--pink-400);
-  border-color: var(--ink);
+  border-color: var(--line);
   color: var(--ink);
 }
 
 .picker-cell {
   background: var(--blue-50);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
   box-shadow: 0 calc(var(--px) * 2) 0 var(--lav-300);
   transition: transform 80ms steps(1);
 }
 
 .picker-cell:hover {
   background: var(--pink-50);
-  border-color: var(--ink);
+  border-color: var(--line);
   transform: translateY(calc(var(--px) * -1));
 }
 
 .picker-cell.on-stage {
   background: var(--pink-200);
-  border-color: var(--ink);
+  border-color: var(--line);
 }
 
 .picker.change-mode .picker-cell.current-char {
-  border-color: var(--ink);
+  border-color: var(--line);
   background: var(--blue-200);
   box-shadow: inset 0 0 0 var(--px) var(--blue-400);
 }
@@ -1872,7 +2081,7 @@ select:focus-visible {
 
 .sprite-handle {
   background: var(--blue-400);
-  border: var(--px) solid var(--ink);
+  border: var(--px) solid var(--line);
 }
 
 /* --- Credits dialog ---------------------------------------------------------- */
@@ -1884,7 +2093,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(63, 45, 86, 0.45);
+  background: var(--scrim);
 }
 
 .credits.hidden {
@@ -1905,7 +2114,7 @@ select:focus-visible {
   gap: 12px;
   padding: 12px 14px;
   background: var(--pink-200);
-  border-bottom: var(--px) solid var(--ink);
+  border-bottom: var(--px) solid var(--line);
 }
 
 .credits-body {
@@ -1927,7 +2136,7 @@ select:focus-visible {
 }
 
 .credits-body a {
-  color: #2f6fc0;
+  color: var(--link);
   text-decoration-thickness: var(--px);
   text-underline-offset: 3px;
 }
@@ -1947,4 +2156,302 @@ select:focus-visible {
   .picker-cell:hover {
     transform: none;
   }
+}
+
+/* ===== Perspective guides (panel, stage overlay, sprite section) ===== */
+
+#stage:has(.persp-panel:not(.hidden)) .stage-empty {
+  display: none;
+}
+
+.persp-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.persp-overlay.hidden {
+  display: none;
+}
+
+.persp-overlay.placing {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+
+.persp-overlay .persp-handle {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.persp-overlay .persp-calib {
+  cursor: ns-resize;
+}
+
+.persp-label {
+  font-family: var(--font-body);
+  font-size: 18px;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.85);
+  stroke-width: 4px;
+  stroke-linejoin: miter;
+  pointer-events: none;
+}
+
+.persp-panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 8;
+  width: min(380px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 0 0 10px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: var(--outline-2), calc(var(--px) * 5) calc(var(--px) * 5) 0 0 var(--lav-300);
+  font-size: 18px;
+}
+
+.persp-panel.hidden,
+body.preview .persp-panel,
+body.preview .persp-overlay {
+  display: none;
+}
+
+.persp-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: var(--pink-200);
+  border-bottom: var(--px) solid var(--line);
+  cursor: move;
+  touch-action: none;
+}
+
+.persp-title,
+.persp-subtitle,
+.persp-step {
+  font-family: var(--font-head);
+  font-size: 8px;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+
+.persp-close {
+  padding: 2px 8px;
+}
+
+.persp-panel > * {
+  margin-left: 10px;
+  margin-right: 10px;
+}
+
+.persp-panel > .persp-header {
+  margin: 0 0 6px;
+}
+
+.persp-status {
+  margin-top: 4px;
+  padding: 4px 8px;
+  background: var(--pink-50);
+  border-left: calc(var(--px) * 2) solid var(--ink-soft);
+}
+
+.persp-status.ok {
+  border-left-color: #3fbf6f;
+}
+
+.persp-status.warn {
+  border-left-color: var(--warn-ink);
+}
+
+.persp-status.bad {
+  border-left-color: var(--danger);
+}
+
+.persp-status.off {
+  border-left-color: var(--ink-soft);
+  color: var(--ink-soft);
+}
+
+.persp-hint {
+  margin-top: 4px;
+  color: var(--ink-soft);
+  font-size: 17px;
+}
+
+.persp-hint.warn,
+.persp-warn {
+  color: var(--warn-ink);
+}
+
+.persp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+
+.persp-row > span:first-child {
+  color: var(--ink-soft);
+}
+
+.persp-row.slider-field input[type="range"] {
+  flex: 1 1 120px;
+  min-width: 100px;
+}
+
+.persp-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  cursor: pointer;
+}
+
+.persp-units {
+  padding: 3px 8px;
+}
+
+.persp-source {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: var(--px) dashed var(--lav-300);
+}
+
+.persp-subtitle {
+  margin-top: 12px;
+  color: var(--ink-soft);
+}
+
+.persp-add,
+.persp-actions,
+.persp-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.persp-add button,
+.persp-actions button,
+.persp-item-actions button {
+  padding: 4px 8px;
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+.persp-list {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.persp-item {
+  padding: 6px 8px;
+  background: var(--pink-50);
+  border: var(--px) solid var(--line);
+}
+
+.persp-item.bad {
+  border-color: var(--danger);
+}
+
+.persp-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.persp-swatch {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  box-shadow: var(--outline-1);
+  background: #38e8ff;
+}
+
+.persp-swatch.post {
+  background: #ffcf33;
+}
+
+.persp-swatch.post.eye {
+  background: #d08bff;
+}
+
+.persp-swatch.side {
+  background: linear-gradient(#ffcf33 0 50%, #38e8ff 50% 100%);
+}
+
+.persp-height {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.persp-num {
+  width: 58px;
+}
+
+.persp-num::placeholder {
+  color: var(--ink-soft);
+  opacity: 0.55;
+}
+
+.persp-unit {
+  color: var(--ink-soft);
+}
+
+.persp-placing {
+  margin-top: 10px;
+  padding: 8px;
+  background: var(--pink-50);
+  border: var(--px) dashed var(--accent);
+}
+
+.persp-step-text {
+  margin: 6px 0 8px;
+}
+
+/* Sprite section in the settings panel. */
+.persp-sprite .persp-field {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 6px;
+}
+
+.persp-sprite .field-row {
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+#scale-value.pose-scale {
+  min-width: 0;
+  white-space: normal;
+}
+
+/* Feet above the horizon: the size is kept and the sprite flagged. */
+.edit-overlay.warning-only > * {
+  display: none;
+}
+
+.edit-overlay.persp-invalid {
+  outline: calc(var(--px) * 2) solid var(--danger) !important;
+  outline-offset: 0;
+  box-shadow: 0 0 0 calc(var(--px) * 4) rgba(229, 48, 79, 0.25);
 }

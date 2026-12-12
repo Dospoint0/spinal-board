@@ -38,9 +38,9 @@
  *      Its subfolders are Spine variants (e.g. `aim/`, `cover/`) or model
  *      resources and are never listed separately.
  *
- *   3. Any other child of a tab is a SUBTAB. Everything under it (any depth)
- *      is scanned with the same rules and belongs to that subtab — deeper
- *      folders fold up into it instead of nesting further.
+ *   3. Within a tab, grouping folders become navigable folders at every
+ *      depth. A folder's own assets appear directly in that folder; its
+ *      single-asset child folders are still cards per rule 2.
  *
  *   4. Items:
  *      - Spine skeletons are a skeleton file + atlas with the same stem.
@@ -62,8 +62,9 @@
  *
  * Every URL in the manifest is relative to the library root (the server
  * mounts the root at /library/, the exporter joins it onto the root path).
- * Every entry is tagged with `tab` and `subtab` (null at the tab root), which
- * the editor picker turns into tabs/subtabs.
+ * Every entry has `tab` and the legacy `subtab` (the first grouping, or null
+ * at the tab root). Grouped assets also have a tab-relative `folderPath` array
+ * so the editor can reconstruct every level of the folder tree.
  */
 const AUDIO_EXTS = [".wav", ".mp3", ".ogg", ".m4a"];
 const IMAGE_EXTS = [".png", ".jpg", ".jpeg", ".webp"];
@@ -174,7 +175,9 @@ export function createLibraryScanner({ list, fileHead, join }) {
    * folder. Ids are relative to that folder (unchanged from earlier releases,
    * so saved scenes keep resolving).
    */
-  const placeLabels = (place) => ({ tab: place.tab, subtab: place.subtab });
+  const placeLabels = ({ tab, folderPath }) => folderPath.length
+    ? { tab, subtab: folderPath[0], folderPath }
+    : { tab, subtab: null };
   const tabRelativeId = (place, url) =>
     place.tabUrl && url.startsWith(`${place.tabUrl}/`) ? url.slice(place.tabUrl.length + 1) : url;
 
@@ -199,7 +202,7 @@ export function createLibraryScanner({ list, fileHead, join }) {
    * Emit the item for a single-asset folder (rule 2).
    * @param {object} info  result of inspect()
    * @param {string} url   folder URL relative to the library root ("" = root)
-   * @param {{tab: string, subtab: string|null}} place
+   * @param {{tab: string, folderPath: string[], tabUrl: string}} place
    */
   function collectUnit(info, url, place, out) {
     const { fsDir, dirName, files, skeletons } = info;
@@ -300,30 +303,19 @@ export function createLibraryScanner({ list, fileHead, join }) {
   }
 
   /**
-   * Scan a grouping folder (rule 3): its own files are items, single-asset
-   * child folders are items, deeper groupings fold into the same place.
+   * Scan a grouping folder (rule 3). Only grouping folders add a navigation
+   * level; single-asset folders stay cards in the current folder.
    */
   function collectGroup(info, url, place, out) {
     collectFileItems(info, url, place, out);
     for (const entry of info.dirs) {
       const child = inspect(join(info.fsDir, entry), entry);
       const childUrl = joinUrl(url, entry);
-      if (child.kind === "container") collectGroup(child, childUrl, place, out);
-      else collectUnit(child, childUrl, place, out);
-    }
-  }
-
-  /**
-   * Scan one tab folder: single-asset children and loose files sit at the tab
-   * root; grouping children become subtabs.
-   */
-  function scanTab(info, url, tab, out) {
-    collectFileItems(info, url, { tab, subtab: null, tabUrl: url }, out);
-    for (const entry of info.dirs) {
-      const child = inspect(join(info.fsDir, entry), entry);
-      const childUrl = joinUrl(url, entry);
-      if (child.kind === "container") collectGroup(child, childUrl, { tab, subtab: entry, tabUrl: url }, out);
-      else collectUnit(child, childUrl, { tab, subtab: null, tabUrl: url }, out);
+      if (child.kind === "container") {
+        collectGroup(child, childUrl, { ...place, folderPath: [...place.folderPath, entry] }, out);
+      } else {
+        collectUnit(child, childUrl, place, out);
+      }
     }
   }
 
@@ -351,9 +343,10 @@ export function createLibraryScanner({ list, fileHead, join }) {
     scanBudget = { folders: 0, exhausted: false };
 
     const root = inspect(contentDir, rootName);
+    const rootPlace = { tab: rootName, folderPath: [], tabUrl: "" };
 
     if (root.kind !== "container") {
-      collectUnit(root, "", { tab: rootName, subtab: null, tabUrl: "" }, out);
+      collectUnit(root, "", rootPlace, out);
       return out;
     }
     const finish = () => {
@@ -366,7 +359,6 @@ export function createLibraryScanner({ list, fileHead, join }) {
 
     // Loose files and single-asset folders at the root share a tab named after
     // the root; grouping folders are tabs of their own.
-    const rootPlace = { tab: rootName, subtab: null, tabUrl: "" };
     collectFileItems(root, "", rootPlace, out);
     for (const entry of root.dirs) {
       const child = inspect(join(contentDir, entry), entry);
@@ -375,7 +367,7 @@ export function createLibraryScanner({ list, fileHead, join }) {
         continue;
       }
       const before = out.characters.length;
-      scanTab(child, entry, entry, out);
+      collectGroup(child, entry, { tab: entry, folderPath: [], tabUrl: entry }, out);
       if (out.characters.length === before) {
         out.warnings.push(`${entry}: no supported assets found in this folder`);
       }

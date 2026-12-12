@@ -1,0 +1,18 @@
+slasher-skeleton.png
+size: 256,248
+filter: Linear,Linear
+pma: false
+skeletonbody
+bounds: 2,2,129,111
+skeletonhead
+bounds: 135,2,89,82
+skeletonrightarm
+bounds: 2,117,59,74
+skeletonleftarm
+bounds: 65,117,49,61
+swoosh
+bounds: 2,195,147,51
+skeletonrightfoot
+bounds: 153,195,25,34
+skeletonleftfoot
+bounds: 182,195,26,33

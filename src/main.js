@@ -12,6 +12,7 @@
  */
 import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "./scene.js";
 import { Thumbnailer } from "./thumbnailer.js";
+import { PreviewQueue } from "./preview-queue.js";
 import { loadLibrary } from "./manifest-loader.js";
 import { assetUrl, setLocalAssetSource } from "./asset-source.js";
 import {
@@ -29,6 +30,9 @@ import { SPEEDS } from "./spine-player.js";
 import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "./audio.js";
 import { SnippetWaveform } from "./audio-snippet-editor.js";
 import { initSound, play as playSound, isSfxOn, setSfxOn } from "./sfx.js";
+import { initDisclaimer, initTheme } from "./site-chrome.js";
+import { initPerspective, newScenePerspective, normaliseSettings, validGuideSet } from "./perspective-ui.js";
+import { BUNDLED_CHARACTERS } from "./bundled-library.js";
 
 // The picker's "content folder" control remembers its choice under this key;
 // it is re-applied to the server on every boot BEFORE the manifest is fetched
@@ -63,60 +67,40 @@ if (browserMode) {
   setLocalAssetSource(localLibrary?.assets);
 }
 const LIBRARY = localLibrary || serverLibrary;
-const CHARACTERS = LIBRARY.characters;
+const CHARACTERS = browserMode
+  ? [...LIBRARY.characters.filter((c) => !BUNDLED_CHARACTERS.some((b) => b.id === c.id)), ...BUNDLED_CHARACTERS]
+  : LIBRARY.characters;
 
 // Native abilities offered by the desktop app's preload (electron/
 // preload.cjs); absent in the browser build.
 const desktopBridge = window.spinalBoard?.isDesktop ? window.spinalBoard : null;
 
-// The picker's tabs/subtabs are generated from the library folders each asset
-// was found in (see scripts/scan-assets.mjs): top-level content folders →
-// tabs, their immediate subfolders → subtabs, items sitting at a tab root
-// stay at tab level. The manifest only tags every entry with `tab`/`subtab`;
-// the tree below is derived from those, so any folder layout works with no
-// hard-coded tab names or catalogue-specific grouping.
 function folderLabel(name) {
-  return String(name || "")
-    .replace(/[_-]+/g, " ")
-    .trim()
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+  return name.replace(/[_-]+/g, " ").trim().replace(/\b\w/g, (ch) => ch.toUpperCase()) || name;
 }
 
-// PICKER_TABS: [{ name, label, views: [{ key: subtabName|null, label, chars }] }]
-const PICKER_TABS = [];
-const PICKER_TAB_INDEX = new Map();
+// Reconstruct placement from the scanner. Older bundled manifests may only
+// carry `tab`/`subtab` (or neither); keep those usable as well.
+function getPickerFolder(siblings, name, parent = null) {
+  if (!siblings.has(name)) {
+    const label = folderLabel(name);
+    siblings.set(name, {
+      name, label, parent, children: new Map(),
+      path: parent ? `${parent.path} / ${label}` : label,
+    });
+  }
+  return siblings.get(name);
+}
+
+const pickerRoots = new Map();
+const assetFolders = new Map();
 for (const c of CHARACTERS) {
-  // `tab`/`subtab` come from the folder scanner; a fallback keeps older
-  // bundled manifests (pre-folder-layout) usable as a single flat tab.
-  const tabName = c.tab || "library";
-  let tab = PICKER_TAB_INDEX.get(tabName);
-  if (!tab) {
-    tab = { name: tabName, label: folderLabel(tabName), views: [] };
-    PICKER_TAB_INDEX.set(tabName, tab);
-    PICKER_TABS.push(tab);
-  }
-  const key = c.subtab ?? null;
-  let view = tab.views.find((v) => v.key === key);
-  if (!view) {
-    view = { key, label: key == null ? null : folderLabel(key), chars: [] };
-    tab.views.push(view);
-  }
-  view.chars.push(c);
+  let folder = getPickerFolder(pickerRoots, c.tab || "library");
+  const path = c.folderPath ?? (c.subtab ? [c.subtab] : []);
+  for (const name of path) folder = getPickerFolder(folder.children, name, folder);
+  assetFolders.set(c.id, folder);
 }
-// Tabs alphabetical; within a tab, named subtabs first (alphabetical), then
-// the tab-root items (presented as "Misc" only when the tab also has subtabs).
-PICKER_TABS.sort((a, b) => a.name.localeCompare(b.name));
-for (const tab of PICKER_TABS) {
-  tab.views.sort(
-    (a, b) => (a.key == null ? 1 : 0) - (b.key == null ? 1 : 0) || (a.key ?? "").localeCompare(b.key ?? "")
-  );
-}
-
-/** Label of a subtab button; tab-root items get "Misc" when the tab has real
- *  subtabs, and null (no subtab row) when the tab is flat. */
-function viewButtonLabel(tab, view) {
-  return view.key != null ? view.label : tab.views.length > 1 ? "Misc" : null;
-}
+const sortedPickerFolders = (folders) => [...folders.values()].sort((a, b) => a.name.localeCompare(b.name));
 
 const $ = (id) => document.getElementById(id);
 
@@ -195,9 +179,13 @@ const scene = new SceneController(stageCanvas, stage, CHARACTERS);
 
 const picker = $("picker");
 const pickerSearch = $("picker-search");
+const pickerZoom = $("picker-zoom");
 const pickerTabs = $("picker-tabs");
+const pickerBreadcrumbs = $("picker-breadcrumbs");
 const pickerSubtabs = $("picker-subtabs");
 const pickerGrids = $("picker-grids");
+const pickerGrid = $("picker-grid");
+const pickerEmpty = $("picker-empty");
 const pickerStatus = $("picker-status");
 const pickerClose = $("picker-close");
 
@@ -217,6 +205,9 @@ const stageEmpty = $("stage-empty");
 const dropOverlay = $("drop-overlay");
 
 const charactersById = scene.charactersById;
+
+/** Perspective tool (src/perspective-ui.js); created at boot, see initPerspectiveTool(). */
+let persp = null;
 
 /* ------------------------------------------------------------------ *
  * Scene event subscriptions (keep the UI in sync with the scene)
@@ -280,7 +271,10 @@ scene.on("bgChanged", () => {
   // Keep the current scene record in sync. (The background blob itself is
   // persisted by SceneController.applyBgImage / applyState into the bg DB
   // keyed by this scene's id, so no extra write is needed here.)
-  saveCurrentSceneState();
+  if (!loadingScene) {
+    persp?.onBackgroundChanged();
+    saveCurrentSceneState();
+  }
 });
 
 scene.on("layersChanged", () => {
@@ -727,9 +721,13 @@ function syncControlsToActive() {
   }
   speedSelect.value = String(sprite.model.speed);
   loopCheck.checked = sprite.model.loop;
-  const scale = sprite.model.layoutConfig?.scale ?? 1;
-  scaleRange.value = String(scale);
-  scaleValue.textContent = `${scale.toFixed(2)}×`;
+  // With perspective auto-sizing the Scale slider edits the character scale.
+  if (!persp?.syncScaleControl(sprite)) {
+    const scale = sprite.model.layoutConfig?.scale ?? 1;
+    scaleRange.value = String(scale);
+    scaleValue.textContent = `${scale.toFixed(2)}×`;
+  }
+  persp?.syncSpritePanel();
   opacityRange.value = String(Math.round(sprite.opacity * 100));
   opacityValue.textContent = `${Math.round(sprite.opacity * 100)}%`;
   tintColor.value = sprite.tint;
@@ -927,66 +925,21 @@ function rebuildLayersPanel() {
 }
 
 /* ------------------------------------------------------------------ *
- * Character picker (multi-select: one tab per library folder, subtabs per
- * subfolder — built from the manifest tree)
+ * Character picker: folder navigation, global search, viewport previews.
  * ------------------------------------------------------------------ */
 
 const THUMB_W = 256;
 const THUMB_H = 320;
-// Only render previews for this many items of a view per picker open — a
-// folder can hold hundreds of skeletons, and rendering thumbnails for all of
-// them up front would stall the picker. Items already on stage are always
-// previewed (they stay within the 30-sprite cap).
-const MAX_PREVIEWS_PER_VIEW = 60;
-const gridCells = new Map(); // id -> { root, img, placeholder, tab, view }
-
-const thumbnailer = new Thumbnailer(
-  charactersById,
-  (done, total) => {
-    // Keep the change-mode hint ("Pick a character to replace …") visible.
-    if (pickerMode === "change") return;
-    pickerStatus.textContent = `Rendering previews… ${done}/${total}`;
-    if (done >= total) pickerStatus.textContent = `${total} characters`;
-  },
-  (id, url) => setCellThumbnail(id, url)
-);
+const PREVIEW_MARGIN = 160; // px, prefetch the next row or two while scrolling
+const PICKER_ZOOM_KEY = "spinalBoard.pickerThumbnailSize";
+const gridCells = new Map(); // id -> card plus its folder and search data
+const thumbnailer = new Thumbnailer(charactersById, setCellThumbnail);
 
 /** Renders thumbnails for custom image/video assets (best-effort). */
-class CustomAssetThumbnailer {
+class CustomAssetThumbnailer extends PreviewQueue {
   constructor(onThumbnail) {
-    this.onThumbnail = onThumbnail;
-    this.cache = new Map(); // id -> dataURL | null
-    this.queue = [];
-    this.running = false;
+    super(onThumbnail);
     this.canvas = null;
-  }
-
-  get(id) {
-    return this.cache.has(id) ? this.cache.get(id) : undefined;
-  }
-
-  enqueue(items) {
-    for (const it of items) {
-      const id = typeof it === "string" ? it : it.id;
-      if (this.cache.has(id) || this.queue.includes(id)) continue;
-      this.queue.push(id);
-    }
-    this.drain();
-  }
-
-  async drain() {
-    if (this.running) return;
-    this.running = true;
-    try {
-      while (this.queue.length) {
-        const id = this.queue.shift();
-        const url = await this._renderOne(id);
-        this.cache.set(id, url);
-        if (this.onThumbnail) this.onThumbnail(id, url);
-      }
-    } finally {
-      this.running = false;
-    }
   }
 
   _ensureCanvas() {
@@ -1072,26 +1025,31 @@ class CustomAssetThumbnailer {
   }
 }
 
-const customThumbnailer = new CustomAssetThumbnailer((id, url) => setCellThumbnail(id, url));
+const customThumbnailer = new CustomAssetThumbnailer(setCellThumbnail);
 
-let activeTabIdx = 0; // index into PICKER_TABS (first tab is the default)
-let activeViewIdx = 0; // index into the active tab's views (first view = default)
-/** "add" = multi-select add/remove (the Add character button);
- *  "change" = pick ONE character to replace the active sprite's character. */
+// Prefer the user's library on open; bundled examples remain a separate tab.
+let activePickerFolder = sortedPickerFolders(pickerRoots).find((folder) => folder.name !== "examples") ?? pickerRoots.get("examples");
+/** "add" = multi-select add/remove; "change" = replace the active sprite. */
 let pickerMode = "add";
 
-function buildPickerGrid(container, chars, tab, viewKey) {
-  for (const c of chars) {
+function buildPickerGrid() {
+  const cards = document.createDocumentFragment();
+  for (const c of CHARACTERS) {
+    const folder = assetFolders.get(c.id);
+    const previews = c.kind === "live2d" ? null
+      : ["image", "video", "gif"].includes(c.kind) ? customThumbnailer : thumbnailer;
     const cell = document.createElement("button");
     cell.type = "button";
     cell.className = "picker-cell";
     cell.dataset.id = c.id;
+    cell.title = `${c.name} — ${folder.path}`;
 
     const thumb = document.createElement("div");
     thumb.className = "picker-thumb";
     const placeholder = document.createElement("div");
     placeholder.className = "thumb-placeholder";
-    placeholder.textContent = "…";
+    placeholder.textContent = previews ? "…" : "Live2D";
+    placeholder.setAttribute("aria-hidden", "true");
     thumb.appendChild(placeholder);
 
     const check = document.createElement("span");
@@ -1114,15 +1072,19 @@ function buildPickerGrid(container, chars, tab, viewKey) {
       variants.textContent = `${n} variant${n === 1 ? "" : "s"}`;
     }
 
-    cell.appendChild(thumb);
-    cell.appendChild(name);
-    cell.appendChild(variants);
+    const location = document.createElement("div");
+    location.className = "picker-location";
+    location.textContent = folder.path;
+    cell.append(thumb, name, variants, location);
 
     cell.addEventListener("click", () => onPickerCellClick(c.id));
-    container.appendChild(cell);
+    cards.appendChild(cell);
 
-    gridCells.set(c.id, { root: cell, placeholder, img: null, tab, view: viewKey });
+    const text = `${c.id} ${c.name} ${folder.path}`.toLowerCase();
+    const searchText = `${text} ${text.replace(/[_-]+/g, " ")}`;
+    gridCells.set(c.id, { root: cell, placeholder, folder, previews, searchText });
   }
+  pickerGrid.appendChild(cards);
 }
 
 /** Route a picker-cell click by the current mode. */
@@ -1131,127 +1093,111 @@ function onPickerCellClick(id) {
   else toggleSprite(id);
 }
 
-/** Per-tab picker DOM: tab buttons and per-tab grid wrappers. */
-const TAB_BUTTONS = new Map(); // tab.name -> tab button
-const TAB_WRAPPERS = new Map(); // tab.name -> .picker-tab-grids wrapper
+function makeFolderButton(folder, className, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = className;
+  button.textContent = folder.label;
+  button.setAttribute("aria-label", folder.label);
+  button.title = folder.path;
+  button.addEventListener("click", onClick);
+  return button;
+}
 
-/** Build the picker DOM once: one tab button per library folder and one
- *  hidden subtab-block grid per view. All cells exist at boot so the search
- *  filter and thumbnail queues can reach every item without re-rendering. */
 function buildPicker() {
-  pickerTabs.innerHTML = "";
-  pickerSubtabs.innerHTML = "";
-  pickerGrids.innerHTML = "";
-  gridCells.clear();
-  TAB_BUTTONS.clear();
-  TAB_WRAPPERS.clear();
-  if (!PICKER_TABS.length) {
+  if (!pickerRoots.size) {
     pickerGrids.appendChild(buildLibraryEmpty());
     return;
   }
-  for (const tab of PICKER_TABS) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "picker-tab";
-    btn.dataset.tab = tab.name;
-    btn.textContent = tab.label;
-    btn.title = tab.name;
-    btn.addEventListener("click", () => setActiveTabIndex(PICKER_TABS.indexOf(tab)));
-    pickerTabs.appendChild(btn);
-    TAB_BUTTONS.set(tab.name, btn);
-
-    const wrap = document.createElement("div");
-    wrap.className = "picker-tab-grids hidden";
-    wrap.dataset.tab = tab.name;
-    pickerGrids.appendChild(wrap);
-    TAB_WRAPPERS.set(tab.name, wrap);
-
-    for (const view of tab.views) {
-      const grid = document.createElement("div");
-      grid.className = "picker-grid hidden";
-      grid.dataset.view = view.key == null ? "" : view.key;
-      wrap.appendChild(grid);
-      buildPickerGrid(grid, view.chars, tab.name, view.key == null ? "" : view.key);
-    }
+  for (const folder of sortedPickerFolders(pickerRoots)) {
+    const button = makeFolderButton(folder, "picker-tab", () => showPickerFolder(folder));
+    button.dataset.tab = folder.name;
+    pickerTabs.appendChild(button);
   }
-  fitPickerStrips();
+  buildPickerGrid();
 }
 
-/** Show the active tab + subtab view; keep search/filter/thumbnails/status
- *  in sync with the current selection. */
-function applyPickerView() {
-  const tab = PICKER_TABS[activeTabIdx] ?? null;
-  if (!tab) {
-    pickerStatus.textContent = "No assets found.";
-    return;
-  }
-  if (!tab.views[activeViewIdx]) activeViewIdx = 0;
-  const view = tab.views[activeViewIdx];
+/** Render just the current path and immediate children, regardless of depth. */
+function renderPickerFolders(searching) {
+  const path = [];
+  for (let folder = activePickerFolder; folder; folder = folder.parent) path.unshift(folder);
 
-  for (const [name, btn] of TAB_BUTTONS) btn.classList.toggle("active", name === tab.name);
-
-  // Subtabs: shown whenever this tab's content is organised in subfolders
-  // (i.e. it has at least one named subtab view); flat tabs have no row.
-  pickerSubtabs.innerHTML = "";
-  const showSubtabs = tab.views.some((v) => v.key != null);
-  pickerSubtabs.classList.toggle("hidden", !showSubtabs);
-  if (showSubtabs) {
-    tab.views.forEach((v, i) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "picker-tab";
-      btn.dataset.subtab = v.key == null ? "" : v.key;
-      btn.textContent = viewButtonLabel(tab, v) ?? folderLabel(v.key);
-      btn.classList.toggle("active", i === activeViewIdx);
-      btn.addEventListener("click", () => {
-        activeViewIdx = i;
-        applyPickerView();
-      });
-      pickerSubtabs.appendChild(btn);
-    });
+  for (const button of pickerTabs.children) {
+    const active = !searching && button.dataset.tab === path[0]?.name;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", String(active));
   }
 
-  const viewKey = view.key == null ? "" : view.key;
-  for (const [name, wrap] of TAB_WRAPPERS) {
-    const onTab = name === tab.name;
-    wrap.classList.toggle("hidden", !onTab);
-    for (const grid of wrap.children) {
-      grid.classList.toggle("hidden", !(onTab && grid.dataset.view === viewKey));
+  pickerBreadcrumbs.replaceChildren();
+  pickerSubtabs.replaceChildren();
+  const showPath = !searching && (path.length > 1 || activePickerFolder?.children.size > 0);
+  pickerBreadcrumbs.classList.toggle("hidden", !showPath);
+  pickerSubtabs.classList.add("hidden");
+  if (!showPath) return;
+
+  for (const folder of path) {
+    if (folder === activePickerFolder) {
+      const current = document.createElement("span");
+      current.textContent = folder.label;
+      current.title = folder.path;
+      current.setAttribute("aria-current", "location");
+      pickerBreadcrumbs.appendChild(current);
+    } else {
+      pickerBreadcrumbs.appendChild(makeFolderButton(folder, "picker-crumb", () => showPickerFolder(folder, true)));
     }
   }
+  pickerBreadcrumbs.scrollLeft = pickerBreadcrumbs.scrollWidth;
 
-  filterGrid(pickerSearch.value);
+  for (const child of sortedPickerFolders(activePickerFolder.children)) {
+    const button = makeFolderButton(child, "picker-tab picker-folder", () => showPickerFolder(child, true));
+    button.dataset.subtab = child.name;
+    pickerSubtabs.appendChild(button);
+  }
+  pickerSubtabs.classList.toggle("hidden", !pickerSubtabs.childElementCount);
+}
+
+function showPickerFolder(folder, moveFocus = false) {
+  const previous = activePickerFolder;
+  activePickerFolder = folder;
+  pickerSearch.value = "";
+  applyPickerView();
+  if (moveFocus) {
+    const backTo = [...pickerSubtabs.children].find((child) => previous?.parent === folder && child.dataset.subtab === previous.name);
+    (backTo ?? pickerSubtabs.firstElementChild ?? pickerGrids).focus();
+  }
+}
+
+function applyPickerView() {
+  const terms = pickerSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const searching = terms.length > 0;
+  pickerGrid.classList.toggle("searching", searching);
+  renderPickerFolders(searching);
+  fitPickerStrips();
+  resetPickerPreviews();
+
+  let count = 0;
+  pickerGrids.scrollTop = 0;
+  for (const [id, cell] of gridCells) {
+    const visible = searching ? terms.every((term) => cell.searchText.includes(term)) : cell.folder === activePickerFolder;
+    cell.root.style.display = visible ? "" : "none";
+    if (!visible) continue;
+    count++;
+    if (cell.previews && cell.previews.get(id) === undefined) pickerPreviewObserver.observe(cell.root);
+  }
   refreshPickerCells();
-  const chars = view.chars;
-  const spineOnStage = [...scene.sprites.values()]
-    .filter((s) => s.kind === "spine")
-    .map((s) => s.characterId);
-  // Prioritise the active view's previews so they render before the rest
-  // (capped — see MAX_PREVIEWS_PER_VIEW).
-  const previewTargets = chars
-    .filter((c) => c.kind !== "image" && c.kind !== "video" && c.kind !== "gif" && c.kind !== "live2d" && !spineOnStage.includes(c.id))
-    .map((c) => c.id)
-    .slice(0, MAX_PREVIEWS_PER_VIEW);
-  thumbnailer.enqueue([...spineOnStage, ...previewTargets], { priority: true });
-  customThumbnailer.enqueue(
-    chars.filter((c) => c.kind === "image" || c.kind === "video" || c.kind === "gif").slice(0, MAX_PREVIEWS_PER_VIEW)
-  );
-  if (pickerMode === "change") {
+  pickerEmpty.hidden = !pickerRoots.size || count > 0;
+  pickerEmpty.textContent = searching ? "No assets match your search." : "Choose a folder above.";
+
+  if (!pickerRoots.size) {
+    pickerStatus.textContent = "No assets found.";
+  } else if (pickerMode === "change") {
     const active = scene.getActiveSprite();
-    const activeName = active ? (charactersById.get(active.characterId)?.name ?? active.characterId) : "the current element";
+    const activeName = charactersById.get(active?.characterId)?.name ?? "the current element";
     pickerStatus.textContent = `Pick a character to replace ${activeName}`;
   } else {
-    pickerStatus.textContent = `${chars.length} characters`;
+    const noun = searching ? "result" : "asset";
+    pickerStatus.textContent = `${count} ${noun}${count === 1 ? "" : "s"}${searching ? " across the library" : ""}`;
   }
-  fitPickerStrips();
-}
-
-/** Switch to a tab by its PICKER_TABS index, resetting to its first view. */
-function setActiveTabIndex(idx) {
-  if (idx < 0 || idx >= PICKER_TABS.length) return;
-  activeTabIdx = idx;
-  activeViewIdx = 0;
-  applyPickerView();
 }
 
 /** Tabs/subtabs: the strips wrap onto up to two rows by default (CSS); when a
@@ -1261,31 +1207,78 @@ function setActiveTabIndex(idx) {
  *  resizes. */
 function fitPickerStrips() {
   for (const el of [pickerTabs, pickerSubtabs]) {
-    if (!el || el.clientHeight <= 0) continue; // hidden — measured when shown
-    el.classList.toggle("scroll", el.scrollHeight > el.clientHeight + 1);
+    if (el.clientHeight <= 0) continue; // hidden — measured when shown
+    const left = el.scrollLeft;
+    el.classList.remove("scroll");
+    el.classList.toggle("scroll", el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
+    el.scrollLeft = left;
   }
 }
 
-/** Switch to a tab by its folder name. */
-function setActiveTab(tabName) {
-  const idx = PICKER_TABS.findIndex((t) => t.name === tabName);
-  if (idx >= 0) setActiveTabIndex(idx);
+// Observe the scroller, not the window. Initially only the first viewport and
+// its overscan are queued; crossing new rows later replaces stale pending jobs.
+let pickerPreviewFrame = 0;
+const pickerPreviewCandidates = new Set();
+const pickerPreviewObserver = new IntersectionObserver((entries) => {
+  for (const { target, isIntersecting } of entries) {
+    if (isIntersecting) pickerPreviewCandidates.add(target);
+    else pickerPreviewCandidates.delete(target);
+  }
+  schedulePickerPreviews();
+}, { root: pickerGrids, rootMargin: `${PREVIEW_MARGIN}px 0px` });
+
+function resetPickerPreviews() {
+  pickerPreviewObserver.disconnect();
+  pickerPreviewObserver.takeRecords();
+  pickerPreviewCandidates.clear();
+  cancelAnimationFrame(pickerPreviewFrame);
+  pickerPreviewFrame = 0;
+  thumbnailer.setTargets([]);
+  customThumbnailer.setTargets([]);
+}
+
+function schedulePickerPreviews() {
+  if (pickerPreviewFrame || picker.classList.contains("hidden")) return;
+  pickerPreviewFrame = requestAnimationFrame(() => {
+    pickerPreviewFrame = 0;
+    const viewport = pickerGrids.getBoundingClientRect();
+    const targets = [];
+    for (const root of pickerPreviewCandidates) {
+      const rect = root.getBoundingClientRect();
+      // Re-rank even if the observed overscan set didn't change: newly visible
+      // rows should jump ahead of rows that are only near the viewport.
+      const distance = Math.max(0, viewport.top - rect.bottom, rect.top - viewport.bottom);
+      if (rect.height && distance <= PREVIEW_MARGIN) targets.push({ id: root.dataset.id, distance, top: rect.top, left: rect.left });
+    }
+    targets.sort((a, b) => a.distance - b.distance || a.top - b.top || a.left - b.left);
+    thumbnailer.setTargets(targets.filter(({ id }) => gridCells.get(id).previews === thumbnailer).map(({ id }) => id));
+    customThumbnailer.setTargets(targets.filter(({ id }) => gridCells.get(id).previews === customThumbnailer).map(({ id }) => id));
+  });
+}
+
+function setPickerThumbnailSize(value) {
+  // Keep the actual control value as the single source of truth for clamping.
+  pickerZoom.value = value;
+  pickerGrid.style.setProperty("--picker-card-size", `${pickerZoom.value}px`);
+  pickerZoom.setAttribute("aria-valuetext", `${pickerZoom.value} pixels wide`);
+  schedulePickerPreviews();
 }
 
 function setCellThumbnail(id, url) {
   const cell = gridCells.get(id);
   if (!cell) return;
+  pickerPreviewObserver.unobserve(cell.root);
+  pickerPreviewCandidates.delete(cell.root);
   if (url == null) {
     cell.placeholder.classList.add("failed");
     cell.placeholder.textContent = "";
     return;
   }
   const img = document.createElement("img");
+  img.alt = ""; // the asset name is already part of the card
+  img.decoding = "async";
+  img.addEventListener("load", () => cell.placeholder.remove(), { once: true });
   img.src = assetUrl(url);
-  img.alt = id;
-  img.loading = "lazy";
-  img.addEventListener("load", () => cell.placeholder.remove());
-  cell.img = img;
   cell.root.querySelector(".picker-thumb").appendChild(img);
 }
 
@@ -1296,10 +1289,6 @@ function openPicker(mode = "add") {
   pickerSearch.value = "";
   pickerFolderRow.classList.add("hidden"); // fresh open: collapsed path row
   if (!librarySwitchInProgress) setFolderStatus("");
-  // Re-apply the current tab/view (falling back to the first if the library
-  // changed between opens).
-  if (activeTabIdx >= PICKER_TABS.length) activeTabIdx = 0;
-  if (!PICKER_TABS[activeTabIdx]?.views[activeViewIdx]) activeViewIdx = 0;
   applyPickerView();
   pickerSearch.focus();
 }
@@ -1308,6 +1297,7 @@ function closePicker() {
   pickerMode = "add";
   picker.classList.remove("change-mode");
   picker.classList.add("hidden");
+  resetPickerPreviews();
 }
 
 /* ------------------------------------------------------------------ *
@@ -1630,10 +1620,7 @@ function updateStageEmpty() {
     b.addEventListener("click", onClick);
     actions.appendChild(b);
   };
-  if (CHARACTERS.length) {
-    card.innerHTML = `<h2>Your stage is empty</h2><p>Add characters, images or videos from your library to start building a wallpaper.</p>`;
-    button("＋ Add character", true, () => openPicker("add"));
-  } else if (folderNeedsPermission) {
+  if (folderNeedsPermission) {
     card.innerHTML = `<h2>Welcome back</h2><p>Your browser needs your OK to read <strong></strong> again.</p>`;
     card.querySelector("strong").textContent = folderNeedsPermission.name;
     reconnectActions(actions);
@@ -1641,9 +1628,13 @@ function updateStageEmpty() {
     card.innerHTML = `<h2>Library not found</h2><p></p>`;
     card.querySelector("p").textContent = `${libraryRestoreError} Choose it again to continue.`;
     button("Choose library folder…", true, chooseLibraryFolder);
+  } else if (LIBRARY.characters.length) {
+    card.innerHTML = `<h2>Your stage is empty</h2><p>Add characters, images or videos from your library to start building a wallpaper.</p>`;
+    button("＋ Add character", true, () => openPicker("add"));
   } else {
     card.innerHTML = `<h2>Welcome to Spinal Board</h2><p>Start by choosing the folder that holds your Spine characters or media.</p>`;
     button("Choose library folder…", true, chooseLibraryFolder);
+    if (browserMode && BUNDLED_CHARACTERS.length) button("Browse demo assets", false, () => openPicker("add"));
     if (LIBRARY.root) {
       const where = document.createElement("p");
       where.className = "library-empty-path";
@@ -1802,20 +1793,6 @@ function refreshPickerCells() {
   }
 }
 
-function filterGrid(query) {
-  const q = query.trim().toLowerCase();
-  const tab = PICKER_TABS[activeTabIdx] ?? null;
-  const view = tab ? tab.views[activeViewIdx] ?? null : null;
-  const tabKey = tab ? tab.name : null;
-  const viewKey = view ? (view.key == null ? "" : view.key) : null;
-  for (const [id, cell] of gridCells) {
-    // Only the active tab (+ subtab) is visible; within it, filter.
-    const inView = cell.tab === tabKey && cell.view === viewKey;
-    const matches = !q || id.includes(q);
-    cell.root.style.display = inView && matches ? "" : "none";
-  }
-}
-
 /** Add/remove a character (or custom asset) from the stage (max 30). */
 function toggleSprite(id) {
   const character = charactersById.get(id);
@@ -1896,6 +1873,7 @@ function writeScenes(data) {
 
 let scenesData = null; // { current: sceneId, list: [{ id, name, state }] }
 let currentSceneId = null;
+let loadingScene = false;
 
 function getCurrentSceneRec() {
   return scenesData ? scenesData.list.find((s) => s.id === currentSceneId) : null;
@@ -1909,28 +1887,38 @@ function emptySceneState() {
     zOrder: [],
     audioVolume: 1,
     bg: { mode: "transparent", color: "#000000" },
+    perspective: newScenePerspective(),
   };
 }
 
 /** Copy the current controller state into the current scene record. */
 function saveCurrentSceneState() {
-  if (!scenesData) return;
-  // With the library unavailable (needs permission, or missing) no characters
-  // can load, so saving now would wipe every sprite from the scene.
-  if (folderNeedsPermission || libraryRestoreError) return;
+  if (!scenesData || loadingScene) return;
   const rec = getCurrentSceneRec();
   if (!rec) return;
-  rec.state = {
-    ...scene.captureStage(),
-    bg: { mode: scene.bgMode, color: scene.bgColor },
-  };
+  const state = scene.captureStage();
+  // Keep library-dependent sprites even when their folders are missing or
+  // permission is pending. Guide edits and available sprites still save.
+  const missing = (rec.state?.sprites || []).filter((s) => !charactersById.has(s.characterId));
+  state.sprites.push(...missing);
+  const missingIds = new Set(missing.map((s) => s.characterId));
+  state.zOrder.push(...(rec.state?.zOrder || []).filter((id) => missingIds.has(id)));
+  if (!state.active && missingIds.has(rec.state?.active)) state.active = rec.state.active;
+  rec.state = { ...state, bg: { mode: scene.bgMode, color: scene.bgColor } };
   writeScenes(scenesData);
 }
 
 /** Replace the controller with a scene's saved state and refresh the UI. */
 async function loadSceneStateInto(state, sceneId) {
+  loadingScene = true;
   scene.bgDbKey = sceneId;
-  await scene.applyState(state, { bgBlobKey: sceneId });
+  try {
+    await scene.applyState(state, { bgBlobKey: sceneId });
+    persp?.onSceneLoaded();
+  } finally {
+    loadingScene = false;
+  }
+  saveCurrentSceneState();
   audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
   populateLayerSelect();
   rebuildLayersPanel();
@@ -1940,8 +1928,9 @@ async function loadSceneStateInto(state, sceneId) {
 /** Switch to another scene (saving the current one first). */
 async function switchScene(sceneId) {
   const rec = scenesData.list.find((s) => s.id === sceneId);
-  if (!rec) return false;
+  if (!rec || loadingScene) return false;
   if (sceneId === currentSceneId) return true;
+  saveCurrentSceneState();
   currentSceneId = sceneId;
   writeScenes(scenesData);
   await loadSceneStateInto(rec.state, sceneId);
@@ -1959,13 +1948,6 @@ async function createNewScene(name = null) {
   scenesData.list.push({ id, name: label, state });
   writeScenes(scenesData);
   await switchScene(id);
-  // Guarantee the new scene is stored as EMPTY (sprites cleared, default
-  // layer, transparent background) even if an auto-save raced the switch.
-  const rec = getCurrentSceneRec();
-  if (rec) {
-    rec.state = { ...scene.captureStage(), bg: { mode: scene.bgMode, color: scene.bgColor } };
-    writeScenes(scenesData);
-  }
   rebuildScenesPanel();
   statusEl.textContent = `New empty scene: ${label}`;
   return id;
@@ -2044,6 +2026,181 @@ function rebuildScenesPanel() {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * Scene files (JSON export / import) and bundled example scenes
+ *
+ * A scene file is { format: "spinal-board-scene", version: 1, name, state,
+ * background }. `background` is { preset: "anime:<file>" } for a bundled
+ * backdrop, { file: { name, type, dataUrl } } for a user image/video, or
+ * null. Character ids refer to the library, so sprites only load when the
+ * same characters are available; guides and settings always travel.
+ *
+ * Example scenes ship in assets/examples/examples.json ({ scenes: [scene
+ * file + { id, backdropDefault? }] }). Each is added to the scene list once
+ * per browser; an example with backdropDefault: true also provides the
+ * default perspective guides for its bundled backdrop.
+ * ------------------------------------------------------------------ */
+
+const SCENE_FILE_FORMAT = "spinal-board-scene";
+const EXAMPLES_URL = "assets/examples/examples.json";
+const EXAMPLES_SEEDED_KEY = "spinalBoard.examplesSeeded";
+
+function backdropPresetNames() {
+  return [...backgroundSelect.options]
+    .filter((o) => o.value.startsWith(ANIME_BACKDROP_PREFIX))
+    .map((o) => o.value.slice(ANIME_BACKDROP_PREFIX.length));
+}
+
+/** The current scene as a scene-file object. */
+async function sceneFileObject() {
+  saveCurrentSceneState();
+  const rec = getCurrentSceneRec();
+  if (!rec || loadingScene) return null;
+  const state = structuredClone(rec.state);
+  if (state.perspective && state.perspective.guides == null) {
+    // A portable scene must not depend on this browser's backdrop defaults.
+    state.perspective.guides = persp?.getEffectiveGuides() ?? null;
+  }
+  let background = null;
+  if (scene.bgMode === "image" && scene.bgImageBlob) {
+    const name = scene.bgImageBlob.name || "";
+    if (name && backdropPresetNames().includes(name)) {
+      background = { preset: `${ANIME_BACKDROP_PREFIX}${name}` };
+    } else {
+      background = { file: { name: name || "background", type: scene.bgImageBlob.type || "", dataUrl: await blobToBase64(scene.bgImageBlob) } };
+    }
+  }
+  return { format: SCENE_FILE_FORMAT, version: 1, name: rec.name, background, state };
+}
+
+async function exportSceneFile() {
+  const obj = await sceneFileObject();
+  if (!obj) return;
+  const slug = obj.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene";
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${slug}.spinal-scene.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  statusEl.textContent = `Scene file saved: ${link.download}`;
+}
+
+/** Add a scene from a scene-file object. Returns the new scene id or null. */
+async function addSceneFromFile(obj, { switchTo = true, id = null } = {}) {
+  if (obj?.format !== SCENE_FILE_FORMAT || obj.version !== 1 || !Array.isArray(obj.state?.sprites)) {
+    throw new Error("Not a supported Spinal Board scene file.");
+  }
+  const state = structuredClone(obj.state);
+  if (state.sprites.length > MAX_SPRITES || state.sprites.some((s) => typeof s?.characterId !== "string") ||
+      (state.layers != null && (!Array.isArray(state.layers) || state.layers.some((l) => typeof l?.id !== "string"))) ||
+      (state.zOrder != null && (!Array.isArray(state.zOrder) || state.zOrder.some((id) => typeof id !== "string")))) {
+    throw new Error("The scene has invalid sprites or layers.");
+  }
+  if (state.perspective?.guides != null && !validGuideSet(state.perspective.guides)) {
+    throw new Error("The scene has invalid perspective guides.");
+  }
+  state.perspective = normaliseSettings(state.perspective);
+  id = id || `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  if (scenesData.list.some((s) => s.id === id)) return null;
+  let blob = null;
+  const bg = obj.background;
+  if (bg?.preset != null) {
+    const fileName = typeof bg.preset === "string" && bg.preset.startsWith(ANIME_BACKDROP_PREFIX)
+      ? bg.preset.slice(ANIME_BACKDROP_PREFIX.length) : "";
+    if (!backdropPresetNames().includes(fileName)) throw new Error("Unknown bundled backdrop.");
+    const res = await fetch(`assets/img/backgrounds/${fileName}`);
+    if (!res.ok) throw new Error("Could not load the bundled backdrop.");
+    const data = await res.blob();
+    blob = new File([data], fileName, { type: data.type || "image/jpeg" });
+  } else if (bg?.file) {
+    const url = bg.file.dataUrl;
+    if (typeof url !== "string" || !/^data:(image|video)\//i.test(url)) throw new Error("Invalid background media.");
+    const data = await (await fetch(url)).blob();
+    blob = new File([data], String(bg.file.name || "background"), { type: data.type });
+  }
+  // Imports can only use the embedded image/video or a known bundled preset;
+  // bg.file is reserved for trusted baked wallpaper exports.
+  const color = /^#[\da-f]{6}$/i.test(state.bg?.color) ? state.bg.color : "#000000";
+  const mode = ["transparent", "custom", "#0f1115", "#ffffff"].includes(state.bg?.mode) ? state.bg.mode : "transparent";
+  state.bg = { mode: blob ? "image" : mode, color };
+  if (blob) await scene.saveBgImage(blob, id);
+  const base = String(obj.name || "Imported scene").trim() || "Imported scene";
+  let name = base;
+  for (let n = 2; scenesData.list.some((s) => s.name === name); n++) name = `${base} (${n})`;
+  scenesData.list.push({ id, name, state });
+  writeScenes(scenesData);
+  if (switchTo) await switchScene(id);
+  rebuildScenesPanel();
+  return id;
+}
+
+async function importSceneFile(file) {
+  try {
+    const obj = JSON.parse(await file.text());
+    await addSceneFromFile(obj, { switchTo: true });
+    statusEl.textContent = `Imported scene: ${obj.name || file.name}`;
+  } catch (err) {
+    statusEl.textContent = `Import failed: ${err.message}`;
+  }
+}
+
+/** Load bundled example scenes (once per browser) and backdrop defaults. */
+async function loadExamples() {
+  let data = null;
+  try {
+    const res = await fetch(EXAMPLES_URL, { cache: "no-store" });
+    if (res.ok) data = await res.json();
+  } catch {}
+  const examples = Array.isArray(data?.scenes) ? data.scenes : [];
+  const defaults = {};
+  for (const ex of examples) {
+    const preset = ex?.background?.preset;
+    const guides = ex?.state?.perspective?.guides;
+    if (ex?.backdropDefault && preset && guides) defaults[preset] = guides;
+  }
+  persp?.setBundledBackdropGuides(defaults);
+  let seeded = [];
+  try {
+    seeded = JSON.parse(localStorage.getItem(EXAMPLES_SEEDED_KEY) || "[]");
+  } catch {}
+  if (!Array.isArray(seeded)) seeded = [];
+  for (const ex of examples) {
+    if (!ex?.id || seeded.includes(ex.id)) continue;
+    try {
+      await addSceneFromFile(ex, { switchTo: false, id: `example-${ex.id}` });
+      seeded.push(ex.id);
+    } catch (err) {
+      console.warn("cannot add example scene:", err);
+    }
+  }
+  try {
+    localStorage.setItem(EXAMPLES_SEEDED_KEY, JSON.stringify(seeded));
+  } catch {}
+}
+
+function initPerspectiveTool() {
+  persp = initPerspective({
+    scene,
+    stage,
+    stageCanvas,
+    statusEl,
+    footerAnchor: guidesSelect.closest("label"),
+    panelAnchor: scaleRange.closest("section"),
+    scaleRange,
+    scaleValue,
+    getActiveSprite,
+    pinSprite,
+    updateEditOverlays,
+    charactersById,
+    playSound,
+    backdropPresets: backdropPresetNames,
+  });
+}
+
 /** Boot the scene manager: seed the first scene (migrating the legacy saved
  *  stage + background), then load the current scene. */
 async function initScenes() {
@@ -2060,16 +2217,16 @@ async function initScenes() {
     const id = `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const hasLegacy = legacyStage && Array.isArray(legacyStage.sprites) && legacyStage.sprites.length;
     const bg = { mode: legacyBg?.mode || "transparent", color: legacyBg?.color || "#000000" };
+    // Do not place the bundled demo asset automatically. The user will author
+    // a separate demo scene; an editor with no personal library starts empty.
+    const first = LIBRARY.characters[0]?.id;
     const state = hasLegacy
       ? { ...legacyStage, bg }
       : {
-          active: CHARACTERS.length ? CHARACTERS[0].id : null,
-          layers: [{ id: "layer-1", name: "Layer 1" }],
-          sprites: CHARACTERS.length
-            ? [{ characterId: CHARACTERS[0].id, variant: "normal", loop: true, speed: 1 }]
-            : [],
-          zOrder: CHARACTERS.length ? [CHARACTERS[0].id] : [],
-          audioVolume: 1,
+          ...emptySceneState(),
+          active: first ?? null,
+          sprites: first ? [{ characterId: first, variant: "normal", loop: true, speed: 1 }] : [],
+          zOrder: first ? [first] : [],
           bg,
         };
     scenesData = { current: id, list: [{ id, name: "Scene 1", state }] };
@@ -2182,7 +2339,8 @@ async function exportCurrentScene() {
   statusEl.textContent = "Exporting…";
   try {
     if (browserMode) {
-      if (!localLibrary && rec.state.sprites?.length) throw new Error("Choose your asset library first.");
+      const missing = rec.state.sprites?.find((s) => !charactersById.has(s.characterId));
+      if (missing) throw new Error(`Reconnect the library containing “${missing.characterId}” first.`);
       const { exportBrowserWallpaper } = await import("./browser-export.js");
       const bgFile = scene.bgMode === "image" && scene.bgImageBlob
         ? { ...bgBlobInfo(scene.bgImageBlob), data: scene.bgImageBlob } : null;
@@ -2259,7 +2417,7 @@ function setPreview(on) {
   previewBtn.classList.toggle("active", !!on);
   previewHint.classList.toggle("hidden", !on);
   if (on) {
-    picker.classList.add("hidden");
+    closePicker();
     layersPanel.classList.add("hidden");
     scenesPanel.classList.add("hidden");
   } else {
@@ -2355,6 +2513,13 @@ function ensureEditOverlay(sprite) {
     pinSprite(sprite); // freeze position + size before resizing
     const cfg = sprite.model.layoutConfig;
     resizeState = { sprite, startDist: dist, startFw: cfg.fw, startFh: cfg.fh };
+    if (persp?.isAutoFor(sprite)) {
+      // Auto-sized: the handle edits the character scale (0.1–2). Measure
+      // from the starting centre so the growing box doesn't feed back.
+      const box = stageCanvas.getBoundingClientRect();
+      Object.assign(resizeState, { auto: true, cx: box.left + cx, cy: box.top + cy, startCharScale: sprite.charScale ?? 1 });
+      resizeState.startDist = Math.hypot(ev.clientX - resizeState.cx, ev.clientY - resizeState.cy) || 1;
+    }
   });
 
   ov.appendChild(remove);
@@ -2365,11 +2530,17 @@ function ensureEditOverlay(sprite) {
 }
 
 function updateEditOverlays() {
-  if (!editMode) return;
   const { w, h } = canvasSize();
+  const preview = document.body.classList.contains("preview");
   for (const sprite of scene.sprites.values()) {
+    if (!editMode && (!sprite.perspInvalid || preview)) {
+      sprite.overlay?.remove();
+      sprite.overlay = null;
+      continue;
+    }
     const r = sprite.model.modelRect(w, h);
     const ov = ensureEditOverlay(sprite);
+    ov.classList.toggle("warning-only", !editMode);
     if (!r) {
       ov.style.display = "none";
       continue;
@@ -2379,15 +2550,7 @@ function updateEditOverlays() {
     ov.style.top = `${r.top}px`;
     ov.style.width = `${r.right - r.left}px`;
     ov.style.height = `${r.bottom - r.top}px`;
-  }
-}
-
-function clearEditOverlays() {
-  for (const sprite of scene.sprites.values()) {
-    if (sprite.overlay) {
-      sprite.overlay.remove();
-      sprite.overlay = null;
-    }
+    persp?.decorateOverlay(sprite, ov);
   }
 }
 
@@ -2400,7 +2563,7 @@ function setEditMode(on) {
   } else {
     dragState = null;
     resizeState = null;
-    clearEditOverlays();
+    updateEditOverlays();
   }
 }
 
@@ -2408,6 +2571,10 @@ function setEditMode(on) {
 function scaleActiveSprite(factor) {
   const sprite = getActiveSprite();
   if (!sprite) return;
+  if (persp?.isAutoFor(sprite)) {
+    persp.scaleBy(sprite, factor);
+    return;
+  }
   pinSprite(sprite);
   const cfg = sprite.model.layoutConfig;
   cfg.fw = Math.min(5, Math.max(0.05, (cfg.fw ?? 0.2) * factor));
@@ -2427,11 +2594,23 @@ function wireEvents() {
   addCharBtn.addEventListener("click", () => openPicker("add"));
   characterBtn.addEventListener("click", () => openPicker("change"));
   pickerClose.addEventListener("click", closePicker);
-  // Tab/subtab buttons are created and wired by buildPicker()/applyPickerView().
   picker.addEventListener("click", (ev) => {
     if (ev.target === picker) closePicker();
   });
-  pickerSearch.addEventListener("input", () => filterGrid(pickerSearch.value));
+  pickerSearch.addEventListener("input", applyPickerView);
+  pickerGrids.addEventListener("scroll", schedulePickerPreviews, { passive: true });
+  let thumbnailSize = pickerZoom.value;
+  try {
+    const stored = localStorage.getItem(PICKER_ZOOM_KEY);
+    if (/^\d+$/.test(stored)) thumbnailSize = stored;
+  } catch {}
+  setPickerThumbnailSize(thumbnailSize);
+  pickerZoom.addEventListener("input", () => {
+    setPickerThumbnailSize(pickerZoom.value);
+    try {
+      localStorage.setItem(PICKER_ZOOM_KEY, pickerZoom.value);
+    } catch {}
+  });
 
   // Library bar: choose/paste/reset the library folder.
   pickerFolderBtn.addEventListener("click", chooseLibraryFolder);
@@ -2455,9 +2634,8 @@ function wireEvents() {
   pickerLibraryWarn.addEventListener("click", () => pickerWarnings.classList.toggle("hidden"));
   renderLibraryBar();
   initFolderDrop();
-  // Scroll the tab/subtab strips horizontally with the wheel when they are in
-  // their horizontal-scroll mode (nothing to translate -> default behaviour).
-  for (const strip of [pickerTabs, pickerSubtabs]) {
+  // Scroll long folder strips / breadcrumb paths horizontally with the wheel.
+  for (const strip of [pickerTabs, pickerBreadcrumbs, pickerSubtabs]) {
     strip.addEventListener(
       "wheel",
       (ev) => {
@@ -2494,6 +2672,8 @@ function wireEvents() {
       pinSprite(sprite);
       const cfg = sprite.model.layoutConfig;
       dragState = { sprite, sx: ev.clientX, sy: ev.clientY, startX: cfg.x, startY: cfg.y };
+      // Auto-sized sprites are dragged by their feet (size follows depth).
+      if (persp?.isAutoFor(sprite)) dragState.foot = persp.footOf(sprite);
       return;
     }
 
@@ -2508,14 +2688,24 @@ function wireEvents() {
         scene.stageRenderer.bringToFront(dragState.sprite.model);
       }
       const { w, h } = canvasSize();
+      if (dragState.foot && persp?.isAutoFor(dragState.sprite)) {
+        persp.placeFeet(dragState.sprite, dragState.foot.x + ev.clientX - dragState.sx, dragState.foot.y + ev.clientY - dragState.sy);
+        updateEditOverlays();
+        return;
+      }
       // A mirrored sprite renders at (canvas - camera centre), so its camera
       // must move opposite the mouse for the sprite to follow the pointer.
       const dirX = dragState.sprite.model.mirror ? -1 : 1;
+      dragState.sprite.groundAnchor = null;
       const dx = ((ev.clientX - dragState.sx) / w) * dirX;
       const dy = (ev.clientY - dragState.sy) / h;
       dragState.sprite.model.layoutConfig.x = dragState.startX + dx;
       dragState.sprite.model.layoutConfig.y = dragState.startY + dy;
       scene.stageRenderer.resize();
+      updateEditOverlays();
+    } else if (resizeState?.auto) {
+      const dist = Math.hypot(ev.clientX - resizeState.cx, ev.clientY - resizeState.cy) || 1;
+      persp.setCharScale(resizeState.sprite, resizeState.startCharScale * (dist / resizeState.startDist), { persist: false });
       updateEditOverlays();
     } else if (resizeState) {
       const { w, h } = canvasSize();
@@ -2545,6 +2735,8 @@ function wireEvents() {
     }
   };
   window.addEventListener("pointerup", endDrag);
+  window.addEventListener("pointercancel", endDrag);
+  window.addEventListener("blur", endDrag);
   window.addEventListener("pointerup", () => scene.releaseSprite());
   window.addEventListener("pointercancel", () => scene.releaseSprite());
   window.addEventListener("blur", () => scene.releaseSprite());
@@ -2617,6 +2809,10 @@ function wireEvents() {
     const sprite = getActiveSprite();
     if (!sprite) return;
     const v = Number(scaleRange.value);
+    if (persp?.isAutoFor(sprite)) {
+      persp.setCharScale(sprite, v);
+      return;
+    }
     sprite.model.layoutConfig.scale = v;
     scaleValue.textContent = `${v.toFixed(2)}×`;
     scene.stageRenderer.resize();
@@ -2661,6 +2857,9 @@ function wireEvents() {
     const sprite = getActiveSprite();
     if (!sprite) return;
     sprite.model.setMirror(mirrorCheck.checked);
+    sprite.groundAnchor = null;
+    persp?.applyAll({ only: sprite, persist: false });
+    updateEditOverlays();
     scene.persistStage();
   });
 
@@ -2676,6 +2875,18 @@ function wireEvents() {
   scenesNewBtn.addEventListener("click", () => {
     createNewScene();
     scenesPanel.classList.add("hidden");
+  });
+  $("scenes-export").addEventListener("click", () => {
+    exportSceneFile();
+    scenesPanel.classList.add("hidden");
+  });
+  const sceneFileInput = $("scenes-import-file");
+  $("scenes-import").addEventListener("click", () => sceneFileInput.click());
+  sceneFileInput.addEventListener("change", () => {
+    const file = sceneFileInput.files && sceneFileInput.files[0];
+    sceneFileInput.value = "";
+    scenesPanel.classList.add("hidden");
+    if (file) importSceneFile(file);
   });
 
   // Layer controls.
@@ -2794,6 +3005,7 @@ function wireEvents() {
   // Responsive: refit every sprite + guides on window/stage resize.
   const resizeHandler = () => {
     scene.stageRenderer.resize();
+    persp?.onStageResize();
     updateGuidesOverlay();
     updateEditOverlays();
     fitPickerStrips();
@@ -2880,7 +3092,17 @@ function onKeyDown(ev) {
     const step = ev.shiftKey ? 10 : 1;
     const dx = ev.key === "ArrowLeft" ? -step : ev.key === "ArrowRight" ? step : 0;
     const dy = ev.key === "ArrowUp" ? -step : ev.key === "ArrowDown" ? step : 0;
+    if (persp?.isAutoFor(sprite)) {
+      const foot = persp.footOf(sprite);
+      if (foot) {
+        persp.placeFeet(sprite, foot.x + dx, foot.y + dy);
+        updateEditOverlays();
+        scene.persistStage();
+        return;
+      }
+    }
     const dirX = sprite.model.mirror ? -1 : 1;
+    sprite.groundAnchor = null;
     cfg.x = (cfg.x ?? 0.5) + (dx / w) * dirX;
     cfg.y = (cfg.y ?? 0.5) + dy / h;
     scene.stageRenderer.resize();
@@ -2913,11 +3135,13 @@ const ANIME_BACKDROP_PREFIX = "anime:";
 /** Load a bundled backdrop and apply it through the normal image-background
  *  path, so it persists per scene and is included in exports. */
 async function applyAnimeBackdrop(fileName) {
+  const sceneId = currentSceneId;
   statusEl.textContent = "Loading backdrop…";
   try {
     const res = await fetch(`assets/img/backgrounds/${fileName}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
+    if (sceneId !== currentSceneId || backgroundSelect.value !== `${ANIME_BACKDROP_PREFIX}${fileName}`) return;
     scene.applyBgImage(new File([blob], fileName, { type: blob.type || "image/jpeg" }));
     statusEl.textContent = "Backdrop applied";
   } catch (err) {
@@ -2959,9 +3183,12 @@ wireEvents();
 initSound();
 wireSoundControls();
 wireCredits();
+initTheme(); initDisclaimer();
 restoreGuides();
 restorePanelState();
-initScenes().then(() => {
+initPerspectiveTool();
+initScenes().then(async () => {
+  await loadExamples();
   requestAnimationFrame(() => {
     scene.stageRenderer.resize();
     updateEditOverlays();
@@ -3044,6 +3271,11 @@ window.__spineViewer = {
     switch: (id) => switchScene(id),
     rename: (id, name) => renameScene(id, name),
     remove: (id) => deleteScene(id),
+    fileObject: () => sceneFileObject(),
+    addFromFile: (obj, opts) => addSceneFromFile(obj, opts),
+  },
+  get perspective() {
+    return persp?.debug;
   },
   layers: {
     list: () => scene.layers.map((l) => ({ ...l })),

@@ -33,9 +33,10 @@ test("picker: search, media subtab, image/video/gif sprites", async ({ page }) =
   expect(await page.locator('.picker-cell:not([style*="display: none"])').count()).toBe(1);
   await page.fill("#picker-search", "");
 
-  // custom_assets tab: one subtab ("Samples") with image/video/gif cells.
+  // custom_assets tab: open its Samples folder to show the media cards.
   await page.click('#picker-tabs [data-tab="custom_assets"]');
-  await expect(page.locator("#picker-subtabs .picker-tab")).toContainText(["Samples"]);
+  await page.locator('#picker-subtabs [data-subtab="samples"]').click();
+  await expect(page.locator('.picker-cell[data-id="samples/sample.png"]')).toBeVisible();
   await pickerClick(page, "samples/sample.png");
   // The picker add activates the new sprite; wait for its model to load.
   await waitTruthy(page, `window.__spineViewer.player?.skeleton`);
