@@ -2631,22 +2631,177 @@ function setPreview(on) {
 
 const PANEL_KEY = "spineViewer.panelCollapsed";
 
-function setPanelCollapsed(collapsed) {
-  document.body.classList.toggle("panel-collapsed", !!collapsed);
+/* ------------------------------------------------------------------ *
+ * Screen layouts + panel tabs
+ *
+ *  - desktop:   bars above/below, settings panel docked on the right.
+ *  - portrait:  phones/tablets held upright — the bars become single
+ *               scrolling rows above and below the board and the settings
+ *               panel sits under the board (style.css, same queries).
+ *  - landscape: short landscape screens (phones on their side) — compact
+ *               rows and a narrower side panel; the panel tabs win the
+ *               board its room back.
+ *
+ * The tab strip (#ui-tabs) shows/hides the top bar, the bottom bar and the
+ * settings panel in every layout. Visibility is remembered per layout, so
+ * hiding everything on a phone leaves the desktop editor alone.
+ * ------------------------------------------------------------------ */
+
+const UI_TABS_KEY = "spinalBoard.uiTabs";
+const LAYOUT_QUERIES = {
+  // Keep in sync with the @media blocks at the end of style.css.
+  portrait: "(orientation: portrait) and (max-width: 900px)",
+  landscape: "(orientation: landscape) and (max-height: 560px)",
+};
+const UI_PARTS = ["top", "bottom", "panel"];
+const uiTabButtons = [...document.querySelectorAll("#ui-tabs .ui-tab")];
+const topBarEl = document.getElementById("top-bar");
+const bottomBarEl = document.getElementById("bottom-bar");
+
+function currentLayout() {
+  for (const [name, query] of Object.entries(LAYOUT_QUERIES)) {
+    if (window.matchMedia?.(query).matches) return name;
+  }
+  return "desktop";
+}
+
+function readUiTabs() {
   try {
-    localStorage.setItem(PANEL_KEY, collapsed ? "1" : "0");
-  } catch {}
+    const v = JSON.parse(localStorage.getItem(UI_TABS_KEY) || "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** { top, bottom, panel } visibility for a layout (true = shown). The
+ *  desktop panel falls back to the older single collapse flag. */
+function uiTabsFor(layout) {
+  const saved = readUiTabs()[layout] || {};
+  const out = {};
+  for (const part of UI_PARTS) out[part] = saved[part] !== false;
+  if (layout === "desktop" && saved.panel == null) {
+    try {
+      if (localStorage.getItem(PANEL_KEY) === "1") out.panel = false;
+    } catch {}
+  }
+  return out;
+}
+
+let uiLayout = currentLayout();
+
+function afterChromeChange() {
   requestAnimationFrame(() => {
     scene.stageRenderer.resize();
     updateGuidesOverlay();
     updateEditOverlays();
+    syncChromeMetrics();
   });
 }
 
-function restorePanelState() {
+/** Expose the bars' heights and the board's box to CSS: popups float above
+ *  the bottom bar when it is a scrolling row, and the status toast sits at
+ *  the bottom of the board. */
+function syncChromeMetrics() {
+  const root = document.documentElement.style;
+  root.setProperty("--top-bar-h", `${topBarEl?.offsetHeight || 0}px`);
+  root.setProperty("--bottom-bar-h", `${bottomBarEl?.offsetHeight || 0}px`);
+  const r = stage.getBoundingClientRect();
+  root.setProperty("--stage-bottom", `${Math.round(r.bottom)}px`);
+  root.setProperty("--stage-cx", `${Math.round(r.left + r.width / 2)}px`);
+  root.setProperty("--stage-w", `${Math.round(r.width)}px`);
+}
+
+function applyUiTabs(state) {
+  document.body.classList.toggle("hide-top", !state.top);
+  document.body.classList.toggle("hide-bottom", !state.bottom);
+  document.body.classList.toggle("panel-collapsed", !state.panel);
+  for (const btn of uiTabButtons) {
+    const shown = state[btn.dataset.ui] !== false;
+    btn.setAttribute("aria-pressed", String(shown));
+    btn.classList.toggle("active", shown);
+  }
+  afterChromeChange();
+}
+
+/** Show (true) / hide (false) one part — "top" | "bottom" | "panel" — in the
+ *  current layout and remember it. */
+function setUiPart(part, shown) {
+  if (!UI_PARTS.includes(part)) return;
+  const all = readUiTabs();
+  const state = { ...uiTabsFor(uiLayout), [part]: !!shown };
+  all[uiLayout] = state;
   try {
-    if (localStorage.getItem(PANEL_KEY) === "1") setPanelCollapsed(true);
+    localStorage.setItem(UI_TABS_KEY, JSON.stringify(all));
+    if (part === "panel" && uiLayout === "desktop") localStorage.setItem(PANEL_KEY, shown ? "0" : "1");
   } catch {}
+  applyUiTabs(state);
+}
+
+/** H: hide every panel, or show them all again if any is hidden. */
+function toggleAllUiParts() {
+  const state = uiTabsFor(uiLayout);
+  const show = !UI_PARTS.every((p) => state[p]);
+  const all = readUiTabs();
+  const next = Object.fromEntries(UI_PARTS.map((p) => [p, show]));
+  all[uiLayout] = next;
+  try {
+    localStorage.setItem(UI_TABS_KEY, JSON.stringify(all));
+    if (uiLayout === "desktop") localStorage.setItem(PANEL_KEY, show ? "0" : "1");
+  } catch {}
+  applyUiTabs(next);
+}
+
+function setPanelCollapsed(collapsed) {
+  setUiPart("panel", !collapsed);
+}
+
+function restorePanelState() {
+  uiLayout = currentLayout();
+  document.body.dataset.layout = uiLayout;
+  applyUiTabs(uiTabsFor(uiLayout));
+  for (const btn of uiTabButtons) {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const part = btn.dataset.ui;
+      setUiPart(part, !uiTabsFor(uiLayout)[part]);
+    });
+  }
+  // Rotating a phone / resizing a window switches layouts: restore that
+  // layout's own tab state.
+  for (const query of Object.values(LAYOUT_QUERIES)) {
+    window.matchMedia?.(query).addEventListener?.("change", () => {
+      const next = currentLayout();
+      if (next === uiLayout) return;
+      uiLayout = next;
+      document.body.dataset.layout = uiLayout;
+      applyUiTabs(uiTabsFor(uiLayout));
+    });
+  }
+  if (window.ResizeObserver) {
+    const ro = new ResizeObserver(() => syncChromeMetrics());
+    if (topBarEl) ro.observe(topBarEl);
+    if (bottomBarEl) ro.observe(bottomBarEl);
+    ro.observe(stage);
+  }
+  syncChromeMetrics();
+  initStatusToast();
+}
+
+/** On compact layouts (and whenever the bottom bar is hidden) the status
+ *  line floats over the board: flash it for a few seconds per message. */
+function initStatusToast() {
+  let timer = 0;
+  const flash = () => {
+    if (!statusEl.textContent.trim()) {
+      statusEl.classList.remove("flash");
+      return;
+    }
+    statusEl.classList.add("flash");
+    clearTimeout(timer);
+    timer = setTimeout(() => statusEl.classList.remove("flash"), 4000);
+  };
+  new MutationObserver(flash).observe(statusEl, { childList: true, characterData: true, subtree: true });
 }
 
 /* ------------------------------------------------------------------ *
@@ -2881,10 +3036,11 @@ function wireEvents() {
 
   window.addEventListener("pointermove", (ev) => {
     if (dragState) {
-      // The first actual move lifts the sprite to the top of the draw order.
+      // The first actual move lifts the sprite to the top of the draw order
+      // (unless the perspective stacks sprites by depth instead).
       if (!dragState.front) {
         dragState.front = true;
-        scene.stageRenderer.bringToFront(dragState.sprite.model);
+        if (!persp?.isDepthOrdering()) scene.stageRenderer.bringToFront(dragState.sprite.model);
       }
       const { w, h } = canvasSize();
       if (dragState.foot && persp?.isAutoFor(dragState.sprite)) {
@@ -2901,6 +3057,7 @@ function wireEvents() {
       dragState.sprite.model.layoutConfig.x = dragState.startX + dx;
       dragState.sprite.model.layoutConfig.y = dragState.startY + dy;
       scene.stageRenderer.resize();
+      persp?.applyDepthOrder();
       updateEditOverlays();
     } else if (resizeState?.auto) {
       const dist = Math.hypot(ev.clientX - resizeState.cx, ev.clientY - resizeState.cy) || 1;
@@ -2917,6 +3074,7 @@ function wireEvents() {
         resizeState.sprite.model.layoutConfig.fw = resizeState.startFw * ratio;
         resizeState.sprite.model.layoutConfig.fh = resizeState.startFh * ratio;
         scene.stageRenderer.resize();
+        persp?.applyDepthOrder();
         updateEditOverlays();
       }
     }
@@ -3222,6 +3380,7 @@ function wireEvents() {
  *  - E:   toggle edit mode.
  *  - A:   open the picker in add/remove mode.
  *  - G:   cycle aspect-ratio guides.
+ *  - H:   hide all panels (top bar, bottom bar, settings), or show them again.
  *  Stage keys (delete / arrows / zoom) act on the active sprite.
  *  Guards: while the modal picker is open only Esc/F act; while in preview
  *  only Esc/F act; keys are ignored while typing in a field. */
@@ -3277,6 +3436,11 @@ function onKeyDown(ev) {
     cycleGuides();
     return;
   }
+  if ((ev.key === "h" || ev.key === "H") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    ev.preventDefault();
+    toggleAllUiParts();
+    return;
+  }
   const sprite = getActiveSprite();
   if (ev.key === "Delete" || ev.key === "Backspace") {
     ev.preventDefault();
@@ -3306,6 +3470,7 @@ function onKeyDown(ev) {
     cfg.x = (cfg.x ?? 0.5) + (dx / w) * dirX;
     cfg.y = (cfg.y ?? 0.5) + dy / h;
     scene.stageRenderer.resize();
+    persp?.applyDepthOrder();
     updateEditOverlays();
     scene.persistStage();
     return;

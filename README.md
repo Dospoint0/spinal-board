@@ -100,6 +100,14 @@ If something is skipped (for example a `.skel` without its `.atlas`), the Librar
    **Guides** overlays your monitor ratio (16:9, 21:9, …). In the picker, a folder shows everything inside it, including its subfolders. Use the folder chips as filters (**All** shows the whole folder) and the breadcrumb trail to go back up. Scroll to load more thumbnails and use **Thumbnail size** to zoom. Search matches names, IDs and folder paths across the library.
 4. **Preview** (`F`, `Esc` to leave), then hit **Export**.
 
+**Panel tabs and small screens.** The **Tools / Scene / Settings** tabs at the board's top right show or hide the top bar, the bottom bar and the element settings panel. `H` hides all three, or brings them all back. Tab visibility is remembered separately for each screen layout:
+
+- **Desktop:** bars above and below, with settings docked on the right.
+- **Phone or tablet held upright:** the toolbar is one scrolling row above the board. Element settings and the bottom bar sit below it.
+- **Phone on its side:** compact rows and a narrower settings panel. Hide what you don't need with the tabs to give the board the room.
+
+When the bottom bar is hidden, and on phones, status messages appear briefly over the bottom of the board.
+
 ### Speech bubbles
 
 Under **Speech bubble** in the right panel, set **On click** to show a bubble whenever the element is clicked in Preview or the exported wallpaper:
@@ -121,6 +129,8 @@ Open **Perspective** (`P`) to mark a flat ground plane. Drag the panel by its he
 - **Ground rectangle:** go around four corners in order. Enter width (corner 1 to 2) and length (2 to 3) if known. An unsized rectangle gives relative scale. Use **Eye test** to position and size a reference sprite by eye, enter its real height, and save it. A second reference at a different depth helps check agreement.
 
 Sizing is an estimate from one image; it works best with a flat surface and straight lines, and can be less accurate in stylized, heavily tilted or cropped images. Size is anchored at each sprite’s feet. **Size & height** lets you mark head and feet, set a height for the asset, or override it for just one sprite. Unset heights use the scene default (5′6″). In auto-size mode the slider, resize handle and `+` / `−` adjust the 0.1–2× character scale; the labels describe height and don’t change its animation. The Perspective panel has an overall 0.25–4× multiplier, an auto-size toggle, and an ft/in ↔ cm switch. Above the horizon, a sprite keeps its last size and shows a red editor outline.
+
+**Layer by depth (nearer in front)** in the Perspective panel stacks sprites automatically by how close their feet are to the camera. As a character moves toward the viewer, it passes in front of characters standing farther back. The order comes from the solved guides, so it stays correct when the horizon is tilted. Layers still take priority: depth only reorders sprites within the same layer, so a background layer stays behind. Dragging a sprite won't bring it to the front while this is on. The setting is saved per scene, is off by default, and is baked into exports.
 
 Guides save per scene. **Save as backdrop default** makes the same guides available to other scenes using that backdrop; scene guides override the default. **Scenes → Export file** saves an editable `.spinal-scene.json` with the backdrop and effective guides. **Import file** adds it as another scene. Personal library assets aren’t embedded; reconnect the library to load those sprites.
 

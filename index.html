@@ -25,7 +25,7 @@
   <div id="app">
     <!-- Top bar: global stage actions only (per-element settings live in the
          right-side panel). -->
-    <header class="bar">
+    <header class="bar" id="top-bar">
       <div class="brand" aria-label="Spinal Board">
         <span class="brand-mark" aria-hidden="true">♥</span>
         <span class="brand-name">Spinal Board</span>
@@ -48,6 +48,15 @@
         <!-- Empty-stage guide (filled in by main.js). -->
         <div id="stage-empty" class="stage-empty hidden"></div>
         <div id="guides-overlay" class="hidden" title="Target wallpaper aspect ratio"></div>
+        <!-- Panel tabs: show or hide the top bar, the bottom bar and the
+             settings panel (src/main.js, remembered per screen layout). On
+             phones in landscape the board gets the room back; on desktops
+             they work the same way. H hides or shows them all. -->
+        <nav id="ui-tabs" class="ui-tabs" aria-label="Show or hide editor panels">
+          <button type="button" class="ui-tab" data-ui="top" aria-controls="top-bar" aria-pressed="true" title="Show or hide the top bar: add characters, edit mode, theme… [H: all panels]"><span class="ui-tab-mark" aria-hidden="true"></span>Tools</button>
+          <button type="button" class="ui-tab" data-ui="bottom" aria-controls="bottom-bar" aria-pressed="true" title="Show or hide the bottom bar: scenes, layers, perspective, export… [H: all panels]"><span class="ui-tab-mark" aria-hidden="true"></span>Scene</button>
+          <button type="button" class="ui-tab" data-ui="panel" aria-controls="settings-panel" aria-pressed="true" title="Show or hide the element settings panel [H: all panels]"><span class="ui-tab-mark" aria-hidden="true"></span>Settings</button>
+        </nav>
       </main>
 
       <!-- Right-side settings panel: shows the ACTIVE element's settings.
@@ -260,7 +269,7 @@
       <button id="panel-open" type="button" class="panel-open" title="Open the settings panel" aria-label="Open panel">«</button>
     </div>
 
-    <footer class="bar">
+    <footer class="bar" id="bottom-bar">
       <div class="multiselect" id="scenes-wrap">
         <button id="scenes-btn" type="button" title="Create, switch, rename or delete scenes (each scene keeps its own sprites, layers and background)">Scenes</button>
         <div id="scenes-panel" class="multiselect-panel hidden">

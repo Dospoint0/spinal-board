@@ -115,3 +115,70 @@ test("a packaged guide example is available once without replacing the current s
   await page.waitForFunction(() => window.__spineViewer?.perspective?.solved?.status === "absolute");
   expect((await listed()).filter(({ id }) => id === "example-guide-test")).toHaveLength(1);
 });
+
+test("depth layering stacks sprites by how near the camera their feet stand", async ({ page }) => {
+  await bootEditor(page);
+  await applyStreet(page);
+  await page.evaluate(() => window.__spineViewer.addSprite("hero41"));
+  // Both sprites loaded and fitted (auto-sizing needs their first fit).
+  await page.waitForFunction(() => {
+    const ps = window.__spineViewer.players;
+    return ps.length === 2 && ps.every((p) => p.skeleton && p.layoutConfig?.fw != null);
+  });
+  await page.evaluate(() => window.__spineViewer.perspective.setGuides({ elements: [
+    { id: "near", type: "post", foot: { u: .4, v: .8 }, head: { u: .4, v: .5 }, heightCm: 182.88 },
+    { id: "far", type: "post", foot: { u: .6, v: .58 }, head: { u: .6, v: .46 }, heightCm: 182.88 },
+  ] }));
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.perspective.solved?.status)).toBe("absolute");
+
+  const ids = await page.evaluate(() => window.__spineViewer.sprites().map((s) => s.id));
+  const [a, b] = ids;
+  const place = (id, fx, fy) => page.evaluate(([id, fx, fy]) => {
+    const c = document.querySelector("#stage-canvas");
+    window.__spineViewer.perspective.placeSpriteFeet(id, c.clientWidth * fx, c.clientHeight * fy);
+  }, [id, fx, fy]);
+  const order = () => page.evaluate(() => window.__spineViewer.perspective.drawOrder());
+
+  // Off: the order is left alone (b was added last, so it is on top).
+  await place(a, .45, .9);
+  await place(b, .55, .7);
+  expect(await order()).toEqual([a, b]);
+
+  // On: a stands nearer (lower on the ground) so it moves in front.
+  await page.locator("#perspective-btn").click();
+  await page.locator("#persp-depth").check();
+  expect(await order()).toEqual([b, a]);
+  expect(await page.evaluate(() => window.__spineViewer.perspective.settings.depthOrder)).toBe(true);
+  await expect(page.locator("#persp-depth-note")).toBeVisible();
+
+  // Walking b toward the camera re-stacks as soon as it passes a.
+  await place(b, .55, .95);
+  expect(await order()).toEqual([a, b]);
+
+  // Dragging in edit mode no longer lifts the dragged sprite to the top.
+  await page.locator("#perspective-btn").click();
+  await page.keyboard.press("e");
+  const c = await page.locator("#stage-canvas").boundingBox();
+  const boxA = await page.evaluate((id) => {
+    const cv = document.querySelector("#stage-canvas");
+    const s = window.__spineViewer.players[window.__spineViewer.sprites().findIndex((x) => x.id === id)];
+    return s.modelRect(cv.clientWidth, cv.clientHeight);
+  }, a);
+  // Grab a's head (above b's box, so the hit test cannot pick b) and drag it up.
+  const gx = c.x + (boxA.left + boxA.right) / 2;
+  const gy = c.y + boxA.top + (boxA.bottom - boxA.top) * .15;
+  await page.mouse.move(gx, gy);
+  await page.mouse.down();
+  await page.mouse.move(gx, gy - 20, { steps: 4 });
+  await page.mouse.up();
+  expect(await order()).toEqual([a, b]);
+
+  // Layers stay hard groups: a far sprite in a higher layer draws on top.
+  const top = await page.evaluate(() => window.__spineViewer.layers.add("Front"));
+  await page.evaluate(([id, layer]) => window.__spineViewer.layers.setSprite(id, layer), [a, top]);
+  expect(await order()).toEqual([b, a]);
+
+  // The setting is saved with the scene.
+  const file = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+  expect(file.state.perspective.depthOrder).toBe(true);
+});

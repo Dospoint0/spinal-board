@@ -10,6 +10,9 @@
  *  - Character auto-sizing: every sprite's height follows where its feet are
  *    on the ground, × its character scale (0.1–2, with pose labels) × the
  *    scene-wide override (0.25–4×).
+ *  - Depth layering (optional, per scene): within each user layer, sprites
+ *    are drawn back to front by how near the camera their feet stand, so a
+ *    character walking toward the viewer passes in front of the others.
  *
  * Storage
  *  - Per scene (scene.perspective, saved with the scene): own guides (or null
@@ -67,9 +70,9 @@ const writeJson = (key, value) => {
 const clone = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 const uid = (p) => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
-/** Defaults for a brand-new scene (auto-sizing on). */
+/** Defaults for a brand-new scene (auto-sizing on, depth layering off). */
 export function newScenePerspective() {
-  return { guides: null, auto: true, override: 1, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null };
+  return { guides: null, auto: true, depthOrder: false, override: 1, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null };
 }
 
 /** Normalise a saved scene.perspective. Scenes saved before this feature
@@ -80,6 +83,7 @@ export function normaliseSettings(p) {
   return {
     guides: validGuideSet(p.guides) ? p.guides : null,
     auto: p.auto !== false,
+    depthOrder: p.depthOrder === true,
     override: clampOverride(p.override ?? 1),
     defaultHeightCm: positive(p.defaultHeightCm) ? p.defaultHeightCm : DEFAULT_CHARACTER_HEIGHT_CM,
     relK: positive(p.relK) ? p.relK : null,
@@ -467,6 +471,60 @@ export function initPerspective(ctx) {
     applyAll({ only: sprite, persist: false });
   }
 
+  /* ---------------- depth layering ---------------- */
+
+  /** Depth layering needs solved guides (auto-sizing itself may be off). */
+  const isDepthOrdering = () => settings.depthOrder && solvedUsable() && (!frameInfo.url || frameInfo.ready);
+
+  /** How near the camera a sprite stands: frame px per metre of height at its
+   *  feet (bigger = nearer; exact for tilted horizons too, where image y alone
+   *  would be wrong). Feet above the horizon count as farthest away. */
+  function nearness(sprite, f) {
+    let p = null;
+    if (isAutoFor(sprite) && sprite.groundAnchor && sprite.groundAnchor.key === backdropKey()) {
+      p = uvToFrame(sprite.groundAnchor, f);
+    } else {
+      const foot = footOf(sprite);
+      if (foot) p = canvasToFrame(foot.x, foot.y, f);
+    }
+    if (!p) return { ppm: -Infinity, y: -Infinity };
+    const ppm = solved.pxPerMeter(p.x, p.y, 1);
+    return { ppm: ppm > 0 && Number.isFinite(ppm) ? ppm : -Infinity, y: p.y };
+  }
+
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  /** Nearness compare with a small tolerance so float noise between sprites
+   *  standing on the same ground line cannot flip their order. */
+  const cmpNear = (a, b) => {
+    if (a === b) return 0;
+    if (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b))) return 0;
+    return cmp(a, b);
+  };
+
+  /**
+   * Re-stack sprites back to front by nearness, keeping the user's layers as
+   * hard groups (a far sprite in a higher layer still draws above a near one
+   * in a lower layer). Stable: ties keep their current order. Returns true
+   * when the draw order changed.
+   */
+  function applyDepthOrder() {
+    if (!isDepthOrdering()) return false;
+    const renderer = scene.stageRenderer;
+    const order = renderer.drawOrder();
+    if (order.length < 2) return false;
+    const layerIndex = new Map(scene.layers.map((l, i) => [l.id, i]));
+    const f = frame();
+    const keyed = order.map((model, i) => {
+      const sprite = scene.findSpriteByModel(model);
+      const n = sprite ? nearness(sprite, f) : { ppm: -Infinity, y: -Infinity };
+      return { model, i, layer: layerIndex.has(model.layer) ? layerIndex.get(model.layer) : Infinity, ...n };
+    });
+    keyed.sort((a, b) => cmp(a.layer, b.layer) || cmpNear(a.ppm, b.ppm) || cmpNear(a.y, b.y) || a.i - b.i);
+    if (keyed.every((k, i) => k.model === order[i])) return false;
+    renderer.setDrawOrder(keyed.map((k) => k.model));
+    return true;
+  }
+
   function applyAll({ persist = true, only = null } = {}) {
     let changed = false;
     for (const sprite of scene.sprites.values()) {
@@ -478,8 +536,11 @@ export function initPerspective(ctx) {
     if (changed) {
       scene.stageRenderer.resize();
       ctx.updateEditOverlays();
-      if (persist) scene.persistStage();
     }
+    // Any move or resize can change who stands in front (always checked:
+    // `only` limits resizing, not the stacking of the whole stage).
+    const reordered = applyDepthOrder();
+    if ((changed || reordered) && persist) scene.persistStage();
     syncScaleControl();
     syncSpritePanel();
     return changed;
@@ -762,6 +823,29 @@ export function initPerspective(ctx) {
         unitsBtn
       )
     );
+
+    const depthBox = h("input", { type: "checkbox", id: "persp-depth", checked: settings.depthOrder });
+    depthBox.addEventListener("change", () => {
+      settings.depthOrder = depthBox.checked;
+      applyAll({ persist: false });
+      scene.persistStage();
+      renderPanel();
+      syncSpritePanel();
+    });
+    panel.append(
+      h(
+        "label",
+        {
+          class: "persp-check",
+          title: "Draw characters nearer the camera in front of those farther away, re-stacking as they move (only within each layer)",
+        },
+        depthBox,
+        h("span", { text: "Layer by depth (nearer in front)" })
+      )
+    );
+    if (settings.depthOrder && !isDepthOrdering()) {
+      panel.append(h("div", { class: "persp-hint warn", id: "persp-depth-hint", text: "Depth layering starts once the guides are solved." }));
+    }
 
     const ov = h("input", { type: "range", id: "persp-override", min: String(OVERRIDE_MIN), max: String(OVERRIDE_MAX), step: "0.05", value: String(settings.override), title: "Overall size of every auto-sized character in this scene (0.25–4×)" });
     const ovOut = h("output", { text: `${settings.override.toFixed(2)}×` });
@@ -1485,6 +1569,15 @@ export function initPerspective(ctx) {
       note = "Not auto-sized: add perspective guides (Perspective button) to size characters by where they stand.";
     }
     spriteSection.append(h("div", { class: `panel-hint${sprite.perspInvalid ? " persp-warn" : ""}`, id: "persp-sprite-note", text: note }));
+    if (isDepthOrdering()) {
+      spriteSection.append(
+        h("div", {
+          class: "panel-hint",
+          id: "persp-depth-note",
+          text: "Layered by depth: drawn in front of characters standing farther back in the same layer.",
+        })
+      );
+    }
     spriteSection.append(
       h(
         "label",
@@ -1611,6 +1704,9 @@ export function initPerspective(ctx) {
   });
   scene.on("activeChanged", () => syncSpritePanel());
   scene.on("editsReset", () => applyAll());
+  // A sprite moved to another layer keeps its old relative position there:
+  // re-stack (the scene persists right after emitting this event).
+  scene.on("layersChanged", () => applyDepthOrder());
   new MutationObserver(() => renderOverlay()).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
   refreshFrameInfo();
@@ -1621,6 +1717,8 @@ export function initPerspective(ctx) {
     isAutoFor,
     applyAll,
     applyAuto,
+    isDepthOrdering,
+    applyDepthOrder,
     footOf,
     placeFeet,
     setCharScale,
@@ -1653,6 +1751,10 @@ export function initPerspective(ctx) {
         const sprite = ctx.getActiveSprite();
         if (isAutoFor(sprite)) placeFeet(sprite, x, y);
       },
+      placeSpriteFeet(spriteId, x, y) {
+        const sprite = scene.sprites.get(spriteId);
+        if (isAutoFor(sprite)) placeFeet(sprite, x, y);
+      },
       /** Place guide points in canvas px: kind as in RECIPES. */
       place(kind, canvasPts) {
         startPlacing(kind);
@@ -1680,6 +1782,17 @@ export function initPerspective(ctx) {
         settings.override = clampOverride(v);
         applyAll();
       },
+      setDepthOrder(on) {
+        settings.depthOrder = !!on;
+        applyAll();
+        renderPanel();
+        syncSpritePanel();
+      },
+      get depthOrdering() {
+        return isDepthOrdering();
+      },
+      /** Sprite ids in draw order, back to front. */
+      drawOrder: () => scene.stageRenderer.drawOrder().map((m) => scene.findSpriteByModel(m)?.id ?? null),
       startEyeTest,
       finishEyeTest,
       profiles: () => clone(profiles),
