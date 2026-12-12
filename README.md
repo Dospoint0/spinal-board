@@ -28,7 +28,7 @@ works with no account, network or extra files.
 
 ### Static browser edition
 
-Open the web editor in a current desktop browser with WebGL. Use **Choose library folder…** or drop a folder, compose a scene, and hit **Export** to download an offline ZIP. The browser reads the selected files locally; it does not upload them. Supported Chromium versions remember the folder and may ask for access again; other browsers keep a local copy in site storage. Use **Clear local library** to disconnect it, or clear the site's browser data to remove all its local data. The editor does not modify your original files.
+Open the web editor in a current desktop browser with WebGL. Use **Choose library folder…** or drop a folder, compose a scene, and hit **Export** to download an offline ZIP. The browser reads the selected files locally; it does not upload them. Supported Chromium versions remember the folder and may ask for access again; other browsers keep a local copy in site storage if it fits. If there isn't enough space, you can still use the folder in the current tab, but you'll need to choose it again after reloading. For large libraries you want to keep connected, use the desktop app or a browser that remembers folder access. Use **Clear local library** to disconnect it, or clear the site's browser data to remove all its local data. The editor does not modify your original files.
 
 The browser edition keeps uploaded audio in site storage and includes it in exports. It does not open the OS file manager; use the browser's downloads list instead. The desktop edition continues to support native folders and writes both an unpacked folder and a ZIP.
 

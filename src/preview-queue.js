@@ -22,6 +22,13 @@ export class PreviewQueue {
     if (!this.running) void this.drain();
   }
 
+  /** Drop old library previews, including the result of any in-flight job. */
+  clear() {
+    this.queue = [];
+    this.cache.clear();
+    this.active = null;
+  }
+
   async drain() {
     this.running = true;
     try {
@@ -33,6 +40,7 @@ export class PreviewQueue {
         } catch (err) {
           console.warn(`[Thumbnail] ${id}: ${err.message}`);
         }
+        if (this.active !== id) continue; // cleared during the render
         this.cache.set(id, url);
         this.active = null;
         this.onThumbnail?.(id, url);

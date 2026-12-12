@@ -144,6 +144,51 @@ const savedLibrary = (page) => page.evaluate(() => new Promise((resolve, reject)
   };
 }));
 
+test("static editor opens a folder for this tab when saving exceeds quota", async ({ page }, testInfo) => {
+  await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+  await page.addInitScript(() => {
+    window.showDirectoryPicker = undefined;
+    navigator.storage.estimate = async () => ({});
+    // File chooser Files may be stored as disk references in Chromium, so
+    // simulate the IndexedDB abort a browser hits when it can't store a copy.
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      const tx = this.transaction;
+      if (tx.db.name === "spinal-board-browser-library") {
+        request.addEventListener("success", () => {
+          Object.defineProperty(tx, "error", { value: new DOMException("Quota exceeded", "QuotaExceededError") });
+          tx.abort();
+        });
+      }
+      return request;
+    };
+  });
+  await page.goto(SITE);
+  const choose = page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" });
+  await expect(choose).toBeVisible();
+
+  const dir = testInfo.outputPath("hero40");
+  await mkdir(dir, { recursive: true });
+  for (const file of HERO40_FILES) {
+    await copyFile(resolve(".fixtures/library/characters/hero40", file), resolve(dir, file));
+  }
+  const chooser = page.waitForEvent("filechooser");
+  await choose.click();
+  await (await chooser).setFiles(dir);
+
+  await expect(page.locator("#picker-library-path")).toContainText("hero40 (this tab only)");
+  await expect(page.locator("#picker-folder-status")).toContainText("choose it again after reloading");
+  expect(await savedLibrary(page)).toBeNull();
+  await page.locator('.picker-cell[data-id="hero40"]').click();
+  await page.waitForFunction(() => !!window.__spineViewer?.player?.skeleton);
+  expect(await renderedPixels(page)).toBeGreaterThan(500);
+
+  await page.reload();
+  await expect(choose).toBeVisible();
+  expect(await page.evaluate(() => window.__spineViewer.sprites())).toEqual([]);
+});
+
 test("static editor remembers a folder by permission instead of copying it (Chromium)", async ({ browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "File System Access API is Chromium-only");
   // A normal on-disk profile: the bundled Chromium 153 crashes reading folder

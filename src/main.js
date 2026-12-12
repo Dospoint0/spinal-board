@@ -47,6 +47,7 @@ await applyPersistedContentRoot();
 const serverLibrary = await loadLibrary();
 const browserMode = !serverLibrary.live && !window.spinalBoard?.isDesktop;
 let localLibrary = null;
+let libraryThisTabOnly = false;
 // A remembered folder the browser needs permission for again (asked on a click).
 let folderNeedsPermission = null;
 // Why a remembered library could not be opened (e.g. the folder was moved).
@@ -67,10 +68,14 @@ if (browserMode) {
   }
   setLocalAssetSource(localLibrary?.assets);
 }
-const LIBRARY = localLibrary || serverLibrary;
-const CHARACTERS = browserMode
-  ? [...LIBRARY.characters.filter((c) => !BUNDLED_CHARACTERS.some((b) => b.id === c.id)), ...BUNDLED_CHARACTERS]
-  : LIBRARY.characters;
+let LIBRARY = localLibrary || serverLibrary;
+let CHARACTERS = libraryCharacters(LIBRARY);
+
+function libraryCharacters(library) {
+  return browserMode
+    ? [...library.characters.filter((c) => !BUNDLED_CHARACTERS.some((b) => b.id === c.id)), ...BUNDLED_CHARACTERS]
+    : library.characters;
+}
 
 // Native abilities offered by the desktop app's preload (electron/
 // preload.cjs); absent in the browser build.
@@ -95,11 +100,15 @@ function getPickerFolder(siblings, name, parent = null) {
 
 const pickerRoots = new Map();
 const assetFolders = new Map();
-for (const c of CHARACTERS) {
-  let folder = getPickerFolder(pickerRoots, c.tab || "library");
-  const path = c.folderPath ?? (c.subtab ? [c.subtab] : []);
-  for (const name of path) folder = getPickerFolder(folder.children, name, folder);
-  assetFolders.set(c.id, folder);
+function indexPickerFolders() {
+  pickerRoots.clear();
+  assetFolders.clear();
+  for (const c of CHARACTERS) {
+    let folder = getPickerFolder(pickerRoots, c.tab || "library");
+    const path = c.folderPath ?? (c.subtab ? [c.subtab] : []);
+    for (const name of path) folder = getPickerFolder(folder.children, name, folder);
+    assetFolders.set(c.id, folder);
+  }
 }
 const sortedPickerFolders = (folders) => [...folders.values()].sort((a, b) => a.name.localeCompare(b.name));
 
@@ -1175,7 +1184,7 @@ class CustomAssetThumbnailer extends PreviewQueue {
 const customThumbnailer = new CustomAssetThumbnailer(setCellThumbnail);
 
 // Prefer the user's library on open; bundled examples remain a separate tab.
-let activePickerFolder = sortedPickerFolders(pickerRoots).find((folder) => folder.name !== "examples") ?? pickerRoots.get("examples");
+let activePickerFolder;
 /** "add" = multi-select add/remove; "change" = replace the active sprite. */
 let pickerMode = "add";
 
@@ -1252,6 +1261,11 @@ function makeFolderButton(folder, className, onClick) {
 }
 
 function buildPicker() {
+  indexPickerFolders();
+  activePickerFolder = sortedPickerFolders(pickerRoots).find((folder) => folder.name !== "examples") ?? pickerRoots.get("examples");
+  gridCells.clear();
+  pickerGrid.replaceChildren();
+  pickerTabs.replaceChildren();
   if (!pickerRoots.size) {
     pickerGrids.appendChild(buildLibraryEmpty());
     return;
@@ -1500,7 +1514,7 @@ function setLibrarySwitchInProgress(busy) {
 function renderLibraryBar() {
   // LRM marks keep the path's slashes in place inside the RTL (end-visible) box.
   pickerLibraryPath.textContent = LIBRARY.root
-    ? `\u200e${LIBRARY.root}\u200e`
+    ? `\u200e${LIBRARY.root}${libraryThisTabOnly ? " (this tab only)" : ""}\u200e`
     : folderNeedsPermission
       ? `${folderNeedsPermission.name} (needs permission)`
       : (browserMode ? "No local folder selected" : "Built-in list (no library server)");
@@ -1522,7 +1536,7 @@ function renderLibraryBar() {
 function browserLibraryNote() {
   return supportsFolderAccess()
     ? "Your files stay where they are. The browser only remembers which folder you chose."
-    : "This browser keeps a copy of the folder's files, so it uses extra disk space.";
+    : "This browser saves a copy if it fits in site storage. Otherwise, the folder is available only in this tab until you reload.";
 }
 
 /** Primary actions for a remembered folder that needs permission again. */
@@ -1667,7 +1681,16 @@ async function switchBrowserLibrary(select) {
       setFolderStatus("");
       return;
     }
-    await saveBrowserLibrary(record);
+    try {
+      await saveBrowserLibrary(record);
+    } catch (error) {
+      if (!preview || error?.name !== "QuotaExceededError") throw error;
+      useTransientLibrary(preview);
+      const message = "Browser storage is full or this library is too large to save. You can use it in this tab, but you'll need to choose it again after reloading.";
+      setFolderStatus(message);
+      statusEl.textContent = message;
+      return;
+    }
     if (preview) {
       try { sessionStorage.setItem(LIBRARY_SWITCHED_KEY, `${preview.characters.length} local item(s)`); } catch {}
     }
@@ -1678,6 +1701,36 @@ async function switchBrowserLibrary(select) {
     setLibrarySwitchInProgress(false);
     if (!localLibrary && !folderNeedsPermission) pickerFolderReset.disabled = true;
   }
+}
+
+/** Mount an unsaved library in this document without reloading away its Files. */
+function useTransientLibrary(preview) {
+  saveCurrentSceneState();
+  const current = getCurrentSceneRec();
+  const state = current?.state ?? scene.captureStage();
+  loadingScene = true;
+  try {
+    resetPickerPreviews();
+    thumbnailer.clear();
+    customThumbnailer.clear();
+    scene.resetStage();
+    localLibrary = LIBRARY = preview;
+    libraryThisTabOnly = true;
+    folderNeedsPermission = null;
+    libraryRestoreError = null;
+    setLocalAssetSource(preview.assets);
+    CHARACTERS = libraryCharacters(preview);
+    scene.setCharacters(CHARACTERS);
+    buildPicker();
+    scene.restoreSprites(state);
+  } finally {
+    loadingScene = false;
+  }
+  saveCurrentSceneState();
+  renderLibraryBar();
+  delete stageEmpty.dataset.libraryHasItems;
+  updateStageEmpty();
+  if (!picker.classList.contains("hidden")) openPicker("add");
 }
 
 /** Ask the browser for permission to read the remembered folder again. */
@@ -2066,14 +2119,14 @@ function emptySceneState() {
 }
 
 /** Copy the current controller state into the current scene record. */
-function saveCurrentSceneState() {
+function saveCurrentSceneState({ keepMissing = true } = {}) {
   if (!scenesData || loadingScene) return;
   const rec = getCurrentSceneRec();
   if (!rec) return;
   const state = scene.captureStage();
   // Keep library-dependent sprites even when their folders are missing or
   // permission is pending. Guide edits and available sprites still save.
-  const missing = (rec.state?.sprites || []).filter((s) => !charactersById.has(s.characterId));
+  const missing = keepMissing ? (rec.state?.sprites || []).filter((s) => !charactersById.has(s.characterId)) : [];
   state.sprites.push(...missing);
   const missingIds = new Set(missing.map((s) => s.characterId));
   state.zOrder.push(...(rec.state?.zOrder || []).filter((id) => missingIds.has(id)));
@@ -3220,7 +3273,11 @@ function wireEvents() {
     scene.persistStage();
   });
 
-  resetBtn.addEventListener("click", () => scene.resetStage());
+  resetBtn.addEventListener("click", () => {
+    if (loadingScene) return;
+    scene.resetStage();
+    saveCurrentSceneState({ keepMissing: false });
+  });
   resetEditsBtn.addEventListener("click", () => scene.resetEdits());
 
   // Scene controls.
@@ -3572,7 +3629,9 @@ initScenes().then(async () => {
 window.__spineViewer = {
   // Unique per page load — lets tests wait until a reloaded document is live.
   bootId: Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8),
-  CHARACTERS,
+  get CHARACTERS() {
+    return CHARACTERS;
+  },
   thumbnailer,
   picker,
   get player() {

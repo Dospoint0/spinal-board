@@ -68,10 +68,10 @@ export class SceneController {
   constructor(canvas, stageEl, characters, options = {}) {
     this.canvas = canvas;
     this.stage = stageEl;
-    this.characters = characters;
-    this.charactersById = new Map(characters.map((c) => [c.id, c]));
+    this.charactersById = new Map();
+    this.audioNoDb = options.audioNoDb === true;
+    this.setCharacters(characters);
     this.stageRenderer = new StageRenderer(canvas);
-    this.audioCatalog = new AudioCatalog(this.charactersById, { noIdb: options.audioNoDb === true });
     this.persist = options.persist !== false;
 
     this.audioVolume = 1; // 0..1, global
@@ -135,6 +135,13 @@ export class SceneController {
   /* ------------------------------------------------------------------ *
    * Sprite access
    * ------------------------------------------------------------------ */
+
+  /** Replace the asset catalogue once sprites using the old one are removed. */
+  setCharacters(characters) {
+    this.charactersById.clear();
+    for (const character of characters) this.charactersById.set(character.id, character);
+    this.audioCatalog = new AudioCatalog(this.charactersById, { noIdb: this.audioNoDb });
+  }
 
   getActiveSprite() {
     return this.sprites.get(this.activeSpriteId) ?? null;
@@ -304,6 +311,8 @@ export class SceneController {
   removeSprite(id) {
     const sprite = this.sprites.get(id);
     if (!sprite) return;
+    this._stopSpriteAudio(sprite);
+    if (this.holdingSprite === sprite) this.holdingSprite = null;
     // Revoke object URLs of IndexedDB audio uploads.
     for (const line of sprite.audioEntry?.custom || []) {
       if (line.idb && line.url) {
@@ -875,15 +884,9 @@ export class SceneController {
     return added;
   }
 
-  /** Reset the stage to the default single sprite (background stays as-is). */
+  /** Clear the stage without changing the background or layers. */
   resetStage() {
-    for (const s of [...this.sprites.values()]) this.removeSprite(s.id);
-    try {
-      localStorage.removeItem(STAGE_KEY);
-    } catch (err) {
-      console.warn("cannot clear saved stage:", err);
-    }
-    if (this.characters.length) this.addSprite(this.characters[0].id);
+    for (const id of [...this.sprites.keys()]) this.removeSprite(id);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1105,7 +1108,11 @@ export class SceneController {
       this.layers = [{ id: "layer-1", name: "Layer 1" }];
     }
 
-    // Recreate the saved sprites.
+    return this.restoreSprites(state);
+  }
+
+  /** Populate an empty stage from a snapshot without changing its backdrop or layers. */
+  restoreSprites(state) {
     let added = 0;
     for (const entry of state.sprites || []) {
       if (this.sprites.size >= MAX_SPRITES) break;

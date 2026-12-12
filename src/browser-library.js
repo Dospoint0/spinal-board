@@ -31,8 +31,19 @@ async function libraryTransaction(mode, operation) {
  *   { name, entries }  a copy of every selected file (other browsers).
  */
 export const readBrowserLibrary = () => libraryTransaction("readonly", (store) => store.get("selected"));
-export const saveBrowserLibrary = (record) => libraryTransaction("readwrite", (store) =>
-  record ? store.put(record, "selected") : store.delete("selected"));
+export async function saveBrowserLibrary(record) {
+  if (record?.entries) {
+    // Avoid starting a potentially huge copy when the files alone exceed the
+    // site's estimated total quota. The estimate can be absent or imprecise;
+    // the transaction remains the authority for all other cases.
+    let estimate;
+    try { estimate = await navigator.storage?.estimate?.(); } catch {}
+    if (estimate?.quota != null && record.entries.reduce((size, [, file]) => size + file.size, 0) > estimate.quota) {
+      throw new DOMException("The folder is larger than the browser's storage quota", "QuotaExceededError");
+    }
+  }
+  return libraryTransaction("readwrite", (store) => record ? store.put(record, "selected") : store.delete("selected"));
+}
 
 /**
  * Chromium 153 crashes the whole browser when an incognito window reads a

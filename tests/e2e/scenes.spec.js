@@ -55,3 +55,30 @@ test("scenes isolate sprites and layers; rename/delete work", async ({ page }) =
   expect(remaining.length).toBe(1);
   expect(remaining[0].name).toBe("Renamed");
 });
+
+test("reset clears all scene characters across reloads but keeps the background", async ({ page }) => {
+  await bootEditor(page);
+  await page.evaluate(() => {
+    window.__spineViewer.addSprite("hero41");
+    const key = "spineViewer.scenes";
+    const scenes = JSON.parse(localStorage.getItem(key));
+    const state = scenes.list.find((rec) => rec.id === scenes.current).state;
+    state.sprites.push({ characterId: "unavailable-model" });
+    state.bg = { mode: "#ffffff", color: "#ffffff" };
+    localStorage.setItem(key, JSON.stringify(scenes));
+  });
+  await page.reload();
+  await waitTruthy(page, `window.__spineViewer?.sprites().length === 2`);
+  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(page.locator("#stage-empty")).toBeVisible();
+  expect(await page.evaluate(() => {
+    const scenes = JSON.parse(localStorage.getItem("spineViewer.scenes"));
+    return scenes.list.find((rec) => rec.id === scenes.current).state.sprites;
+  })).toEqual([]);
+  await expect(page.locator("#background-select")).toHaveValue("#ffffff");
+
+  await page.reload();
+  await expect(page.locator("#stage-empty")).toBeVisible();
+  expect(await page.evaluate(() => window.__spineViewer.sprites())).toEqual([]);
+  await expect(page.locator("#background-select")).toHaveValue("#ffffff");
+});
