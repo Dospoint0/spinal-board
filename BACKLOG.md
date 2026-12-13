@@ -24,10 +24,11 @@ Data needed from owner: preset guide geometry and camera views. Flow: whether pr
 ## Ready
 
 ### B-001.3: Split `editor/main.js` into editor sub-modules
-Type: refactor | Status: ready | Size: L
+Type: refactor | Status: in-progress | Size: L
 What: one step per sub-module, each verified: (a) scenes and persistence, (b) library picker and library switching, (c) inspector incl. audio and bubbles, (d) layers, (e) stage interaction and edit overlays, (f) chrome/layout. Also separate DOM-free sizing/depth logic in `perspective-ui.js` into `guides/`.
 Done when: `main.js` only composes sub-modules; every sub-module has a `SUMMARY.md`; full test suite passes after each step.
 Depends on: B-001.9
+Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factory pattern); main.js 3763 → 3416 lines; full Electron run 70/70.
 
 ### B-014: Layer rename uses the same unsupported prompt
 From: found by agent.

@@ -11,7 +11,7 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 | File | Holds |
 |---|---|
 | `main.js` | Editor boot and all editor wiring not yet split out |
-| `scene-list.js` | Named-scene list and prompt-free rename form |
+| `scenes/` | Sub-module: named scenes, scene files, examples, scene list (see `scenes/SUMMARY.md`) |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `perspective-ui.js` | Guide panel, stage calibration, automatic sizing and depth order |
 | `thumbnailer.js`, `preview-queue.js` | Picker previews |
@@ -28,7 +28,8 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 ## Gotchas
 - Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
-- Electron does not support `window.prompt`; use HTML forms (as `scene-list.js` does).
+- Electron does not support `window.prompt`; use HTML forms (as `scenes/scene-list.js` does).
+- Sub-modules export a factory (`createScenes(deps)`) and never import `main.js`; state other concerns share stays in `main.js` and is passed as get/set accessors.
 - `perspective-ui.js` mixes DOM and sizing logic; separating it is part of B-001.3.
 
 ## Tests

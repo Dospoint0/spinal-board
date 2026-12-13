@@ -7,10 +7,8 @@
  *   syncControlsToActive, rebuildAudioPanel       sync the sprite inspector
  *   setSpriteScale                               apply and persist a scale edit
  *   initBubbleControls, rebuildLayersPanel        edit click bubbles and layers
- *   readScenes, writeScenes, switchScene          store and apply scene snapshots
- *   createNewScene, renameScene, deleteScene       manage named scenes
- *   rebuildScenesPanel                           connect scene actions to the list
- *   exportSceneFile, addSceneFromFile, initScenes  transfer or restore snapshots
+ *   backdropPresetNames                          list bundled backdrop file names
+ *   syncEditorToLoadedScene, namedScenes          wire the scenes sub-module (./scenes/)
  *   initPerspectiveTool, applyGuides              configure guides
  *   exportCurrentScene, setPreview                package or preview wallpapers
  *   applyUiTabs, setPanelCollapsed                show or hide editor chrome
@@ -21,7 +19,7 @@
  *   The editor also owns persistence and boot order; wallpaper entries do not import it.
  */
 import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "../runtime/scene.js";
-import { renderSceneList } from "./scene-list.js";
+import { createScenes } from "./scenes/scenes.js";
 import { createScaleControl } from "./scale-control.js";
 import { Thumbnailer } from "./thumbnailer.js";
 import { PreviewQueue } from "./preview-queue.js";
@@ -43,7 +41,7 @@ import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "../runtime
 import { SnippetWaveform } from "./audio-snippet-editor.js";
 import { initSound, play as playSound, isSfxOn, setSfxOn } from "./sfx.js";
 import { initDisclaimer, initTheme } from "./site-chrome.js";
-import { initPerspective, newScenePerspective, normaliseSettings, validGuideSet } from "./perspective-ui.js";
+import { initPerspective } from "./perspective-ui.js";
 import { BUNDLED_CHARACTERS } from "../library/bundled-library.js";
 import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES, BUBBLE_SAMPLE_TEXT } from "../runtime/bubble-config.js";
 
@@ -314,7 +312,7 @@ scene.on("bgChanged", () => {
   // keyed by this scene's id, so no extra write is needed here.)
   if (!loadingScene) {
     persp?.onBackgroundChanged();
-    saveCurrentSceneState();
+    namedScenes.saveCurrentSceneState();
   }
 });
 
@@ -1721,8 +1719,8 @@ async function switchBrowserLibrary(select) {
 
 /** Mount an unsaved library in this document without reloading away its Files. */
 function useTransientLibrary(preview) {
-  saveCurrentSceneState();
-  const current = getCurrentSceneRec();
+  namedScenes.saveCurrentSceneState();
+  const current = namedScenes.getCurrentSceneRec();
   const state = current?.state ?? scene.captureStage();
   loadingScene = true;
   try {
@@ -1742,7 +1740,7 @@ function useTransientLibrary(preview) {
   } finally {
     loadingScene = false;
   }
-  saveCurrentSceneState();
+  namedScenes.saveCurrentSceneState();
   renderLibraryBar();
   delete stageEmpty.dataset.libraryHasItems;
   updateStageEmpty();
@@ -1875,7 +1873,7 @@ function updateStageEmpty() {
     card.innerHTML = `<h2>Welcome to Spinal Board</h2><p>Start by choosing the folder that holds your Spine characters or media.</p>`;
     button("Choose library folder…", true, chooseLibraryFolder);
     if (browserMode && BUNDLED_CHARACTERS.length) {
-      button("Open demo scene", false, openDemoScene);
+      button("Open demo scene", false, namedScenes.openDemoScene);
       button("Browse demo assets", false, () => openPicker("add"));
     }
     if (LIBRARY.root) {
@@ -2083,343 +2081,71 @@ function selectCharacter(id) {
 }
 
 /* ------------------------------------------------------------------ *
- * Scenes (named, locally saved scene configurations — replaces presets)
- *
- * Each scene stores a full state snapshot (sprites, layers, audio volume and
- * background mode/colour) in localStorage under "spineViewer.scenes"; the
- * background image/video blob lives in IndexedDB keyed by the scene id. The
- * current scene is auto-saved on every change via scene.onPersist.
+ * Bundled backdrop presets (background menu options; also used by scene
+ * files and the perspective tool)
  * ------------------------------------------------------------------ */
 
-const SCENES_KEY = "spineViewer.scenes";
+/** Option values in the background select look like "anime:<file name>". */
+const ANIME_BACKDROP_PREFIX = "anime:";
 
-function readScenes() {
-  try {
-    const raw = localStorage.getItem(SCENES_KEY);
-    const data = raw ? JSON.parse(raw) : null;
-    if (data && Array.isArray(data.list)) return data;
-  } catch (err) {
-    console.warn("cannot read scenes:", err);
-  }
-  return null;
-}
-
-function writeScenes(data) {
-  try {
-    // currentSceneId is the single source of truth; scenesData.current is
-    // derived at write time so it can never go stale.
-    localStorage.setItem(SCENES_KEY, JSON.stringify({ current: currentSceneId, list: data.list }));
-  } catch (err) {
-    console.warn("cannot save scenes:", err);
-  }
-}
-
-let scenesData = null; // { current: sceneId, list: [{ id, name, state }] }
-let currentSceneId = null;
-let loadingScene = false;
-
-function getCurrentSceneRec() {
-  return scenesData ? scenesData.list.find((s) => s.id === currentSceneId) : null;
-}
-
-function emptySceneState() {
-  return {
-    active: null,
-    layers: [{ id: "layer-1", name: "Layer 1" }],
-    sprites: [],
-    zOrder: [],
-    audioVolume: 1,
-    bg: { mode: "transparent", color: "#000000" },
-    perspective: newScenePerspective(),
-  };
-}
-
-/** Copy the current controller state into the current scene record. */
-function saveCurrentSceneState({ keepMissing = true } = {}) {
-  if (!scenesData || loadingScene) return;
-  const rec = getCurrentSceneRec();
-  if (!rec) return;
-  const state = scene.captureStage();
-  // Keep library-dependent sprites even when their folders are missing or
-  // permission is pending. Guide edits and available sprites still save.
-  const missing = keepMissing ? (rec.state?.sprites || []).filter((s) => !charactersById.has(s.characterId)) : [];
-  state.sprites.push(...missing);
-  const missingIds = new Set(missing.map((s) => s.characterId));
-  state.zOrder.push(...(rec.state?.zOrder || []).filter((id) => missingIds.has(id)));
-  if (!state.active && missingIds.has(rec.state?.active)) state.active = rec.state.active;
-  rec.state = { ...state, bg: { mode: scene.bgMode, color: scene.bgColor } };
-  writeScenes(scenesData);
-}
-
-/** Replace the controller with a scene's saved state and refresh the UI. */
-async function loadSceneStateInto(state, sceneId) {
-  loadingScene = true;
-  scene.bgDbKey = sceneId;
-  try {
-    await scene.applyState(state, { bgBlobKey: sceneId });
-    persp?.onSceneLoaded();
-  } finally {
-    loadingScene = false;
-  }
-  saveCurrentSceneState();
-  audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
-  populateLayerSelect();
-  rebuildLayersPanel();
-  syncControlsToActive();
-}
-
-/** Switch to another scene (saving the current one first). */
-async function switchScene(sceneId) {
-  const rec = scenesData.list.find((s) => s.id === sceneId);
-  if (!rec || loadingScene) return false;
-  if (sceneId === currentSceneId) return true;
-  saveCurrentSceneState();
-  currentSceneId = sceneId;
-  writeScenes(scenesData);
-  await loadSceneStateInto(rec.state, sceneId);
-  rebuildScenesPanel();
-  statusEl.textContent = `Scene: ${rec.name}`;
-  return true;
-}
-
-/** Create a new EMPTY scene (zero sprites, default layer, transparent
- *  background) and switch to it immediately, clearing the stage. */
-async function createNewScene(name = null) {
-  const id = `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  const label = String(name || "").trim() || `Scene ${scenesData.list.length + 1}`;
-  const state = emptySceneState();
-  scenesData.list.push({ id, name: label, state });
-  writeScenes(scenesData);
-  await switchScene(id);
-  rebuildScenesPanel();
-  statusEl.textContent = `New empty scene: ${label}`;
-  return id;
-}
-
-function renameScene(id, name) {
-  const rec = scenesData.list.find((s) => s.id === id);
-  if (!rec) return;
-  name = String(name || "").trim();
-  if (!name) return;
-  rec.name = name;
-  writeScenes(scenesData);
-  rebuildScenesPanel();
-}
-
-async function deleteScene(id) {
-  if (scenesData.list.length <= 1) {
-    statusEl.textContent = "Cannot delete the last scene";
-    return;
-  }
-  scenesData.list = scenesData.list.filter((s) => s.id !== id);
-  try {
-    await scene.deleteBgImage(id);
-  } catch (err) {
-    console.warn("cannot delete scene image:", err);
-  }
-  if (currentSceneId === id) {
-    currentSceneId = scenesData.list[0].id;
-    writeScenes(scenesData);
-    await loadSceneStateInto(scenesData.list[0].state, currentSceneId);
-  } else {
-    writeScenes(scenesData);
-  }
-  rebuildScenesPanel();
-}
-
-/** In: current scene records and editor panel from the boot scope.
- * Out: no return value; refreshes the list of named scenes.
- * Why: switching a scene should still close the editor's scene popover. */
-function rebuildScenesPanel() {
-  renderSceneList(scenesList, scenesData.list, currentSceneId, {
-    loadScene(id) {
-      switchScene(id);
-      scenesPanel.classList.add("hidden");
-    },
-    renameScene,
-    deleteScene,
-  });
-}
-
-/* ------------------------------------------------------------------ *
- * Scene files (JSON export / import) and bundled example scenes
- *
- * A scene file is { format: "spinal-board-scene", version: 1, name, state,
- * background }. `background` is { preset: "anime:<file>" } for a bundled
- * backdrop, { file: { name, type, dataUrl } } for a user image/video, or
- * null. Character ids refer to the library, so sprites only load when the
- * same characters are available; guides and settings always travel.
- *
- * Example scenes ship in assets/examples/examples.json ({ scenes: [scene
- * file + { id, backdropDefault? }] }). Each is added to the scene list once
- * per browser; an example with backdropDefault: true also provides the
- * default perspective guides for its bundled backdrop.
- * ------------------------------------------------------------------ */
-
-const SCENE_FILE_FORMAT = "spinal-board-scene";
-const EXAMPLES_URL = "assets/examples/examples.json";
-const EXAMPLES_SEEDED_KEY = "spinalBoard.examplesSeeded";
-
+/** In: none (reads the background select's options).
+ * Out: file names of the bundled backdrops offered in the background menu.
+ * Why: scene files and guide defaults refer to bundled backdrops by file name. */
 function backdropPresetNames() {
   return [...backgroundSelect.options]
     .filter((o) => o.value.startsWith(ANIME_BACKDROP_PREFIX))
     .map((o) => o.value.slice(ANIME_BACKDROP_PREFIX.length));
 }
 
-/** The current scene as a scene-file object. */
-async function sceneFileObject() {
-  saveCurrentSceneState();
-  const rec = getCurrentSceneRec();
-  if (!rec || loadingScene) return null;
-  const state = structuredClone(rec.state);
-  if (state.perspective && state.perspective.guides == null) {
-    // A portable scene must not depend on this browser's backdrop defaults.
-    state.perspective.guides = persp?.getEffectiveGuides() ?? null;
-  }
-  let background = null;
-  if (scene.bgMode === "image" && scene.bgImageBlob) {
-    const name = scene.bgImageBlob.name || "";
-    if (name && backdropPresetNames().includes(name)) {
-      background = { preset: `${ANIME_BACKDROP_PREFIX}${name}` };
-    } else {
-      background = { file: { name: name || "background", type: scene.bgImageBlob.type || "", dataUrl: await blobToBase64(scene.bgImageBlob) } };
-    }
-  }
-  return { format: SCENE_FILE_FORMAT, version: 1, name: rec.name, background, state };
+/* ------------------------------------------------------------------ *
+ * Scenes (src/editor/scenes/): named scenes, scene files, examples.
+ * The scene records and flags below are owned here because the library,
+ * background and export code read or set them too; the sub-module reaches
+ * them through the `shared` accessors.
+ * ------------------------------------------------------------------ */
+
+let scenesData = null; // { current: sceneId, list: [{ id, name, state }] }
+let currentSceneId = null;
+let loadingScene = false;
+
+/** In: none (reads the controller after a scene was applied).
+ * Out: no return value; refreshes the volume, layer and inspector controls.
+ * Why: the scenes sub-module calls this after loading a scene, so it does not
+ *   need to know about the inspector or layers panel. */
+function syncEditorToLoadedScene() {
+  audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
+  populateLayerSelect();
+  rebuildLayersPanel();
+  syncControlsToActive();
 }
 
-async function exportSceneFile() {
-  const obj = await sceneFileObject();
-  if (!obj) return;
-  const slug = obj.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "scene";
-  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `${slug}.spinal-scene.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  statusEl.textContent = `Scene file saved: ${link.download}`;
-}
-
-/** Add a scene from a scene-file object. Returns the new scene id or null. */
-async function addSceneFromFile(obj, { switchTo = true, id = null } = {}) {
-  if (obj?.format !== SCENE_FILE_FORMAT || obj.version !== 1 || !Array.isArray(obj.state?.sprites)) {
-    throw new Error("Not a supported Spinal Board scene file.");
-  }
-  const state = structuredClone(obj.state);
-  if (state.sprites.length > MAX_SPRITES || state.sprites.some((s) => typeof s?.characterId !== "string") ||
-      (state.layers != null && (!Array.isArray(state.layers) || state.layers.some((l) => typeof l?.id !== "string"))) ||
-      (state.zOrder != null && (!Array.isArray(state.zOrder) || state.zOrder.some((id) => typeof id !== "string")))) {
-    throw new Error("The scene has invalid sprites or layers.");
-  }
-  if (state.perspective?.guides != null && !validGuideSet(state.perspective.guides)) {
-    throw new Error("The scene has invalid perspective guides.");
-  }
-  state.perspective = normaliseSettings(state.perspective);
-  id = id || `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-  if (scenesData.list.some((s) => s.id === id)) return null;
-  let blob = null;
-  const bg = obj.background;
-  if (bg?.preset != null) {
-    const fileName = typeof bg.preset === "string" && bg.preset.startsWith(ANIME_BACKDROP_PREFIX)
-      ? bg.preset.slice(ANIME_BACKDROP_PREFIX.length) : "";
-    if (!backdropPresetNames().includes(fileName)) throw new Error("Unknown bundled backdrop.");
-    const res = await fetch(`assets/img/backgrounds/${fileName}`);
-    if (!res.ok) throw new Error("Could not load the bundled backdrop.");
-    const data = await res.blob();
-    blob = new File([data], fileName, { type: data.type || "image/jpeg" });
-  } else if (bg?.file) {
-    const url = bg.file.dataUrl;
-    if (typeof url !== "string" || !/^data:(image|video)\//i.test(url)) throw new Error("Invalid background media.");
-    const data = await (await fetch(url)).blob();
-    blob = new File([data], String(bg.file.name || "background"), { type: data.type });
-  }
-  // Imports can only use the embedded image/video or a known bundled preset;
-  // bg.file is reserved for trusted baked wallpaper exports.
-  const color = /^#[\da-f]{6}$/i.test(state.bg?.color) ? state.bg.color : "#000000";
-  const mode = ["transparent", "custom", "#0f1115", "#ffffff"].includes(state.bg?.mode) ? state.bg.mode : "transparent";
-  state.bg = { mode: blob ? "image" : mode, color };
-  if (blob) await scene.saveBgImage(blob, id);
-  const base = String(obj.name || "Imported scene").trim() || "Imported scene";
-  let name = base;
-  for (let n = 2; scenesData.list.some((s) => s.name === name); n++) name = `${base} (${n})`;
-  scenesData.list.push({ id, name, state });
-  writeScenes(scenesData);
-  if (switchTo) await switchScene(id);
-  rebuildScenesPanel();
-  return id;
-}
-
-async function importSceneFile(file) {
-  try {
-    const obj = JSON.parse(await file.text());
-    await addSceneFromFile(obj, { switchTo: true });
-    statusEl.textContent = `Imported scene: ${obj.name || file.name}`;
-  } catch (err) {
-    statusEl.textContent = `Import failed: ${err.message}`;
-  }
-}
-
-const DEMO_EXAMPLE_ID = "demo";
-
-/** Switch to the bundled demo scene, re-adding it if it was deleted. */
-async function openDemoScene() {
-  const id = `example-${DEMO_EXAMPLE_ID}`;
-  try {
-    if (!scenesData) throw new Error("scenes are still loading");
-    if (scenesData.list.some((s) => s.id === id)) {
-      await switchScene(id);
-      return;
-    }
-    const res = await fetch(EXAMPLES_URL, { cache: "no-store" });
-    const ex = res.ok ? (await res.json())?.scenes?.find((s) => s?.id === DEMO_EXAMPLE_ID) : null;
-    if (!ex) throw new Error("the demo scene is not part of this build");
-    await addSceneFromFile(ex, { switchTo: true, id });
-  } catch (err) {
-    statusEl.textContent = `Cannot open the demo scene: ${err.message}`;
-  }
-}
-
-/** Load bundled example scenes (once per browser) and backdrop defaults. */
-async function loadExamples() {
-  let data = null;
-  try {
-    const res = await fetch(EXAMPLES_URL, { cache: "no-store" });
-    if (res.ok) data = await res.json();
-  } catch {}
-  const examples = Array.isArray(data?.scenes) ? data.scenes : [];
-  const defaults = {};
-  for (const ex of examples) {
-    const preset = ex?.background?.preset;
-    const guides = ex?.state?.perspective?.guides;
-    if (ex?.backdropDefault && preset && guides) defaults[preset] = guides;
-  }
-  persp?.setBundledBackdropGuides(defaults);
-  let seeded = [];
-  try {
-    seeded = JSON.parse(localStorage.getItem(EXAMPLES_SEEDED_KEY) || "[]");
-  } catch {}
-  if (!Array.isArray(seeded)) seeded = [];
-  for (const ex of examples) {
-    if (!ex?.id || seeded.includes(ex.id)) continue;
-    // Bundled demo characters exist only where the examples library is
-    // offered (the static web editor); elsewhere wait rather than seed a
-    // scene whose sprites cannot load.
-    if (Array.isArray(ex.state?.sprites) && ex.state.sprites.some((s) => !charactersById.has(s?.characterId))) continue;
-    try {
-      await addSceneFromFile(ex, { switchTo: false, id: `example-${ex.id}` });
-      seeded.push(ex.id);
-    } catch (err) {
-      console.warn("cannot add example scene:", err);
-    }
-  }
-  try {
-    localStorage.setItem(EXAMPLES_SEEDED_KEY, JSON.stringify(seeded));
-  } catch {}
-}
+const namedScenes = createScenes({
+  scene,
+  charactersById,
+  shared: {
+    get scenesData() { return scenesData; },
+    set scenesData(value) { scenesData = value; },
+    get currentSceneId() { return currentSceneId; },
+    set currentSceneId(value) { currentSceneId = value; },
+    get loadingScene() { return loadingScene; },
+    set loadingScene(value) { loadingScene = value; },
+  },
+  getLibrary: () => LIBRARY,
+  getPerspective: () => persp,
+  backdrops: { prefix: ANIME_BACKDROP_PREFIX, presetNames: backdropPresetNames },
+  blobToDataUrl: blobToBase64,
+  onSceneLoaded: syncEditorToLoadedScene,
+  elements: {
+    status: statusEl,
+    list: scenesList,
+    panel: scenesPanel,
+    toggleBtn: scenesBtn,
+    newBtn: scenesNewBtn,
+    exportBtn: $("scenes-export"),
+    importBtn: $("scenes-import"),
+    importInput: $("scenes-import-file"),
+  },
+});
 
 /** In: scene, stage and inspector elements from the editor scope.
  * Out: no return value; initializes the editor's perspective controller.
@@ -2440,61 +2166,6 @@ function initPerspectiveTool() {
     playSound,
     backdropPresets: backdropPresetNames,
   });
-}
-
-/** Boot the scene manager: seed the first scene (migrating the legacy saved
- *  stage + background), then load the current scene. */
-async function initScenes() {
-  let stored = readScenes();
-  if (!stored || !stored.list.length) {
-    let legacyStage = null;
-    let legacyBg = null;
-    try {
-      legacyStage = JSON.parse(localStorage.getItem("spineViewer.stage") || "null");
-    } catch {}
-    try {
-      legacyBg = JSON.parse(localStorage.getItem("spineViewer.bg") || "null");
-    } catch {}
-    const id = `scene-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const hasLegacy = legacyStage && Array.isArray(legacyStage.sprites) && legacyStage.sprites.length;
-    const bg = { mode: legacyBg?.mode || "transparent", color: legacyBg?.color || "#000000" };
-    // Do not place the bundled demo asset automatically. The user will author
-    // a separate demo scene; an editor with no personal library starts empty.
-    const first = LIBRARY.characters[0]?.id;
-    const state = hasLegacy
-      ? { ...legacyStage, bg }
-      : {
-          ...emptySceneState(),
-          active: first ?? null,
-          sprites: first ? [{ characterId: first, variant: "normal", loop: true, speed: 1 }] : [],
-          zOrder: first ? [first] : [],
-          bg,
-        };
-    scenesData = { current: id, list: [{ id, name: "Scene 1", state }] };
-    currentSceneId = id;
-    writeScenes(scenesData);
-    // Migrate the legacy background blob (stored under the "current" key)
-    // into the bg DB under the new scene id.
-    try {
-      const legacyBlob = await scene.loadBgImageBlob("current");
-      if (legacyBlob) await scene.saveBgImage(legacyBlob, id);
-    } catch (err) {
-      console.warn("cannot migrate background blob:", err);
-    }
-  } else {
-    scenesData = stored;
-    currentSceneId =
-      stored.current && stored.list.some((s) => s.id === stored.current)
-        ? stored.current
-        : stored.list[0].id;
-  }
-
-  scene.onPersist = () => saveCurrentSceneState();
-
-  const rec = scenesData.list.find((s) => s.id === currentSceneId) ?? scenesData.list[0];
-  currentSceneId = rec.id;
-  await loadSceneStateInto(rec.state, rec.id);
-  rebuildScenesPanel();
 }
 
 /* ------------------------------------------------------------------ *
@@ -2546,13 +2217,18 @@ function cycleGuides() {
 
 let lastExportName = null;
 
-const blobToBase64 = (blob) =>
-  new Promise((resolve, reject) => {
+/** In: blob, an image/video/other Blob.
+ * Out: promise of the blob as a data: URL string.
+ * Why: export payloads and scene files carry background bytes as base64. A
+ *   function declaration (hoisted) so the scenes wiring above can pass it. */
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result || ""));
     r.onerror = () => reject(r.error || new Error("cannot read blob"));
     r.readAsDataURL(blob);
   });
+}
 
 /** Extension + video flag for a background blob (used by the export). */
 function bgBlobInfo(blob) {
@@ -2571,7 +2247,7 @@ function bgBlobInfo(blob) {
  *  LivelyInfo.json on import), then offer/perform
  *  the open-folder step. */
 async function exportCurrentScene() {
-  const rec = getCurrentSceneRec();
+  const rec = namedScenes.getCurrentSceneRec();
   if (!rec) {
     statusEl.textContent = "Export failed: no scene to export.";
     return;
@@ -3281,32 +2957,12 @@ function wireEvents() {
   resetBtn.addEventListener("click", () => {
     if (loadingScene) return;
     scene.resetStage();
-    saveCurrentSceneState({ keepMissing: false });
+    namedScenes.saveCurrentSceneState({ keepMissing: false });
   });
   resetEditsBtn.addEventListener("click", () => scene.resetEdits());
 
   // Scene controls.
-  scenesBtn.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    rebuildScenesPanel();
-    scenesPanel.classList.toggle("hidden");
-  });
-  scenesNewBtn.addEventListener("click", () => {
-    createNewScene();
-    scenesPanel.classList.add("hidden");
-  });
-  $("scenes-export").addEventListener("click", () => {
-    exportSceneFile();
-    scenesPanel.classList.add("hidden");
-  });
-  const sceneFileInput = $("scenes-import-file");
-  $("scenes-import").addEventListener("click", () => sceneFileInput.click());
-  sceneFileInput.addEventListener("change", () => {
-    const file = sceneFileInput.files && sceneFileInput.files[0];
-    sceneFileInput.value = "";
-    scenesPanel.classList.add("hidden");
-    if (file) importSceneFile(file);
-  });
+  namedScenes.wireControls();
 
   // Layer controls.
   layerSelect.addEventListener("change", () => {
@@ -3556,9 +3212,6 @@ function onKeyDown(ev) {
  * Anime backdrops, sound toggles and the credits dialog
  * ------------------------------------------------------------------ */
 
-/** Option values in the background select look like "anime:<file name>". */
-const ANIME_BACKDROP_PREFIX = "anime:";
-
 /** Load a bundled backdrop and apply it through the normal image-background
  *  path, so it persists per scene and is included in exports. */
 async function applyAnimeBackdrop(fileName) {
@@ -3614,8 +3267,8 @@ initTheme(); initDisclaimer();
 restoreGuides();
 restorePanelState();
 initPerspectiveTool();
-initScenes().then(async () => {
-  await loadExamples();
+namedScenes.initScenes().then(async () => {
+  await namedScenes.loadExamples();
   requestAnimationFrame(() => {
     scene.stageRenderer.resize();
     updateEditOverlays();
@@ -3705,12 +3358,12 @@ window.__spineViewer = {
   scenes: {
     list: () => (scenesData ? scenesData.list.map((r) => ({ id: r.id, name: r.name })) : []),
     current: () => currentSceneId,
-    create: (name) => createNewScene(name),
-    switch: (id) => switchScene(id),
-    rename: (id, name) => renameScene(id, name),
-    remove: (id) => deleteScene(id),
-    fileObject: () => sceneFileObject(),
-    addFromFile: (obj, opts) => addSceneFromFile(obj, opts),
+    create: (name) => namedScenes.createNewScene(name),
+    switch: (id) => namedScenes.switchScene(id),
+    rename: (id, name) => namedScenes.renameScene(id, name),
+    remove: (id) => namedScenes.deleteScene(id),
+    fileObject: () => namedScenes.sceneFileObject(),
+    addFromFile: (obj, opts) => namedScenes.addSceneFromFile(obj, opts),
   },
   get perspective() {
     return persp?.debug;
