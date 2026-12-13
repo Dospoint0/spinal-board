@@ -1,16 +1,26 @@
 /**
- * main.js — editor UI wiring for the Spine viewer.
+ * main.js: coordinate scene editing and connect the editor to scene playback.
  *
- * This is the full configurator: scene management (create / switch / rename /
- * delete), character + custom-asset picker, variant / animation / click /
- * playback / audio / background controls, layers, edit mode (drag / resize /
- * remove), aspect-ratio guides and a fullscreen preview. All scene state
- * lives in SceneController (src/scene.js); this file is only the UI layer and
- * keeps that state in sync by subscribing to the controller's events.
+ * INDEX (by concern)
+ *   indexPickerFolders, buildPicker, openPicker   navigate the model library
+ *   switchLibrary, switchBrowserLibrary          load a mounted or local library
+ *   syncControlsToActive, rebuildAudioPanel       sync the sprite inspector
+ *   initBubbleControls, rebuildLayersPanel        edit click bubbles and layers
+ *   readScenes, writeScenes, switchScene          store and apply scene snapshots
+ *   createNewScene, renameScene, deleteScene       manage named scenes
+ *   rebuildScenesPanel                           connect scene actions to the list
+ *   exportSceneFile, addSceneFromFile, initScenes  transfer or restore snapshots
+ *   initPerspectiveTool, applyGuides              configure guides
+ *   exportCurrentScene, setPreview                package or preview wallpapers
+ *   applyUiTabs, setPanelCollapsed                show or hide editor chrome
+ *   pinSprite, updateEditOverlays, setEditMode     keep stage edits in canvas coordinates
+ *   wireEvents, onKeyDown                         connect input and shortcuts
  *
- * The clean wallpaper renderer (no UI) is src/wallpaper.js.
+ * NOTES
+ *   The editor also owns persistence and boot order; wallpaper entries do not import it.
  */
 import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "./scene.js";
+import { renderSceneList } from "./scene-list.js";
 import { Thumbnailer } from "./thumbnailer.js";
 import { PreviewQueue } from "./preview-queue.js";
 import { loadLibrary } from "./manifest-loader.js";
@@ -2211,46 +2221,18 @@ async function deleteScene(id) {
   rebuildScenesPanel();
 }
 
+/** In: current scene records and editor panel from the boot scope.
+ * Out: no return value; refreshes the list of named scenes.
+ * Why: switching a scene should still close the editor's scene popover. */
 function rebuildScenesPanel() {
-  scenesList.innerHTML = "";
-  for (const rec of scenesData.list) {
-    const row = document.createElement("div");
-    row.className = "scene-item" + (rec.id === currentSceneId ? " active" : "");
-
-    const load = document.createElement("button");
-    load.type = "button";
-    load.className = "scene-load";
-    load.textContent = rec.id === currentSceneId ? `${rec.name} (current)` : rec.name;
-    load.title = "Switch to this scene";
-    load.addEventListener("click", () => {
-      switchScene(rec.id);
+  renderSceneList(scenesList, scenesData.list, currentSceneId, {
+    loadScene(id) {
+      switchScene(id);
       scenesPanel.classList.add("hidden");
-    });
-
-    const rename = document.createElement("button");
-    rename.type = "button";
-    rename.className = "scene-rename";
-    rename.textContent = "✎";
-    rename.title = "Rename scene";
-    rename.addEventListener("click", () => {
-      const n = window.prompt("Scene name", rec.name);
-      if (n != null && n.trim()) renameScene(rec.id, n.trim());
-    });
-
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "scene-delete";
-    del.textContent = "✕";
-    del.title = "Delete scene";
-    del.addEventListener("click", () => {
-      if (window.confirm(`Delete scene "${rec.name}"?`)) deleteScene(rec.id);
-    });
-
-    row.appendChild(load);
-    row.appendChild(rename);
-    row.appendChild(del);
-    scenesList.appendChild(row);
-  }
+    },
+    renameScene,
+    deleteScene,
+  });
 }
 
 /* ------------------------------------------------------------------ *
