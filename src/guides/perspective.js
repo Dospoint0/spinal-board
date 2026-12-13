@@ -1,7 +1,7 @@
 /**
  * perspective.js — single-view metrology for character auto-sizing.
  *
- * Pure maths, no DOM. The editor UI (src/perspective-ui.js) turns the guides a
+ * Pure maths, no DOM. The editor UI (src/editor/perspective-ui.js) turns the guides a
  * user marks on the backdrop into elements, this module solves them into a
  * "ground scale" and answers one question: how many pixels tall is a 1 m
  * vertical object whose base stands at image point (x, y)?

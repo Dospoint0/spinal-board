@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generates src/manifest.js from the folders under the content root.
+ * Generates src/library/manifest.js from the folders under the content root.
  *
  * This is the BUNDLED FALLBACK manifest used when the app is served without
  * the dev server's dynamic /api/manifest endpoint (e.g. plain static hosting
@@ -21,7 +21,7 @@ import { scanContentRoot } from "./scan-assets.mjs";
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const env = process.env.LWPG_CONTENT;
 const CONTENT_DIR = env ? normalize(isAbsolute(env) ? env : join(ROOT, env)) : join(ROOT, "content");
-const OUT = new URL("../src/manifest.js", import.meta.url).pathname;
+const OUT = new URL("../src/library/manifest.js", import.meta.url).pathname;
 
 const { characters, warnings } = scanContentRoot(CONTENT_DIR);
 

@@ -1,13 +1,13 @@
 /**
  * wallpaper-core.js — shared boot helpers for the two wallpaper entries:
  *
- *   src/wallpaper.js          dev/live template (URL override / saved scenes)
- *   src/export-wallpaper.js   static runtime for exported packages (baked
+ *   src/wallpaper/wallpaper.js        dev/live template (URL override / saved scenes)
+ *   src/wallpaper/export-wallpaper.js  static runtime for exported packages (baked
  *                             #lwpg-scene JSON only; no storage or network)
  *
  * Both run read-only ({ persist: false }) on the same SceneController core.
  */
-import { SceneController, defaultClickAnimation } from "./scene.js";
+import { SceneController, defaultClickAnimation } from "../runtime/scene.js";
 
 /** The #stage / #stage-canvas elements every wallpaper page provides. */
 export function canvasAndStage() {

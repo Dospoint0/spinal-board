@@ -1,7 +1,7 @@
-import { listAudioUploads } from "./audio.js";
+import { listAudioUploads } from "../runtime/audio.js";
 import { isSafeArchivePath, storedZip } from "./browser-export-zip.js";
-import { bundledWallpaperAsset } from "./bundled-library.js";
-import { bubbleFontFiles, EXPORT_FONT_DIR } from "./bubble-config.js";
+import { bundledWallpaperAsset } from "../library/bundled-library.js";
+import { bubbleFontFiles, EXPORT_FONT_DIR } from "../runtime/bubble-config.js";
 
 const SPINE_VERSIONS = ["3.7.94", "3.8.95", "4.0.31", "4.1.56", "4.2.120"];
 const URL_KINDS = new Set(["image", "video", "gif", "live2d"]);

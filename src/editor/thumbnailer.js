@@ -10,8 +10,8 @@
  * the picker grid fills in as thumbnails complete. Failed characters are
  * cached as null so they are not retried.
  */
-import { SpinePlayer } from "./spine-player.js";
-import { defaultVariant } from "./scene.js";
+import { SpinePlayer } from "../runtime/spine-player.js";
+import { defaultVariant } from "../runtime/scene.js";
 import { PreviewQueue } from "./preview-queue.js";
 
 const THUMB_W = 256;

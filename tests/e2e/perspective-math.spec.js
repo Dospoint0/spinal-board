@@ -10,7 +10,7 @@ import {
   cmToFtIn,
   ftInToCm,
   DEFAULT_GUIDE_HEIGHT_CM,
-} from "../../src/perspective.js";
+} from "../../src/guides/perspective.js";
 
 const FRAME = { w: 1280, h: 720 };
 

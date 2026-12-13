@@ -2494,8 +2494,8 @@ button.danger {
 
 /* ===== Panel tabs + responsive layouts ======================================
    #ui-tabs (top-right of the board) shows/hides the top bar, the bottom bar
-   and the settings panel; src/main.js keeps one state per layout.
-   Layout media queries must match LAYOUT_QUERIES in src/main.js:
+   and the settings panel; src/editor/main.js keeps one state per layout.
+   Layout media queries must match LAYOUT_QUERIES in src/editor/main.js:
      portrait  — (orientation: portrait) and (max-width: 900px)
      landscape — (orientation: landscape) and (max-height: 560px)
    ========================================================================== */

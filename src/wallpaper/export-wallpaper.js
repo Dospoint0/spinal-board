@@ -21,7 +21,7 @@ import {
   attachWallpaperInput,
   exposeReadyProbe,
 } from "./wallpaper-core.js";
-import { EXPORT_FONT_DIR } from "./bubble-config.js";
+import { EXPORT_FONT_DIR } from "../runtime/bubble-config.js";
 
 const baked = readBakedScene();
 if (!baked) {

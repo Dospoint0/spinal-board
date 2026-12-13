@@ -4,7 +4,7 @@
  * structure of the content library.
  *
  * Used by:
- *   - scripts/generate-manifest.mjs  (writes src/manifest.js fallback)
+ *   - scripts/generate-manifest.mjs  (writes src/library/manifest.js fallback)
  *   - scripts/serve.mjs              (serves GET /api/manifest dynamically)
  *   - scripts/export-package.mjs     (resolves a scene's characters to files)
  *

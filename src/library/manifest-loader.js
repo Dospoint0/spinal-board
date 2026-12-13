@@ -6,7 +6,7 @@
  * show up on the next page load with no manual step. An empty library is a
  * valid state and must NOT fall back to the bundled manifest.
  *
- * Fallback: the bundled src/manifest.js (generated), used only when the app is
+ * Fallback: the bundled src/library/manifest.js (generated), used only when the app is
  * served WITHOUT the API (plain static hosting) — i.e. when the fetch fails or
  * returns no characters array.
  */

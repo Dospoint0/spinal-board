@@ -1,5 +1,5 @@
 /**
- * "No AI-generated assets" disclaimer dialog (src/site-chrome.js).
+ * "No AI-generated assets" disclaimer dialog (src/editor/site-chrome.js).
  *
  * The suite-wide storageState (playwright.config.mjs) marks the dialog as
  * seen so it never blocks the other specs; here it starts from an empty

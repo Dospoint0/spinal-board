@@ -1,5 +1,5 @@
 import { createLibraryScanner } from "./library-scan.js";
-import { normalizeAssetPath } from "./asset-source.js";
+import { normalizeAssetPath } from "../runtime/asset-source.js";
 
 const DB = "spinal-board-browser-library";
 const STORE = "library";

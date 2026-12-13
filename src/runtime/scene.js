@@ -13,9 +13,9 @@ import { assetUrl } from "./asset-source.js";
  *   - the click/hold "on_click" behaviour (press → click animation + voice)
  *
  * Both entry points use this class:
- *   - the editor (src/main.js) drives the UI and subscribes to the events
+ *   - the editor (src/editor/main.js) drives the UI and subscribes to the events
  *     below to keep its controls in sync;
- *   - the wallpaper (src/wallpaper.js) uses it headless — no UI, only the
+ *   - the wallpaper (src/wallpaper/wallpaper.js) uses it headless — no UI, only the
  *     render + click behaviour — and constructs it with { persist: false } so
  *     it never writes over the editor's saved scene.
  *
@@ -101,7 +101,7 @@ export class SceneController {
     this.layers = [{ id: "layer-1", name: "Layer 1" }];
 
     /** Perspective guides + auto-size settings of the current scene (owned
-     *  and normalised by the editor's src/perspective-ui.js). */
+     *  and normalised by the editor's src/editor/perspective-ui.js). */
     this.perspective = null;
 
     /** Called with captureStage() every time the stage is persisted (the

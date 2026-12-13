@@ -41,8 +41,8 @@ import { spawn } from "node:child_process";
 import { extname, join, normalize, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanContentRoot } from "./scan-assets.mjs";
-import { bundledWallpaperAsset } from "../src/bundled-library.js";
-import { bubbleFontFiles, EXPORT_FONT_DIR } from "../src/bubble-config.js";
+import { bundledWallpaperAsset } from "../src/library/bundled-library.js";
+import { bubbleFontFiles, EXPORT_FONT_DIR } from "../src/runtime/bubble-config.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 

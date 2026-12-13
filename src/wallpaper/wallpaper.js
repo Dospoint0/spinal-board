@@ -1,7 +1,7 @@
 /**
  * wallpaper.js — clean fullscreen renderer for the DEV/LIVE wallpaper page
  * (wallpaper.html in the repo). Exported packages ship the sibling static
- * entry instead (src/export-wallpaper.js -> dist/template-static/wallpaper.js),
+ * entry instead (src/wallpaper/export-wallpaper.js -> dist/template-static/wallpaper.js),
  * which loads only the baked scene and never touches storage or the network.
  *
  * No UI: no buttons, no dropdowns, no scene-management panels. It renders the
@@ -17,8 +17,8 @@
  *   4. the first character in the manifest (default)
  */
 import { createWallpaperScene, attachWallpaperInput } from "./wallpaper-core.js";
-import { loadLibrary } from "./manifest-loader.js";
-import { BUNDLED_CHARACTERS } from "./bundled-library.js";
+import { loadLibrary } from "../library/manifest-loader.js";
+import { BUNDLED_CHARACTERS } from "../library/bundled-library.js";
 
 const library = await loadLibrary();
 const CHARACTERS = library.live ? library.characters : [...library.characters, ...BUNDLED_CHARACTERS];

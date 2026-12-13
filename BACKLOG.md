@@ -4,117 +4,117 @@ Original notes are preserved below from `TODO.MD`; items marked done include the
 
 ## Questions for the owner
 
-### Decision needed: Where should the editor and viewer responsibilities live? (B-001, B-010)
-Context: `main.js` coordinates scene storage, the inspector, the library picker and stage controls. Scene playback is already shared with wallpaper exports, but the standalone viewer has no agreed boundary yet.
-Constraints: preserve browser, desktop and wallpaper entry points and existing scene compatibility during restructuring.
+Q1–Q6 were answered on 2026-12-14 and are recorded in `DECISIONS.md`. Still open; work continues around them:
 
-| Current owner | Proposed target for review |
-|---|---|
-| `src/main.js` | Editor composition point plus editor-only scene, guide, inspector and layer sections |
-| `src/scene.js`, `spine-player.js`, adapters | Shared playback runtime with explicit entry points, separate from editor and viewer controls |
-| `perspective-ui.js`, `perspective.js` | Guide tools in the editor; guide solving independent of DOM |
-| No viewer entry point | Standalone viewer shell consuming the agreed runtime boundary |
-| `scripts/`, `electron/` | Unchanged until a viewer distribution target is chosen |
+### Clarification needed: animation authoring details (B-009)
+(a) The first-release scope says "spine elements". Are Live2D models out of scope for the first release?
+(b) When baking into model assets, should the original files be modified in place, or should a copy be written next to them (or into an export folder)?
 
-| | A: Incremental extraction | B: Replace editor internals behind existing entries | C: Keep module boundaries |
-|---|---|---|---|
-| What it is | Move one tested responsibility at a time | Build the target editor internals alongside the current ones, then switch | Keep changes inside `src/`; no new product boundary yet |
-| How common | Common in maintained applications | Used when internal coupling warrants parallel implementation | Common for smaller refactors |
-| Effort to implement | Medium to high | High | Low |
-| Agent token cost, now | Roughly 30–50k across gated steps | Roughly 45–70k for parity and cutover | Roughly 5–15k for contained splits |
-| Agent token cost, ongoing | Scoped feature code plus contracts | Scoped feature code plus contracts after cutover | Less initial navigation work, but cross-feature reads remain |
-| Maintenance and readability | Ownership becomes clearer per step | Boundaries can be introduced together; parity must be maintained until cutover | No new inter-module contracts; composition stays coupled |
-| Reversibility | Easy per step | Costlier after cutover | Easy per split |
-| Main risk | Transitional coupling between migrated and unmigrated code | Regression at cutover | Standalone viewer architecture remains unresolved |
+### Design input needed: new editor sections (B-006, B-007, B-008, B-009)
+Owner direction so far: keep the existing designs and pixel-art design language with its two colour themes. Still needed: where each new section sits and which controls it shows.
+- **D1 Guides section (B-006).** Data: guide sets, backdrop calibration, active guide. Actions: place, edit, cycle and reset guides. States: no backdrop, invalid perspective, empty-background presets.
+- **D2 Quick-edit section (B-006).** Data: selected sprite's scale, position, layer, animation, variant, bubble and audio. Actions: edit the selected sprite. States: no selection, locked element, unsupported model.
+- **D3 Layers/elements panel (B-007).** Data: layer list, sprites per layer, model parts per sprite, lock/visibility flags. Actions: rename, reorder, lock, hide. States: empty scene, all hidden, locked selection.
+- **D4 Viewport inspection (B-008).** Data: a view camera (zoom, rotate) separate from scene transforms. Actions: zoom, rotate, reset view, colour, crop, assign hit regions to bubble/animation actions. States: unsupported runtime capability, unsaved edits.
+- **D5 Animation authoring (B-009).** Data: animation list, sequence steps, idle targets, model parts. Actions: build a click sequence, toggle parts, preview, save into the asset. States: empty sequence, unsupported runtime, unsaved.
 
-For B-010, confirm whether standalone means an independently deployable entry in this repo or a separately maintained project that consumes a shared runtime. Also specify target platforms (browser, desktop, or both).
-
-### Design input needed: editor sections and standalone viewer (B-006–B-009)
-Data available: selected element, guides, layers, model animation and variant lists.
-Actions to cover: guide placement/editing, quick edits, layer/element management including locking and visibility, non-destructive inspection, coloring/cropping, hit markers and animation authoring.
-States to cover: no selection, locked/hidden elements, unsupported model capabilities, and unsaved edits. For authoring, specify the first release scope and whether "save as a new animation" means an editor-only sequence or an asset other applications can play.
-
-### Design input needed: empty-background perspectives (B-011)
-Data available: no image calibration; the guide solver supports stage-relative coordinates. Supply the preset guide geometry, intended camera views, and whether presets apply automatically or only when chosen. Clarify whether both transparent and solid-color backgrounds count as empty.
+### Design input needed: empty-backdrop presets (B-011)
+Data needed from owner: preset guide geometry and camera views. Flow: whether presets apply automatically or only when chosen. "Empty" covers both transparent and solid-colour backdrops (decided).
 
 ## Ready
 
-## In progress
+### B-001.3: Split `editor/main.js` into editor sub-modules
+Type: refactor | Status: ready | Size: L
+What: one step per sub-module, each verified: (a) scenes and persistence, (b) library picker and library switching, (c) inspector incl. audio and bubbles, (d) layers, (e) stage interaction and edit overlays, (f) chrome/layout. Also separate DOM-free sizing/depth logic in `perspective-ui.js` into `guides/`.
+Done when: `main.js` only composes sub-modules; every sub-module has a `SUMMARY.md`; full test suite passes after each step.
+Depends on: B-001.9
 
-## Parked
+### B-014: Layer rename uses the same unsupported prompt
+From: found by agent.
+Type: bug | Status: ready | Size: S
+Modules: `src/editor/` (`rebuildLayersPanel`)
+What: layer renaming uses `window.prompt`, which Electron does not support; reuse the prompt-free rename form from scene renaming.
+Done when: a real desktop interaction renames a layer without `window.prompt`; a regression test is added.
+Depends on: B-001.3 (d)
+
+## In progress
 
 ### B-001: Restructure without changing behavior
 From: owner request to start restructuring before taking on the TODO work.
-Type: refactor | Status: needs-decision | Size: L
-Modules: `src/`, with entry-point impact subject to owner approval
-What: document the current responsibilities, protect existing behavior and extract concerns within current boundaries before cross-module moves.
-Done when: numbered migration steps are verified, remaining boundaries are approved, and the verified structure is recorded in `DECISIONS.md`.
-Needs: decision above for cross-module work | Depends on: none
+Type: refactor | Status: in-progress | Size: L
+Modules: all of `src/`, plus import paths in `scripts/`, `tests/`, `esbuild.config.mjs` and `package.json`
+What: migrate to the approved target map (DECISIONS 2026-12-14) one step at a time: B-001.4 → B-001.9 (done), then B-001.3, then B-001.10.
+Done when: all steps are done, every module has an accurate `SUMMARY.md`, and the final structure is recorded in `DECISIONS.md`.
 
-### B-001.3: Separate editor concerns behind the agreed runtime boundary
-Type: refactor | Status: needs-decision | Size: L
-Modules: `src/` (editor boot, scene storage, inspector, guides and renderer)
-What: migrate scene state/persistence (M), inspector and layers (M), then guide/tool wiring (L), validating each step.
-Done when: tests cover each moved responsibility; editor and wallpaper entry points retain behavior.
-Needs: B-001 architecture approval | Depends on: B-001.2
+### B-001.10: Finish the migration
+Type: refactor | Status: pending | Size: S
+What: check summaries against caps, remove leftovers, update `MAP.md` modules table, record final structure in `DECISIONS.md`.
+Depends on: B-001.3
+
+## Parked
 
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
 Type: design | Status: needs-design | Size: M
-Modules: `src/` (inspector and perspective UI), editor HTML/CSS
+Modules: `src/editor/` (inspector and guide tools), editor HTML/CSS
 What: wire existing guide and selection behavior to owner-specified sections.
 Done when: both sections expose the approved controls and states.
-Needs: section design | Depends on: B-001.3
+Needs: D1, D2 | Depends on: B-001.3
 
 ### B-007: Manage layers and elements
 From TODO: "A section for managing layers and elements, locking, toggling visibility, eetc.,"
 Type: feature | Status: needs-design | Size: L
-Modules: `src/` (scene and layer panel)
-What: expose layer and element management including locking and visibility.
-Done when: approved lock/visibility behavior works in the editor and persistence/export follows the approved semantics.
-Needs: design and behavior for locking, visibility and persistence | Depends on: B-001.3
+Modules: `src/runtime/` (scene state), `src/editor/` (layers)
+What: lock and hide both stage sprites and model parts (Spine slots / Live2D parts). Flags are saved in the scene file; hidden elements still show in exported wallpapers.
+Done when: lock/visibility work in the editor, survive save/reload and scene-file round trip, and exports ignore the hidden flag.
+Needs: D3 for the controls; the state/persistence logic can proceed after B-001.3 | Depends on: B-001.3
 
 ### B-008: Add non-destructive viewer controls and model editing
 From TODO: "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"
 Type: feature | Status: needs-design | Size: L
-Modules: `src/` (renderer, editor interaction, bubble/animation actions)
+Modules: `src/runtime/`, `src/editor/` (stage), `src/viewer/`
 What: inspect without changing scene transforms and edit model appearance/action regions via explicit controls.
 Done when: viewer camera changes leave scene transforms untouched; authored changes follow approved hit and export semantics.
-Needs: design and viewer boundary | Depends on: B-010
+Needs: D4 | Depends on: B-010
 
-### B-009: Author animation sequences and edits
+### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: needs-decision | Size: L
-Modules: `src/` (model playback and scene serialization)
-What: define first-release sequencing and asset-editing support across model runtimes.
-Done when: approved editing and sequencing behaviors round-trip in the selected save format.
-Needs: output format, first-release scope and design | Depends on: B-010
+Type: feature | Status: needs-clarification | Size: L
+Modules: `src/runtime/` (model playback, asset writing), `src/editor/`
+What: first release covers click-triggered sequences and toggling individual model parts (Spine elements), saved by baking into model assets (decided 2026-12-14). Reversing and trimming are deferred.
+Done when: an authored sequence/part toggle saves into the asset and plays back from it.
+Needs: clarification (Live2D scope, in-place vs copy), D5 | Depends on: B-010
 
 ### B-010: Support a standalone Spine viewer
 From TODO: "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
-Type: feature | Status: needs-decision | Size: L
-Modules: proposed viewer entry and existing model runtime (`src/spine-player.js`)
-What: define a shared playback boundary and the standalone distribution target.
-Done when: the approved standalone build opens supported models without starting the scene editor.
-Needs: viewer deployment and ownership decision | Depends on: B-001 architecture approval
+Type: feature | Status: needs-design | Size: L
+Modules: new `src/viewer/` + `viewer.html`, `src/runtime/`, `esbuild.config.mjs`, `scripts/build-pages.mjs`
+What: a browser-only viewer entry in this repo, built and released with the editor (decided 2026-12-14).
+Done when: `viewer.html` opens supported models without starting the scene editor.
+Needs: viewer page layout (part of D4; the runtime boundary is ready since B-001.5) | Depends on: none remaining
 
 ### B-011: Bundle perspective presets for empty backdrops
 From TODO: "Default perspectives bundled in for empty bg scenes."
 Type: feature | Status: needs-design | Size: M
-Modules: `src/` (`effective`, `newScenePerspective`, guide solving)
-What: add approved stage-frame guide presets without replacing hand-authored guides.
-Done when: presets apply under the approved empty-background rules and scene files retain the chosen guides.
-Needs: specific presets and application rules | Depends on: none
+Modules: `src/guides/`, `src/editor/` (`effective`, `newScenePerspective`)
+What: add owner-supplied stage-frame guide presets for transparent and solid-colour backdrops without replacing hand-authored guides.
+Done when: presets apply under the approved rules and scene files retain the chosen guides.
+Needs: preset geometry and application rule | Depends on: B-001.4
 
-### B-014: Layer rename uses the same unsupported prompt
+### B-015: Guide maths returns user-facing text
 From: found by agent.
-Type: bug | Status: parked | Size: S
-Modules: `src/` (`rebuildLayersPanel`)
-What: layer renaming has the same Electron limitation as scene renaming.
-Done when: a real desktop interaction renames a layer without `window.prompt`.
-Needs: none once layer-management scope is approved | Depends on: B-007
+Type: refactor | Status: ready | Size: S
+Modules: `src/guides/` (`POSE_BANDS` labels, `formatHeight`, `formatLength`), `src/editor/` (callers)
+What: the logic module returns display strings. Move the labels and formatting to the editor; `guides/` returns data (band ids, cm values).
+Done when: `guides/` contains no user-facing text and the displayed text is unchanged (perspective specs pass).
+Depends on: B-001.3
 
 ## Done
+
+### B-001.4–B-001.9: Move files into the approved modules
+Type: refactor | Status: done | Size: M
+What: moved files with no code change other than import paths into `src/guides/`, `src/runtime/`, `src/library/`, `src/export/`, `src/wallpaper/` and `src/editor/`. Updated `scripts/`, tests, esbuild entries, the `package.json` files list and path mentions in comments. Each module has a `SUMMARY.md`, and `src/SUMMARY.md` was replaced by them. `LIBRARIES.md` now documents the existing libraries.
+Checked 2026-12-14: build and Chromium suite (67 passed, 3 Electron skipped) after every step; the final full run with Electron under Xvfb passed 70/70; `node scripts/build-pages.mjs` succeeded; `scan-assets` and `export-package` import cleanly in Node. Not checked: `pnpm run dist:win` (Windows installer).
 
 Editor-controls verification (2026-12-14): build succeeded and all 70 Playwright tests passed with Electron enabled under Xvfb.
 

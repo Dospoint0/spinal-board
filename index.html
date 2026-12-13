@@ -49,7 +49,7 @@
         <div id="stage-empty" class="stage-empty hidden"></div>
         <div id="guides-overlay" class="hidden" title="Target wallpaper aspect ratio"></div>
         <!-- Panel tabs: show or hide the top bar, the bottom bar and the
-             settings panel (src/main.js, remembered per screen layout). On
+             settings panel (src/editor/main.js, remembered per screen layout). On
              phones in landscape the board gets the room back; on desktops
              they work the same way. H hides or shows them all. -->
         <nav id="ui-tabs" class="ui-tabs" aria-label="Show or hide editor panels">
@@ -360,7 +360,7 @@
 
   <!-- "No AI-generated assets" statement: shown once per browser on first
        load (localStorage spinalBoard.disclaimerSeen) and reopenable from the
-       Credits dialog. Wired by src/site-chrome.js. -->
+       Credits dialog. Wired by src/editor/site-chrome.js. -->
   <div id="disclaimer-dialog" class="credits disclaimer hidden" role="dialog" aria-modal="true" aria-labelledby="disclaimer-title" aria-describedby="disclaimer-text">
     <div class="credits-panel disclaimer-panel">
       <div class="credits-header">

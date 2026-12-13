@@ -1,7 +1,7 @@
 /**
  * audio-snippet-editor.js — editor-only waveform + trim UI for per-element
  * audio snippets. Wraps wavesurfer.js + its Regions plugin; imported only by
- * the editor entry (src/main.js) — never bundled into the exported wallpaper
+ * the editor entry (src/editor/main.js) — never bundled into the exported wallpaper
  * template (the runtime plays snippets with plain HTMLAudioElement, see
  * SceneController._playSnippet in scene.js).
  *

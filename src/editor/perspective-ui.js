@@ -51,7 +51,7 @@ import {
   CHAR_SCALE_MAX,
   OVERRIDE_MIN,
   OVERRIDE_MAX,
-} from "./perspective.js";
+} from "../guides/perspective.js";
 
 const UNITS_KEY = "spinalBoard.units";
 const PROFILES_KEY = "spinalBoard.characterProfiles";
@@ -207,7 +207,7 @@ function elementTitle(el) {
 
 /**
  * @param {object} ctx
- * @param {import("./scene.js").SceneController} ctx.scene
+ * @param {import("../runtime/scene.js").SceneController} ctx.scene
  * @param {HTMLElement} ctx.stage
  * @param {HTMLCanvasElement} ctx.stageCanvas
  * @param {HTMLElement} ctx.statusEl

@@ -20,13 +20,13 @@
  * NOTES
  *   The editor also owns persistence and boot order; wallpaper entries do not import it.
  */
-import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "./scene.js";
+import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "../runtime/scene.js";
 import { renderSceneList } from "./scene-list.js";
 import { createScaleControl } from "./scale-control.js";
 import { Thumbnailer } from "./thumbnailer.js";
 import { PreviewQueue } from "./preview-queue.js";
-import { loadLibrary } from "./manifest-loader.js";
-import { assetUrl, setLocalAssetSource } from "./asset-source.js";
+import { loadLibrary } from "../library/manifest-loader.js";
+import { assetUrl, setLocalAssetSource } from "../runtime/asset-source.js";
 import {
   droppedLibrary,
   folderPermission,
@@ -37,15 +37,15 @@ import {
   readBrowserLibrary,
   saveBrowserLibrary,
   supportsFolderAccess,
-} from "./browser-library.js";
-import { SPEEDS } from "./spine-player.js";
-import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "./audio.js";
+} from "../library/browser-library.js";
+import { SPEEDS } from "../runtime/spine-player.js";
+import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "../runtime/audio.js";
 import { SnippetWaveform } from "./audio-snippet-editor.js";
 import { initSound, play as playSound, isSfxOn, setSfxOn } from "./sfx.js";
 import { initDisclaimer, initTheme } from "./site-chrome.js";
 import { initPerspective, newScenePerspective, normaliseSettings, validGuideSet } from "./perspective-ui.js";
-import { BUNDLED_CHARACTERS } from "./bundled-library.js";
-import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES, BUBBLE_SAMPLE_TEXT } from "./bubble-config.js";
+import { BUNDLED_CHARACTERS } from "../library/bundled-library.js";
+import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES, BUBBLE_SAMPLE_TEXT } from "../runtime/bubble-config.js";
 
 // The picker's "content folder" control remembers its choice under this key;
 // it is re-applied to the server on every boot BEFORE the manifest is fetched
@@ -54,7 +54,7 @@ const CONTENT_FOLDER_KEY = "lwpg.contentRoot";
 
 // Dynamic manifest: prefers the local server's /api/manifest (scans the
 // current library folder on every request), falls back to the bundled
-// src/manifest.js when there is no server.
+// src/library/manifest.js when there is no server.
 await applyPersistedContentRoot();
 const serverLibrary = await loadLibrary();
 const browserMode = !serverLibrary.live && !window.spinalBoard?.isDesktop;
@@ -242,7 +242,7 @@ const dropOverlay = $("drop-overlay");
 
 const charactersById = scene.charactersById;
 
-/** Perspective tool (src/perspective-ui.js); created at boot, see initPerspectiveTool(). */
+/** Perspective tool (src/editor/perspective-ui.js); created at boot, see initPerspectiveTool(). */
 let persp = null;
 
 /* ------------------------------------------------------------------ *
@@ -2582,7 +2582,7 @@ async function exportCurrentScene() {
     if (browserMode) {
       const missing = rec.state.sprites?.find((s) => !charactersById.has(s.characterId));
       if (missing) throw new Error(`Reconnect the library containing “${missing.characterId}” first.`);
-      const { exportBrowserWallpaper } = await import("./browser-export.js");
+      const { exportBrowserWallpaper } = await import("../export/browser-export.js");
       const bgFile = scene.bgMode === "image" && scene.bgImageBlob
         ? { ...bgBlobInfo(scene.bgImageBlob), data: scene.bgImageBlob } : null;
       const report = await exportBrowserWallpaper({ name: rec.name, scene: rec.state, bgFile, characters: CHARACTERS, assets: localLibrary?.assets });
