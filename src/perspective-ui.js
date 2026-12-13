@@ -14,6 +14,14 @@
  *    are drawn back to front by how near the camera their feet stand, so a
  *    character walking toward the viewer passes in front of the others.
  *
+ * INDEX (by concern)
+ *   newScenePerspective, normaliseSettings, validGuideSet   store guide settings safely
+ *   frame, effective, recompute                             resolve and solve active guides
+ *   applyAuto, applyAll, applyDepthOrder                     size and stack sprites
+ *   setCharScale, syncScaleControl                          map sizing to the inspector
+ *   renderPanel, renderOverlay, syncSpritePanel             display guide controls
+ *   onSceneLoaded, onStageResize, initPerspective           attach to the editor lifecycle
+ *
  * Storage
  *  - Per scene (scene.perspective, saved with the scene): own guides (or null
  *    = use the backdrop's default guides), auto on/off, override, default
@@ -40,7 +48,6 @@ import {
   clampOverride,
   DEFAULT_GUIDE_HEIGHT_CM,
   DEFAULT_CHARACTER_HEIGHT_CM,
-  CHAR_SCALE_MIN,
   CHAR_SCALE_MAX,
   OVERRIDE_MIN,
   OVERRIDE_MAX,
@@ -206,8 +213,7 @@ function elementTitle(el) {
  * @param {HTMLElement} ctx.statusEl
  * @param {HTMLElement} ctx.footerAnchor  element the footer button goes before
  * @param {HTMLElement} ctx.panelAnchor   settings-panel section the sprite section goes after
- * @param {HTMLInputElement} ctx.scaleRange
- * @param {HTMLElement} ctx.scaleValue
+ * @param {(scale:number, options?:object) => void} ctx.renderScale
  * @param {() => any} ctx.getActiveSprite
  * @param {(sprite:any) => void} ctx.pinSprite
  * @param {() => void} ctx.updateEditOverlays
@@ -397,7 +403,9 @@ export function initPerspective(ctx) {
     return true;
   }
 
-  /** Resize one sprite for where its feet stand. Returns true if changed. */
+  /** In: sprite and the current solved perspective.
+   * Out: whether the sprite's layout or relative calibration changed.
+   * Why: depth-based resizing uses the ground anchor without discarding manual scale. */
   function applyAuto(sprite) {
     if (!isAutoFor(sprite)) {
       sprite.perspInvalid = false;
@@ -446,9 +454,9 @@ export function initPerspective(ctx) {
     const moved = Math.abs(x - cfg.x) > 1e-6 || Math.abs(y - cfg.y) > 1e-6;
     const resized = Math.abs(k - 1) > 1e-4;
     if (resized) {
-      cfg.fw = (r.right - r.left) * k / w;
-      cfg.fh = newBoxH / h;
-      cfg.scale = 1;
+      const scale = cfg.scale || 1;
+      cfg.fw = (r.right - r.left) * k / (w * scale);
+      cfg.fh = newBoxH / (h * scale);
     }
     cfg.x = x;
     cfg.y = y;
@@ -555,28 +563,21 @@ export function initPerspective(ctx) {
 
   /* ---------------- scale control (Transform › Scale) ---------------- */
 
+  /** In: sprite to represent; defaults to the current selection.
+   * Out: true when auto-sizing owns the scale; refreshes the transform control.
+   * Why: perspective scale has a different range and a pose description. */
   function syncScaleControl(sprite = ctx.getActiveSprite()) {
-    const { scaleRange, scaleValue } = ctx;
     if (!sprite) return false;
     if (isAutoFor(sprite)) {
-      scaleRange.min = String(CHAR_SCALE_MIN);
-      scaleRange.max = String(CHAR_SCALE_MAX);
-      scaleRange.step = "0.01";
       const s = clampCharScale(sprite.charScale ?? 1);
-      scaleRange.value = String(s);
-      scaleRange.title = "Character scale (0.1–2×) — auto-sized by the perspective guides";
-      scaleValue.textContent = `${s.toFixed(2)}× · ${poseLabel(s)}`;
-      scaleValue.classList.add("pose-scale");
+      ctx.renderScale(s, {
+        max: CHAR_SCALE_MAX,
+        title: "Character scale (0.1–2×) — auto-sized by the perspective guides",
+        pose: poseLabel(s),
+      });
       return true;
     }
-    scaleRange.min = "0.1";
-    scaleRange.max = "5";
-    scaleRange.step = "0.05";
-    scaleRange.title = "Scale the sprite (0.1–5×)";
-    const scale = sprite.model.layoutConfig?.scale ?? 1;
-    scaleRange.value = String(scale);
-    scaleValue.textContent = `${scale.toFixed(2)}×`;
-    scaleValue.classList.remove("pose-scale");
+    ctx.renderScale(sprite.model.layoutConfig?.scale ?? 1);
     return false;
   }
 

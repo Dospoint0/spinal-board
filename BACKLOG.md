@@ -39,57 +39,17 @@ Data available: no image calibration; the guide solver supports stage-relative c
 
 ## Ready
 
-### B-003: Keep scale stable on release
-From TODO: "le resets on releasing element, goes back to 1.00."
-Type: bug | Status: ready | Size: M
-Modules: `src/` (`pinSprite`, `StageRenderer._layoutAll`, `applyAuto`)
-What: preserve the displayed scale when moving/fitting a sprite without changing its rendered footprint.
-Done when: a real pointer drag/release preserves non-default scale and size, including across reload.
-Needs: nothing | Depends on: B-001.2
-
-### B-004: Accept a manually entered scale
-From TODO: "Make scale a manually enterable field as well. prevent reset."
-Type: feature | Status: ready | Size: S
-Modules: `src/`, editor HTML (scale control)
-What: a numeric value uses the same limits and scene persistence as the slider. Commit a valid number, clamp out-of-range input, and restore the current scale for blank input. No scene-format change.
-Done when: manual and perspective scale can be entered and the slider reflects the value.
-Needs: nothing for an unstyled numeric control | Depends on: B-003
-
-### B-005: Keep perspective readouts from moving the scale track
-From TODO: "Also, when using perspectives, scale descripitve text changes dynamically, chaniging the size of the bar, making it difficult to set certain scales."
-Type: bug | Status: ready | Size: S
-Modules: `src/`, editor HTML/CSS (`syncScaleControl`)
-What: decouple the slider width from changes in the pose description.
-Done when: measuring the track before and after crossing a pose band yields the same width.
-Needs: nothing | Depends on: B-004
-
-### B-012: Restore scene renaming
-From TODO: "Scene name editing isnt currently working."
-Type: bug | Status: ready | Size: S
-Modules: `src/` (`rebuildScenesPanel`, `renameScene`)
-What: the existing pencil action must support renaming in Electron, where `window.prompt` is unavailable. Trim input and keep the current name on cancel/blank.
-Done when: interactive rename (not a debug-hook call) persists across reload without relying on `window.prompt`.
-Needs: nothing for an unstyled functional placeholder; final design by owner | Depends on: B-001.2
-
-### B-013: Limit the selection box to the selected element
-From TODO: "The selection box should only appear around selected elements."
-Type: bug | Status: ready | Size: S
-Modules: `src/` (`updateEditOverlays`)
-What: show manipulation controls only for the active sprite, without discarding existing invalid-perspective warnings.
-Done when: selecting a second sprite transfers its edit box, and nonselected sprites have no selection box.
-Needs: nothing | Depends on: B-001.2
-
 ## In progress
+
+## Parked
 
 ### B-001: Restructure without changing behavior
 From: owner request to start restructuring before taking on the TODO work.
-Type: refactor | Status: in-progress | Size: L
+Type: refactor | Status: needs-decision | Size: L
 Modules: `src/`, with entry-point impact subject to owner approval
 What: document the current responsibilities, protect existing behavior and extract concerns within current boundaries before cross-module moves.
 Done when: numbered migration steps are verified, remaining boundaries are approved, and the verified structure is recorded in `DECISIONS.md`.
 Needs: decision above for cross-module work | Depends on: none
-
-## Parked
 
 ### B-001.3: Separate editor concerns behind the agreed runtime boundary
 Type: refactor | Status: needs-decision | Size: L
@@ -155,6 +115,53 @@ Done when: a real desktop interaction renames a layer without `window.prompt`.
 Needs: none once layer-management scope is approved | Depends on: B-007
 
 ## Done
+
+Editor-controls verification (2026-12-14): build succeeded and all 70 Playwright tests passed with Electron enabled under Xvfb.
+
+### B-003: Keep scale stable on release
+From TODO: "le resets on releasing element, goes back to 1.00."
+Type: bug | Status: done | Size: M
+Modules: `src/` (`pinSprite`, `StageRenderer._layoutAll`, `applyAuto`)
+What: preserve the displayed scale when moving/fitting a sprite without changing its rendered footprint.
+Done when: a real pointer drag/release preserves non-default scale and size, including across reload.
+Needs: nothing | Depends on: B-001.2
+Checked 2026-12-14: Pointer drag and reload preserved the 1.35× value and the rendered height.
+
+### B-004: Accept a manually entered scale
+From TODO: "Make scale a manually enterable field as well. prevent reset."
+Type: feature | Status: done | Size: S
+Modules: `src/`, editor HTML (scale control)
+What: a numeric value uses the same limits and scene persistence as the slider. Commit a valid number, clamp out-of-range input, and restore the current scale for blank input. No scene-format change.
+Done when: manual and perspective scale can be entered and the slider reflects the value.
+Needs: nothing for an unstyled numeric control | Depends on: B-003
+Checked 2026-12-14: Typed manual and perspective values synced to the slider; blank and out-of-range input were checked.
+
+### B-005: Keep perspective readouts from moving the scale track
+From TODO: "Also, when using perspectives, scale descripitve text changes dynamically, chaniging the size of the bar, making it difficult to set certain scales."
+Type: bug | Status: done | Size: S
+Modules: `src/`, editor HTML/CSS (`syncScaleControl`)
+What: decouple the slider width from changes in the pose description.
+Done when: measuring the track before and after crossing a pose band yields the same width.
+Needs: nothing | Depends on: B-004
+Checked 2026-12-14: The previous pose change shrank the range by 114 CSS px; the updated track kept its width and horizontal position.
+
+### B-012: Restore scene renaming
+From TODO: "Scene name editing isnt currently working."
+Type: bug | Status: done | Size: S
+Modules: `src/` (`rebuildScenesPanel`, `renameScene`)
+What: the existing pencil action must support renaming in Electron, where `window.prompt` is unavailable. Trim input and keep the current name on cancel/blank.
+Done when: interactive rename (not a debug-hook call) persists across reload without relying on `window.prompt`.
+Needs: nothing for an unstyled functional placeholder; final design by owner | Depends on: B-001.2
+Checked 2026-12-14: The native HTML placeholder form saved a trimmed name with `window.prompt` unavailable; reload and Escape cancellation were checked.
+
+### B-013: Limit the selection box to the selected element
+From TODO: "The selection box should only appear around selected elements."
+Type: bug | Status: done | Size: S
+Modules: `src/` (`updateEditOverlays`)
+What: show manipulation controls only for the active sprite, without discarding existing invalid-perspective warnings.
+Done when: selecting a second sprite transfers its edit box, and nonselected sprites have no selection box.
+Needs: nothing | Depends on: B-001.2
+Checked 2026-12-14: Adding and selecting a second sprite transferred the edit box; the perspective-warning regression still passes.
 
 ### B-001.2: Extract scene-list rendering within `src/`
 Type: refactor | Status: done | Size: S

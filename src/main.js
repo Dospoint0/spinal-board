@@ -5,6 +5,7 @@
  *   indexPickerFolders, buildPicker, openPicker   navigate the model library
  *   switchLibrary, switchBrowserLibrary          load a mounted or local library
  *   syncControlsToActive, rebuildAudioPanel       sync the sprite inspector
+ *   setSpriteScale                               apply and persist a scale edit
  *   initBubbleControls, rebuildLayersPanel        edit click bubbles and layers
  *   readScenes, writeScenes, switchScene          store and apply scene snapshots
  *   createNewScene, renameScene, deleteScene       manage named scenes
@@ -21,6 +22,7 @@
  */
 import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "./scene.js";
 import { renderSceneList } from "./scene-list.js";
+import { createScaleControl } from "./scale-control.js";
 import { Thumbnailer } from "./thumbnailer.js";
 import { PreviewQueue } from "./preview-queue.js";
 import { loadLibrary } from "./manifest-loader.js";
@@ -138,7 +140,7 @@ const panelOpen = $("panel-open");
 const panelEmpty = $("panel-empty");
 const panelContent = $("panel-content");
 const scaleRange = $("scale-range");
-const scaleValue = $("scale-value");
+const scaleControl = createScaleControl(scaleRange, $("scale-number"), $("scale-value"));
 const opacityRange = $("opacity-range");
 const opacityValue = $("opacity-value");
 const tintColor = $("tint-color");
@@ -263,7 +265,10 @@ scene.on("spriteRemoved", (sprite) => {
   refreshPickerCells();
 });
 
-scene.on("activeChanged", () => syncControlsToActive());
+scene.on("activeChanged", () => {
+  syncControlsToActive();
+  if (editMode) updateEditOverlays();
+});
 
 scene.on("status", (sprite, msg) => {
   if (sprite.id === scene.activeSpriteId) statusEl.textContent = msg;
@@ -273,6 +278,7 @@ scene.on("animationsChanged", (sprite, names, selected) => {
   if (sprite.id === scene.activeSpriteId) {
     onActiveAnimationsChanged(sprite, names, selected, { forceDefault: true });
     if (sprite.bubble) populateBubbleBones(sprite); // bones are known once loaded
+    if (editMode) requestAnimationFrame(updateEditOverlays); // fitting completes after this event
   }
 });
 
@@ -716,6 +722,9 @@ async function uploadCustomAudio(sprite, file) {
  * Header controls (bound to the active sprite)
  * ------------------------------------------------------------------ */
 
+/** In: current scene selection and model state from the editor scope.
+ * Out: no return value; refreshes the inspector controls.
+ * Why: each selection has its own playback, transform and appearance settings. */
 function syncControlsToActive() {
   const sprite = getActiveSprite();
   if (!sprite) {
@@ -756,12 +765,9 @@ function syncControlsToActive() {
   }
   speedSelect.value = String(sprite.model.speed);
   loopCheck.checked = sprite.model.loop;
-  // With perspective auto-sizing the Scale slider edits the character scale.
-  if (!persp?.syncScaleControl(sprite)) {
-    const scale = sprite.model.layoutConfig?.scale ?? 1;
-    scaleRange.value = String(scale);
-    scaleValue.textContent = `${scale.toFixed(2)}×`;
-  }
+  // With perspective auto-sizing both Scale inputs edit the character scale.
+  if (persp) persp.syncScaleControl(sprite);
+  else scaleControl.render(sprite.model.layoutConfig?.scale ?? 1);
   persp?.syncSpritePanel();
   opacityRange.value = String(Math.round(sprite.opacity * 100));
   opacityValue.textContent = `${Math.round(sprite.opacity * 100)}%`;
@@ -2415,6 +2421,9 @@ async function loadExamples() {
   } catch {}
 }
 
+/** In: scene, stage and inspector elements from the editor scope.
+ * Out: no return value; initializes the editor's perspective controller.
+ * Why: the tool needs the active scene without owning editor boot or persistence. */
 function initPerspectiveTool() {
   persp = initPerspective({
     scene,
@@ -2423,8 +2432,7 @@ function initPerspectiveTool() {
     statusEl,
     footerAnchor: guidesSelect.closest("label"),
     panelAnchor: scaleRange.closest("section"),
-    scaleRange,
-    scaleValue,
+    renderScale: scaleControl.render,
     getActiveSprite,
     pinSprite,
     updateEditOverlays,
@@ -2854,7 +2862,9 @@ function canvasSize() {
   };
 }
 
-/** Freeze a sprite's current position + size as canvas fractions. */
+/** In: sprite with a rendered model and mutable layout configuration.
+ * Out: no return value; stores position and unscaled bounds as canvas fractions.
+ * Why: drag/resize must keep the rendered footprint without consuming the scale multiplier. */
 function pinSprite(sprite) {
   const { w, h } = canvasSize();
   const r = sprite.model.modelRect(w, h);
@@ -2865,9 +2875,9 @@ function pinSprite(sprite) {
   const cx = (r.left + r.right) / (2 * w);
   cfg.x = sprite.model.mirror ? 1 - cx : cx;
   cfg.y = (r.top + r.bottom) / (2 * h);
-  cfg.fw = (r.right - r.left) / w;
-  cfg.fh = (r.bottom - r.top) / h;
-  cfg.scale = 1; // size is now captured by fw/fh
+  const scale = cfg.scale || 1;
+  cfg.fw = (r.right - r.left) / (w * scale);
+  cfg.fh = (r.bottom - r.top) / (h * scale);
 }
 
 function ensureEditOverlay(sprite) {
@@ -2918,18 +2928,22 @@ function ensureEditOverlay(sprite) {
   return ov;
 }
 
+/** In: current stage geometry, selection and perspective warnings from editor state.
+ * Out: no return value; updates stage overlays.
+ * Why: only the selected sprite gets edit affordances, but invalid perspective still needs feedback. */
 function updateEditOverlays() {
   const { w, h } = canvasSize();
   const preview = document.body.classList.contains("preview");
   for (const sprite of scene.sprites.values()) {
-    if (!editMode && (!sprite.perspInvalid || preview)) {
+    const selected = editMode && sprite.id === scene.activeSpriteId;
+    if (preview || (!selected && !sprite.perspInvalid)) {
       sprite.overlay?.remove();
       sprite.overlay = null;
       continue;
     }
     const r = sprite.model.modelRect(w, h);
     const ov = ensureEditOverlay(sprite);
-    ov.classList.toggle("warning-only", !editMode);
+    ov.classList.toggle("warning-only", !selected);
     if (!r) {
       ov.style.display = "none";
       continue;
@@ -2956,7 +2970,9 @@ function setEditMode(on) {
   }
 }
 
-/** Scale the active sprite around its centre (pin + scale fw/fh). */
+/** In: resize factor for the active sprite.
+ * Out: no return value; updates saved stage dimensions or character scale.
+ * Why: keyboard resizing must keep the sprite centered and obey perspective when active. */
 function scaleActiveSprite(factor) {
   const sprite = getActiveSprite();
   if (!sprite) return;
@@ -2966,8 +2982,26 @@ function scaleActiveSprite(factor) {
   }
   pinSprite(sprite);
   const cfg = sprite.model.layoutConfig;
-  cfg.fw = Math.min(5, Math.max(0.05, (cfg.fw ?? 0.2) * factor));
-  cfg.fh = Math.min(5, Math.max(0.05, (cfg.fh ?? 0.2) * factor));
+  const scale = cfg.scale || 1;
+  cfg.fw = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fw ?? 0.2 / scale) * factor));
+  cfg.fh = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fh ?? 0.2 / scale) * factor));
+  scene.stageRenderer.resize();
+  updateEditOverlays();
+  scene.persistStage();
+}
+
+/** In: normalized scale from the transform control.
+ * Out: no return value; updates and persists the active sprite's sizing.
+ * Why: scale edits affect either manual sizing or the perspective height, never both. */
+function setSpriteScale(scale) {
+  const sprite = getActiveSprite();
+  if (!sprite) return;
+  if (persp?.isAutoFor(sprite)) {
+    persp.setCharScale(sprite, scale);
+    return;
+  }
+  sprite.model.layoutConfig.scale = scale;
+  scaleControl.render(scale);
   scene.stageRenderer.resize();
   updateEditOverlays();
   scene.persistStage();
@@ -2977,6 +3011,9 @@ function scaleActiveSprite(factor) {
  * Events
  * ------------------------------------------------------------------ */
 
+/** In: initialized editor DOM and scene controller from the boot scope.
+ * Out: no return value; installs editor interaction handlers.
+ * Why: controls must dispatch changes through the same active scene. */
 function wireEvents() {
   // "Add character" opens the picker in multi-select add/remove mode; the
   // panel's Character control opens it in single-select "change" mode.
@@ -3120,8 +3157,7 @@ function wireEvents() {
       dragState = null;
       resizeState = null;
       scene.persistStage();
-      // Pinning a sprite captures its size (scale resets to 1) — refresh the
-      // panel's scale slider and the overlays.
+      // Refresh the inspector after either manual or perspective resizing.
       syncControlsToActive();
       updateEditOverlays();
     }
@@ -3197,20 +3233,7 @@ function wireEvents() {
     scene.persistStage();
   });
 
-  scaleRange.addEventListener("input", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    const v = Number(scaleRange.value);
-    if (persp?.isAutoFor(sprite)) {
-      persp.setCharScale(sprite, v);
-      return;
-    }
-    sprite.model.layoutConfig.scale = v;
-    scaleValue.textContent = `${v.toFixed(2)}×`;
-    scene.stageRenderer.resize();
-    updateEditOverlays();
-    scene.persistStage();
-  });
+  scaleControl.listen(setSpriteScale);
 
   tintColor.addEventListener("input", () => {
     const sprite = getActiveSprite();

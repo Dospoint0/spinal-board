@@ -33,7 +33,8 @@ test("height posts size sprites by depth, keep their feet fixed, and flag the sk
   expect(boxHeight(farther)).toBeLessThan(boxHeight(before));
 
   await page.locator("#scale-range").fill("0.5");
-  await expect(page.locator("#scale-value")).toHaveText("0.50× · sitting");
+  await expect(page.locator("#scale-number")).toHaveValue("0.50");
+  await expect(page.locator("#scale-value")).toHaveText("sitting");
   const sitting = await boxOfActive(page);
   expect(sitting.bottom).toBeCloseTo(farther.bottom, 1);
   expect(boxHeight(sitting)).toBeCloseTo(boxHeight(farther) * .5, 1);

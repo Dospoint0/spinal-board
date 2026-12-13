@@ -2440,12 +2440,15 @@ button.danger {
   margin-top: 6px;
 }
 
-#scale-value.pose-scale {
-  min-width: 0;
-  white-space: normal;
+#scale-number {
+  inline-size: 8ch;
 }
 
 /* Feet above the horizon: the size is kept and the sprite flagged. */
+.edit-overlay.warning-only {
+  border-color: transparent;
+}
+
 .edit-overlay.warning-only > * {
   display: none;
 }

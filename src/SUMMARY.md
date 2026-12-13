@@ -12,7 +12,8 @@ How it works: the editor coordinates a `SceneController` and browser controls. B
 | File | Holds |
 |---|---|
 | `main.js` | Editor boot, selection and stage interaction, scene persistence, library picker, inspector and export wiring |
-| `scene-list.js` | Named-scene list rendering and action controls |
+| `scene-list.js` | Named-scene list and prompt-free rename form |
+| `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `scene.js`, `spine-player.js`, `live2d.js`, `sprite-adapters.js`, `runtime-loader.js` | Scene controller and model rendering |
 | `perspective.js`, `perspective-ui.js` | Guide solving, stage calibration, automatic sizing and depth order |
 | `library-scan.js`, `browser-library.js`, `asset-source.js`, `manifest*.js`, `bundled-library.js` | Library inventory and asset resolution |
@@ -34,6 +35,8 @@ Root HTML/CSS, bundled assets and animation runtimes, and optionally local serve
 ## Gotchas
 - Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
+- Pinned `fw`/`fh` exclude the multiplier in `scale`; store unscaled bounds when freezing rendered dimensions.
+- Electron does not support `window.prompt`; scene rename uses the same HTML form on desktop and web.
 
 ## Tests
 `tests/e2e/`; run `pnpm test` after building.

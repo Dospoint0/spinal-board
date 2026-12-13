@@ -9,6 +9,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Run: `pnpm run serve` (local editor) or `pnpm run electron` (desktop), after building
 - Build static site: `node scripts/build-pages.mjs`
 - Test all: `pnpm test` | one spec: `pnpm exec playwright test tests/e2e/scenes.spec.js`; build first and install Chromium with `PLAYWRIGHT_BROWSERS_PATH=.pw-browsers pnpm exec playwright install chromium` if missing
+- Include Electron tests (headless Linux): `RUN_ELECTRON=1 LWPG_ELECTRON_NO_SANDBOX=1 xvfb-run -a pnpm test` with Electron and Xvfb installed
 - Lint / format: not configured; whitespace check: `git diff --check`
 
 ## Modules

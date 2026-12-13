@@ -1,6 +1,10 @@
-import { assetUrl } from "./asset-source.js";
 /**
- * Spine rendering for the viewer.
+ * spine-player.js: model playback and shared-canvas rendering.
+ *
+ * INDEX (by concern)
+ *   SpineModel   load and render one Spine, Live2D or media sprite
+ *   SpinePlayer  render an offscreen thumbnail
+ *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
  *                    GL, no render loop: it renders into a SceneRenderer
@@ -17,11 +21,12 @@ import { assetUrl } from "./asset-source.js";
  *                    auto re-fit when sprites are added or removed.
  *
  * Runtime selection: the bundled runtimes are spine-webgl 3.7.94
- * (window.spine37), 3.8.95 (window.spine38), 4.0.31 (window.spine40) and
- * 4.1.56 (window.spine41); each skeleton — binary .skel or JSON, detected by
+ * (window.spine37), 3.8.95 (window.spine38), 4.0.31 (window.spine40),
+ * 4.1.56 (window.spine41) and 4.2.120 (window.spine42); each skeleton — binary .skel or JSON, detected by
  * content sniffing — is decoded by the runtime matching its version header,
  * and each runtime gets its own SceneRenderer on the shared WebGL context.
  */
+import { assetUrl } from "./asset-source.js";
 import {
   detectSkeleton,
   pickRuntime,
@@ -1357,8 +1362,10 @@ export class StageRenderer {
   }
 
   /**
-   * Position every model. There is NO automatic equal-width row and NO
-   * automatic re-fit: a sprite that has never been touched is given ONE
+   * In: stage canvas and the models' layout configurations.
+   * Out: no return value; positions model cameras and freezes the first fit.
+   * Why: canvas resizes and other sprites must not alter a saved placement.
+   * A sprite that has never been touched is given ONE
    * default centred fit when its bounds first become available, which is then
    * frozen into canvas fractions (x/y centre + fw/fh size) exactly like a
    * user-pinned sprite. From then on (siblings added/removed, window resized)
@@ -1381,15 +1388,15 @@ export class StageRenderer {
       if (!m.skeleton || !m.camera) continue; // still loading — retried on the next resize
       // Never-touched sprite: fit it once to the canvas (the classic
       // single-sprite look), then freeze that fit into fractions.
-      m.layout(w, h, w, h, x * w, y * h, cfg.scale || 1);
+      const scale = cfg.scale || 1;
+      m.layout(w, h, w, h, x * w, y * h, scale);
       const r = m.modelRect(w, h);
       if (r) {
         const cx = (r.left + r.right) / (2 * w);
         cfg.x = m.mirror ? 1 - cx : cx;
         cfg.y = (r.top + r.bottom) / (2 * h);
-        cfg.fw = (r.right - r.left) / w;
-        cfg.fh = (r.bottom - r.top) / h;
-        cfg.scale = 1; // size is now captured by fw/fh
+        cfg.fw = (r.right - r.left) / (w * scale);
+        cfg.fh = (r.bottom - r.top) / (h * scale);
       }
     }
   }
