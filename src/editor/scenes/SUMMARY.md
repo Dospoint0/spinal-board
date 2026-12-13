@@ -19,7 +19,7 @@ How it works: `main.js` calls `createScenes(deps)` once and keeps the result as 
 `src/runtime/` (`MAX_SPRITES`; the `SceneController` passed in), `../perspective-ui.js` (`newScenePerspective`, `normaliseSettings`, `validGuideSet`).
 
 ## Gotchas
-- `loadingScene` blocks auto-saves while a scene is applied; `main.js` also sets it during a transient library switch, which is why it stays in `main.js`.
+- `loadingScene` blocks auto-saves while a scene is applied; the picker sub-module also sets it during a transient library switch, which is why it stays in `main.js`.
 - `writeScenes` always stores `currentSceneId` as `current`; never set `scenesData.current` directly.
 - Examples are seeded once per browser (`spinalBoard.examplesSeeded`); ones whose characters are missing wait for a later boot.
 - `main.js` must create the factory before boot (`initScenes`) and before `wireEvents`; `ANIME_BACKDROP_PREFIX` and `blobToBase64` are declared above that call.

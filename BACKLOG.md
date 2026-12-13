@@ -29,6 +29,7 @@ What: one step per sub-module, each verified: (a) scenes and persistence, (b) li
 Done when: `main.js` only composes sub-modules; every sub-module has a `SUMMARY.md`; full test suite passes after each step.
 Depends on: B-001.9
 Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factory pattern); main.js 3763 → 3416 lines; full Electron run 70/70.
+(b) done 2026-12-14: `src/editor/picker/` (picker, previews, library bar/switch/boot, folder drop; thumbnailer and preview-queue moved in); main.js → 2494 lines; full Electron run 70/70.
 
 ### B-014: Layer rename uses the same unsupported prompt
 From: found by agent.
@@ -109,6 +110,14 @@ Modules: `src/guides/` (`POSE_BANDS` labels, `formatHeight`, `formatLength`), `s
 What: the logic module returns display strings. Move the labels and formatting to the editor; `guides/` returns data (band ids, cm values).
 Done when: `guides/` contains no user-facing text and the displayed text is unchanged (perspective specs pass).
 Depends on: B-001.3
+
+### B-016: Picker thumbnails call private `SpinePlayer` methods
+From: found by agent (B-001.3b).
+Type: refactor | Status: needs-decision | Size: S
+Modules: `src/editor/picker/thumbnailer.js`, `src/runtime/spine-player.js`
+What: `Thumbnailer` calls `_render` and `_disposeModel`, which are not in the runtime's public interface. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
+Done when: the editor uses only runtime public interfaces; picker specs pass.
+Needs: decision (runtime interface change) | Depends on: none
 
 ## Done
 

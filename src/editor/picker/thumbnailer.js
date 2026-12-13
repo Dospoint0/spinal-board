@@ -10,14 +10,17 @@
  * the picker grid fills in as thumbnails complete. Failed characters are
  * cached as null so they are not retried.
  */
-import { SpinePlayer } from "../runtime/spine-player.js";
-import { defaultVariant } from "../runtime/scene.js";
+import { SpinePlayer } from "../../runtime/spine-player.js";
+import { defaultVariant } from "../../runtime/scene.js";
 import { PreviewQueue } from "./preview-queue.js";
 
 const THUMB_W = 256;
 const THUMB_H = 320;
 
 export class Thumbnailer extends PreviewQueue {
+  /** In: charactersById (live id -> character Map), onThumbnail(id, url|null).
+   * Out: a queue that renders Spine previews.
+   * Why: the Map is live, so a library switch needs no new instance. */
   constructor(charactersById, onThumbnail) {
     super(onThumbnail);
     this.charactersById = charactersById;
@@ -25,6 +28,8 @@ export class Thumbnailer extends PreviewQueue {
     this.player = null;
   }
 
+  /** In: character id. Out: Promise<PNG data URL | null>.
+   * Why: a real render of the default variant shows what will appear on stage. */
   async _renderOne(id) {
     // Loose Spine skeletons may not have a named "normal" variant.
     const char = this.charactersById.get(id);
@@ -40,6 +45,8 @@ export class Thumbnailer extends PreviewQueue {
     }
   }
 
+  /** In: none. Out: no return value; creates the shared canvas and player once.
+   * Why: one WebGL context serves every preview. */
   _ensureCanvas() {
     if (this.canvas) return;
     this.canvas = document.createElement("canvas");

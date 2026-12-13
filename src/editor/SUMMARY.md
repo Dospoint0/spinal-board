@@ -1,7 +1,7 @@
 # src/editor/
 Responsible for: the scene editor UI: library picker, named scenes, sprite inspector, layers, bubbles, audio clipping, guide tools, stage interaction, export wiring and editor chrome.
 Not responsible for: playback (`src/runtime/`), library scanning (`src/library/`), guide maths (`src/guides/`), packaging (`src/export/`).
-How it works: `main.js` boots the editor (library first, then scenes), creates a `SceneController` and wires every control. It is being split into sub-modules (BACKLOG B-001.3); its file index lists the current concerns.
+How it works: `main.js` boots the editor (library first, then scenes), creates a `SceneController`, creates the sub-modules and wires every control. It is being split into sub-modules (BACKLOG B-001.3); its file index lists the current concerns.
 
 ## Public interface (other modules may call only these)
 - Bundle entry `main.js` (dist/editor/editor.js, loaded by `index.html` and `editor.html`)
@@ -11,10 +11,10 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 | File | Holds |
 |---|---|
 | `main.js` | Editor boot and all editor wiring not yet split out |
+| `picker/` | Sub-module: library picker, card previews, library bar, library switching and library boot steps (see `picker/SUMMARY.md`) |
 | `scenes/` | Sub-module: named scenes, scene files, examples, scene list (see `scenes/SUMMARY.md`) |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `perspective-ui.js` | Guide panel, stage calibration, automatic sizing and depth order |
-| `thumbnailer.js`, `preview-queue.js` | Picker previews |
 | `audio-snippet-editor.js` | Waveform trim UI (wavesurfer.js) |
 | `sfx.js` | Editor UI sounds |
 | `site-chrome.js` | Colour theme switch and the no-AI-assets disclaimer |
@@ -29,7 +29,7 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 - Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
 - Electron does not support `window.prompt`; use HTML forms (as `scenes/scene-list.js` does).
-- Sub-modules export a factory (`createScenes(deps)`) and never import `main.js`; state other concerns share stays in `main.js` and is passed as get/set accessors.
+- Sub-modules export a factory (`createScenes(deps)`, `createPicker(deps)`) and never import `main.js`; state other concerns share stays in `main.js` and is passed as get/set accessors. Steps that must run before a factory exists (library boot) are plain exported functions.
 - `perspective-ui.js` mixes DOM and sizing logic; separating it is part of B-001.3.
 
 ## Tests

@@ -2,7 +2,7 @@ import { test, expect } from "playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { scanContentRoot } from "../../scripts/scan-assets.mjs";
-import { PreviewQueue } from "../../src/editor/preview-queue.js";
+import { PreviewQueue } from "../../src/editor/picker/preview-queue.js";
 
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8AARIQYGRhA3X8ABQACHqv7TQAAAABJRU5ErkJggg==",

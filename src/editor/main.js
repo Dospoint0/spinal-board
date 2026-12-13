@@ -2,8 +2,10 @@
  * main.js: coordinate scene editing and connect the editor to scene playback.
  *
  * INDEX (by concern)
- *   indexPickerFolders, buildPicker, openPicker   navigate the model library
- *   switchLibrary, switchBrowserLibrary          load a mounted or local library
+ *   LIBRARY, CHARACTERS                          library loaded at boot (./picker/library-boot.js)
+ *   libraryPicker                                wire the picker sub-module (./picker/)
+ *   changeActiveSpriteCharacter, toggleSprite     what a picker card click does to the stage
+ *   updateStageEmpty                             empty-stage guide
  *   syncControlsToActive, rebuildAudioPanel       sync the sprite inspector
  *   setSpriteScale                               apply and persist a scale edit
  *   initBubbleControls, rebuildLayersPanel        edit click bubbles and layers
@@ -21,21 +23,15 @@
 import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "../runtime/scene.js";
 import { createScenes } from "./scenes/scenes.js";
 import { createScaleControl } from "./scale-control.js";
-import { Thumbnailer } from "./thumbnailer.js";
-import { PreviewQueue } from "./preview-queue.js";
-import { loadLibrary } from "../library/manifest-loader.js";
-import { assetUrl, setLocalAssetSource } from "../runtime/asset-source.js";
+import { createPicker } from "./picker/picker.js";
 import {
-  droppedLibrary,
-  folderPermission,
-  folderSelection,
-  libraryFiles,
-  pickFolderLibrary,
-  prepareBrowserLibrary,
-  readBrowserLibrary,
-  saveBrowserLibrary,
-  supportsFolderAccess,
-} from "../library/browser-library.js";
+  applyPersistedContentRoot,
+  libraryCharacters,
+  LIBRARY_SWITCHED_KEY,
+  restoreBrowserLibrary,
+} from "./picker/library-boot.js";
+import { loadLibrary } from "../library/manifest-loader.js";
+import { assetUrl } from "../runtime/asset-source.js";
 import { SPEEDS } from "../runtime/spine-player.js";
 import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "../runtime/audio.js";
 import { SnippetWaveform } from "./audio-snippet-editor.js";
@@ -45,82 +41,21 @@ import { initPerspective } from "./perspective-ui.js";
 import { BUNDLED_CHARACTERS } from "../library/bundled-library.js";
 import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES, BUBBLE_SAMPLE_TEXT } from "../runtime/bubble-config.js";
 
-// The picker's "content folder" control remembers its choice under this key;
-// it is re-applied to the server on every boot BEFORE the manifest is fetched
-// so the library reflects the folder the user last chose.
-const CONTENT_FOLDER_KEY = "lwpg.contentRoot";
-
 // Dynamic manifest: prefers the local server's /api/manifest (scans the
 // current library folder on every request), falls back to the bundled
-// src/library/manifest.js when there is no server.
+// src/library/manifest.js when there is no server. The remembered content
+// folder is applied first so the manifest describes it.
 await applyPersistedContentRoot();
 const serverLibrary = await loadLibrary();
 const browserMode = !serverLibrary.live && !window.spinalBoard?.isDesktop;
 let localLibrary = null;
-let libraryThisTabOnly = false;
 // A remembered folder the browser needs permission for again (asked on a click).
 let folderNeedsPermission = null;
 // Why a remembered library could not be opened (e.g. the folder was moved).
 let libraryRestoreError = null;
-if (browserMode) {
-  try {
-    const record = await readBrowserLibrary();
-    if (record?.handle && (await folderPermission(record.handle)) !== "granted") {
-      folderNeedsPermission = record;
-    } else if (record) {
-      localLibrary = await prepareBrowserLibrary(await libraryFiles(record));
-    }
-  } catch (error) {
-    console.warn("Could not restore the browser library:", error);
-    libraryRestoreError = error?.name === "NotFoundError"
-      ? "Your library folder could not be found. It may have been moved, renamed or deleted."
-      : `Your library could not be opened (${error?.message || error}).`;
-  }
-  setLocalAssetSource(localLibrary?.assets);
-}
+if (browserMode) ({ localLibrary, folderNeedsPermission, libraryRestoreError } = await restoreBrowserLibrary());
 let LIBRARY = localLibrary || serverLibrary;
-let CHARACTERS = libraryCharacters(LIBRARY);
-
-function libraryCharacters(library) {
-  return browserMode
-    ? [...library.characters.filter((c) => !BUNDLED_CHARACTERS.some((b) => b.id === c.id)), ...BUNDLED_CHARACTERS]
-    : library.characters;
-}
-
-// Native abilities offered by the desktop app's preload (electron/
-// preload.cjs); absent in the browser build.
-const desktopBridge = window.spinalBoard?.isDesktop ? window.spinalBoard : null;
-
-function folderLabel(name) {
-  return name.replace(/[_-]+/g, " ").trim().replace(/\b\w/g, (ch) => ch.toUpperCase()) || name;
-}
-
-// Reconstruct placement from the scanner. Older bundled manifests may only
-// carry `tab`/`subtab` (or neither); keep those usable as well.
-function getPickerFolder(siblings, name, parent = null) {
-  if (!siblings.has(name)) {
-    const label = folderLabel(name);
-    siblings.set(name, {
-      name, label, parent, children: new Map(),
-      path: parent ? `${parent.path} / ${label}` : label,
-    });
-  }
-  return siblings.get(name);
-}
-
-const pickerRoots = new Map();
-const assetFolders = new Map();
-function indexPickerFolders() {
-  pickerRoots.clear();
-  assetFolders.clear();
-  for (const c of CHARACTERS) {
-    let folder = getPickerFolder(pickerRoots, c.tab || "library");
-    const path = c.folderPath ?? (c.subtab ? [c.subtab] : []);
-    for (const name of path) folder = getPickerFolder(folder.children, name, folder);
-    assetFolders.set(c.id, folder);
-  }
-}
-const sortedPickerFolders = (folders) => [...folders.values()].sort((a, b) => a.name.localeCompare(b.name));
+let CHARACTERS = libraryCharacters(LIBRARY, browserMode);
 
 const $ = (id) => document.getElementById(id);
 
@@ -212,31 +147,7 @@ const stageCanvas = $("stage-canvas");
 const scene = new SceneController(stageCanvas, stage, CHARACTERS);
 
 const picker = $("picker");
-const pickerSearch = $("picker-search");
-const pickerZoom = $("picker-zoom");
-const pickerTabs = $("picker-tabs");
-const pickerBreadcrumbs = $("picker-breadcrumbs");
-const pickerSubtabs = $("picker-subtabs");
-const pickerGrids = $("picker-grids");
-const pickerGrid = $("picker-grid");
-const pickerEmpty = $("picker-empty");
-const pickerStatus = $("picker-status");
-const pickerClose = $("picker-close");
-
-// Content-folder control (the picker can repoint the library at another
-// folder at runtime; the server root is switched via /api/content).
-const pickerFolderBtn = $("picker-folder-btn");
-const pickerPathBtn = $("picker-path-btn");
-const pickerFolderRow = $("picker-folder-row");
-const pickerFolderInput = $("picker-folder-input");
-const pickerFolderApply = $("picker-folder-apply");
-const pickerFolderReset = $("picker-folder-reset");
-const pickerFolderStatus = $("picker-folder-status");
-const pickerLibraryPath = $("picker-library-path");
-const pickerLibraryWarn = $("picker-library-warn");
-const pickerWarnings = $("picker-warnings");
 const stageEmpty = $("stage-empty");
-const dropOverlay = $("drop-overlay");
 
 const charactersById = scene.charactersById;
 
@@ -250,7 +161,7 @@ let persp = null;
 scene.on("spriteAdded", () => {
   playSound("add");
   updateSpriteCounter();
-  refreshPickerCells();
+  libraryPicker.refreshPickerCells();
 });
 
 scene.on("spriteRemoved", (sprite) => {
@@ -260,7 +171,7 @@ scene.on("spriteRemoved", (sprite) => {
     sprite.overlay = null;
   }
   updateSpriteCounter();
-  refreshPickerCells();
+  libraryPicker.refreshPickerCells();
 });
 
 scene.on("activeChanged", () => {
@@ -1095,749 +1006,66 @@ function rebuildLayersPanel() {
 }
 
 /* ------------------------------------------------------------------ *
- * Character picker: folder navigation, global search, viewport previews.
+ * Library picker and library switching (src/editor/picker/).
+ * The library variables at the top of this file are owned here because the
+ * stage-empty guide, scenes and export read them too; the sub-module reaches
+ * them through the `shared` accessors.
  * ------------------------------------------------------------------ */
 
-const THUMB_W = 256;
-const THUMB_H = 320;
-const PREVIEW_MARGIN = 160; // px, prefetch the next row or two while scrolling
-const PICKER_ZOOM_KEY = "spinalBoard.pickerThumbnailSize";
-const gridCells = new Map(); // id -> card plus its folder and search data
-const thumbnailer = new Thumbnailer(charactersById, setCellThumbnail);
-
-/** Renders thumbnails for custom image/video assets (best-effort). */
-class CustomAssetThumbnailer extends PreviewQueue {
-  constructor(onThumbnail) {
-    super(onThumbnail);
-    this.canvas = null;
-  }
-
-  _ensureCanvas() {
-    if (this.canvas) return this.canvas;
-    this.canvas = document.createElement("canvas");
-    this.canvas.width = THUMB_W;
-    this.canvas.height = THUMB_H;
-    this.canvas.style.position = "fixed";
-    this.canvas.style.left = "-10000px";
-    this.canvas.style.top = "0";
-    document.body.appendChild(this.canvas);
-    return this.canvas;
-  }
-
-  async _renderOne(id) {
-    const c = charactersById.get(id);
-    if (!c) return null;
-    const canvas = this._ensureCanvas();
-    const ctx = canvas.getContext("2d");
-    try {
-      const source = c.kind === "video" ? await this._videoFrame(c.url) : await this._image(c.url);
-      if (!source) return null;
-      const w = source.videoWidth || source.naturalWidth || 0;
-      const h = source.videoHeight || source.naturalHeight || 0;
-      if (!w || !h) return null;
-      ctx.clearRect(0, 0, THUMB_W, THUMB_H);
-      const scale = Math.min(THUMB_W / w, THUMB_H / h);
-      const dw = w * scale;
-      const dh = h * scale;
-      ctx.drawImage(source, (THUMB_W - dw) / 2, (THUMB_H - dh) / 2, dw, dh);
-      return canvas.toDataURL("image/png");
-    } catch (err) {
-      console.warn(`[CustomThumbnailer] ${id}: ${err.message}`);
-      return null;
-    }
-  }
-
-  _image(url) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = assetUrl(url);
-    });
-  }
-
-  _videoFrame(url) {
-    return new Promise((resolve) => {
-      const v = document.createElement("video");
-      v.muted = true;
-      v.playsInline = true;
-      v.preload = "auto";
-      v.style.position = "fixed";
-      v.style.left = "-9999px";
-      v.style.width = "2px";
-      v.style.height = "2px";
-      let done = false;
-      const finish = (val) => {
-        if (done) return;
-        done = true;
-        try {
-          v.pause();
-          v.remove();
-        } catch {}
-        resolve(val);
-      };
-      v.addEventListener("error", () => finish(null));
-      v.addEventListener("loadeddata", () => {
-        try {
-          v.currentTime = 0.1;
-        } catch {}
-      });
-      v.addEventListener("seeked", () => finish(v), { once: true });
-      v.addEventListener("loadedmetadata", () => {
-        if (v.videoWidth) setTimeout(() => finish(v), 400);
-      });
-      document.body.appendChild(v);
-      v.src = assetUrl(url);
-      v.load();
-      v.play().catch(() => {});
-      setTimeout(() => finish(null), 4000);
-    });
-  }
-}
-
-const customThumbnailer = new CustomAssetThumbnailer(setCellThumbnail);
-
-// Prefer the user's library on open; bundled examples remain a separate tab.
-let activePickerFolder;
-/** "add" = multi-select add/remove; "change" = replace the active sprite. */
-let pickerMode = "add";
-
-function buildPickerGrid() {
-  const cards = document.createDocumentFragment();
-  for (const c of CHARACTERS) {
-    const folder = assetFolders.get(c.id);
-    const previews = c.kind === "live2d" ? null
-      : ["image", "video", "gif"].includes(c.kind) ? customThumbnailer : thumbnailer;
-    const cell = document.createElement("button");
-    cell.type = "button";
-    cell.className = "picker-cell";
-    cell.dataset.id = c.id;
-    cell.title = `${c.name} — ${folder.path}`;
-
-    const thumb = document.createElement("div");
-    thumb.className = "picker-thumb";
-    const placeholder = document.createElement("div");
-    placeholder.className = "thumb-placeholder";
-    placeholder.textContent = previews ? "…" : "Live2D";
-    placeholder.setAttribute("aria-hidden", "true");
-    thumb.appendChild(placeholder);
-
-    const check = document.createElement("span");
-    check.className = "picker-check";
-    check.textContent = "✓";
-    thumb.appendChild(check);
-
-    const name = document.createElement("div");
-    name.className = "picker-name";
-    name.textContent = c.name;
-
-    const variants = document.createElement("div");
-    variants.className = "picker-variants";
-    if (c.kind === "image") variants.textContent = "image";
-    else if (c.kind === "video") variants.textContent = "video";
-    else if (c.kind === "gif") variants.textContent = "gif";
-    else if (c.kind === "live2d") variants.textContent = c.live2dVersion === 2 ? "cubism 2" : "live2d";
-    else {
-      const n = Object.keys(c.variants || {}).length;
-      variants.textContent = `${n} variant${n === 1 ? "" : "s"}`;
-    }
-
-    const location = document.createElement("div");
-    location.className = "picker-location";
-    location.textContent = folder.path;
-    cell.append(thumb, name, variants, location);
-
-    cell.addEventListener("click", () => onPickerCellClick(c.id));
-    cards.appendChild(cell);
-
-    const text = `${c.id} ${c.name} ${folder.path}`.toLowerCase();
-    const searchText = `${text} ${text.replace(/[_-]+/g, " ")}`;
-    gridCells.set(c.id, { root: cell, placeholder, folder, previews, searchText });
-  }
-  pickerGrid.appendChild(cards);
-}
-
-/** Route a picker-cell click by the current mode. */
-function onPickerCellClick(id) {
-  if (pickerMode === "change") changeActiveSpriteCharacter(id);
-  else toggleSprite(id);
-}
-
-function makeFolderButton(folder, className, onClick) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = className;
-  button.textContent = folder.label;
-  button.setAttribute("aria-label", folder.label);
-  button.title = folder.path;
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-function buildPicker() {
-  indexPickerFolders();
-  activePickerFolder = sortedPickerFolders(pickerRoots).find((folder) => folder.name !== "examples") ?? pickerRoots.get("examples");
-  gridCells.clear();
-  pickerGrid.replaceChildren();
-  pickerTabs.replaceChildren();
-  if (!pickerRoots.size) {
-    pickerGrids.appendChild(buildLibraryEmpty());
-    return;
-  }
-  for (const folder of sortedPickerFolders(pickerRoots)) {
-    const button = makeFolderButton(folder, "picker-tab", () => showPickerFolder(folder));
-    button.dataset.tab = folder.name;
-    pickerTabs.appendChild(button);
-  }
-  buildPickerGrid();
-}
-
-/** True when `folder` is `ancestor` or nested anywhere below it. */
-function folderWithin(folder, ancestor) {
-  for (let f = folder; f; f = f.parent) if (f === ancestor) return true;
-  return false;
-}
-
-/** Folders act as filters: a folder shows every asset nested below it, and
- *  the chip row narrows the view to one subfolder. In a folder without
- *  subfolders the row keeps showing its siblings so the filter can be
- *  switched in one click ("All" returns to the parent). */
-function renderPickerFolders(searching) {
-  const path = [];
-  for (let folder = activePickerFolder; folder; folder = folder.parent) path.unshift(folder);
-
-  for (const button of pickerTabs.children) {
-    const active = !searching && button.dataset.tab === path[0]?.name;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", String(active));
-  }
-
-  pickerBreadcrumbs.replaceChildren();
-  pickerSubtabs.replaceChildren();
-  const showPath = !searching && (path.length > 1 || activePickerFolder?.children.size > 0);
-  pickerBreadcrumbs.classList.toggle("hidden", !showPath);
-  pickerSubtabs.classList.add("hidden");
-  if (!showPath) return;
-
-  for (const folder of path) {
-    if (folder === activePickerFolder) {
-      const current = document.createElement("span");
-      current.textContent = folder.label;
-      current.title = folder.path;
-      current.setAttribute("aria-current", "location");
-      pickerBreadcrumbs.appendChild(current);
-    } else {
-      pickerBreadcrumbs.appendChild(makeFolderButton(folder, "picker-crumb", () => showPickerFolder(folder, true)));
-    }
-  }
-  pickerBreadcrumbs.scrollLeft = pickerBreadcrumbs.scrollWidth;
-
-  const filterBase = activePickerFolder.children.size ? activePickerFolder : activePickerFolder.parent;
-  if (filterBase) {
-    const all = makeFolderButton(filterBase, "picker-tab picker-folder picker-all", () => showPickerFolder(filterBase, true));
-    all.textContent = "All";
-    all.dataset.all = "";
-    all.setAttribute("aria-label", `All of ${filterBase.label}`);
-    all.title = `Everything in ${filterBase.path}`;
-    pickerSubtabs.appendChild(all);
-    for (const child of sortedPickerFolders(filterBase.children)) {
-      const button = makeFolderButton(child, "picker-tab picker-folder", () => showPickerFolder(child, true));
-      button.dataset.subtab = child.name;
-      pickerSubtabs.appendChild(button);
-    }
-    for (const button of pickerSubtabs.children) {
-      const active = button === all ? filterBase === activePickerFolder : button.dataset.subtab === activePickerFolder.name && filterBase !== activePickerFolder;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-pressed", String(active));
-    }
-  }
-  pickerSubtabs.classList.toggle("hidden", !pickerSubtabs.childElementCount);
-}
-
-function showPickerFolder(folder, moveFocus = false) {
-  const previous = activePickerFolder;
-  activePickerFolder = folder;
-  pickerSearch.value = "";
-  applyPickerView();
-  if (moveFocus) {
-    const chips = [...pickerSubtabs.children];
-    const backTo = chips.find((child) => previous?.parent === folder && child.dataset.subtab === previous.name);
-    (backTo ?? chips.find((child) => child.classList.contains("active")) ?? pickerSubtabs.firstElementChild ?? pickerGrids).focus();
-  }
-}
-
-function applyPickerView() {
-  const terms = pickerSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const searching = terms.length > 0;
-  pickerGrid.classList.toggle("searching", searching);
-  renderPickerFolders(searching);
-  fitPickerStrips();
-  resetPickerPreviews();
-
-  let count = 0;
-  pickerGrids.scrollTop = 0;
-  for (const [id, cell] of gridCells) {
-    const visible = searching ? terms.every((term) => cell.searchText.includes(term)) : folderWithin(cell.folder, activePickerFolder);
-    cell.root.style.display = visible ? "" : "none";
-    if (!visible) continue;
-    count++;
-    if (cell.previews && cell.previews.get(id) === undefined) pickerPreviewObserver.observe(cell.root);
-  }
-  refreshPickerCells();
-  pickerEmpty.hidden = !pickerRoots.size || count > 0;
-  pickerEmpty.textContent = searching ? "No assets match your search." : "This folder has no assets.";
-
-  if (!pickerRoots.size) {
-    pickerStatus.textContent = "No assets found.";
-  } else if (pickerMode === "change") {
-    const active = scene.getActiveSprite();
-    const activeName = charactersById.get(active?.characterId)?.name ?? "the current element";
-    pickerStatus.textContent = `Pick a character to replace ${activeName}`;
-  } else {
-    const noun = searching ? "result" : "asset";
-    pickerStatus.textContent = `${count} ${noun}${count === 1 ? "" : "s"}${searching ? " across the library" : ""}`;
-  }
-}
-
-/** Tabs/subtabs: the strips wrap onto up to two rows by default (CSS); when a
- *  strip would need more rows than fit, it is switched (.scroll) to ONE line
- *  that scrolls horizontally, so a huge number of folders never clips or eats
- *  the panel's height. Re-run whenever the strips change or the window
- *  resizes. */
-function fitPickerStrips() {
-  for (const el of [pickerTabs, pickerSubtabs]) {
-    if (el.clientHeight <= 0) continue; // hidden — measured when shown
-    const left = el.scrollLeft;
-    el.classList.remove("scroll");
-    el.classList.toggle("scroll", el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1);
-    el.scrollLeft = left;
-  }
-}
-
-// Observe the scroller, not the window. Initially only the first viewport and
-// its overscan are queued; crossing new rows later replaces stale pending jobs.
-let pickerPreviewFrame = 0;
-const pickerPreviewCandidates = new Set();
-const pickerPreviewObserver = new IntersectionObserver((entries) => {
-  for (const { target, isIntersecting } of entries) {
-    if (isIntersecting) pickerPreviewCandidates.add(target);
-    else pickerPreviewCandidates.delete(target);
-  }
-  schedulePickerPreviews();
-}, { root: pickerGrids, rootMargin: `${PREVIEW_MARGIN}px 0px` });
-
-function resetPickerPreviews() {
-  pickerPreviewObserver.disconnect();
-  pickerPreviewObserver.takeRecords();
-  pickerPreviewCandidates.clear();
-  cancelAnimationFrame(pickerPreviewFrame);
-  pickerPreviewFrame = 0;
-  thumbnailer.setTargets([]);
-  customThumbnailer.setTargets([]);
-}
-
-function schedulePickerPreviews() {
-  if (pickerPreviewFrame || picker.classList.contains("hidden")) return;
-  pickerPreviewFrame = requestAnimationFrame(() => {
-    pickerPreviewFrame = 0;
-    const viewport = pickerGrids.getBoundingClientRect();
-    const targets = [];
-    for (const root of pickerPreviewCandidates) {
-      const rect = root.getBoundingClientRect();
-      // Re-rank even if the observed overscan set didn't change: newly visible
-      // rows should jump ahead of rows that are only near the viewport.
-      const distance = Math.max(0, viewport.top - rect.bottom, rect.top - viewport.bottom);
-      if (rect.height && distance <= PREVIEW_MARGIN) targets.push({ id: root.dataset.id, distance, top: rect.top, left: rect.left });
-    }
-    targets.sort((a, b) => a.distance - b.distance || a.top - b.top || a.left - b.left);
-    thumbnailer.setTargets(targets.filter(({ id }) => gridCells.get(id).previews === thumbnailer).map(({ id }) => id));
-    customThumbnailer.setTargets(targets.filter(({ id }) => gridCells.get(id).previews === customThumbnailer).map(({ id }) => id));
-  });
-}
-
-function setPickerThumbnailSize(value) {
-  // Keep the actual control value as the single source of truth for clamping.
-  pickerZoom.value = value;
-  pickerGrid.style.setProperty("--picker-card-size", `${pickerZoom.value}px`);
-  pickerZoom.setAttribute("aria-valuetext", `${pickerZoom.value} pixels wide`);
-  schedulePickerPreviews();
-}
-
-function setCellThumbnail(id, url) {
-  const cell = gridCells.get(id);
-  if (!cell) return;
-  pickerPreviewObserver.unobserve(cell.root);
-  pickerPreviewCandidates.delete(cell.root);
-  if (url == null) {
-    cell.placeholder.classList.add("failed");
-    cell.placeholder.textContent = "";
-    return;
-  }
-  const img = document.createElement("img");
-  img.alt = ""; // the asset name is already part of the card
-  img.decoding = "async";
-  img.addEventListener("load", () => cell.placeholder.remove(), { once: true });
-  img.src = assetUrl(url);
-  cell.root.querySelector(".picker-thumb").appendChild(img);
-}
-
-function openPicker(mode = "add") {
-  pickerMode = mode === "change" ? "change" : "add";
-  picker.classList.toggle("change-mode", pickerMode === "change");
-  picker.classList.remove("hidden");
-  pickerSearch.value = "";
-  pickerFolderRow.classList.add("hidden"); // fresh open: collapsed path row
-  if (!librarySwitchInProgress) setFolderStatus("");
-  applyPickerView();
-  pickerSearch.focus();
-}
-
-function closePicker() {
-  pickerMode = "add";
-  picker.classList.remove("change-mode");
-  picker.classList.add("hidden");
-  resetPickerPreviews();
-}
-
-/* ------------------------------------------------------------------ *
- * Library folder (runtime switch of the content library)
- *
- * The picker's library bar shows the folder being read and changes it: the
- * native folder dialog in the desktop app, a typed/pasted path in the
- * browser, or a folder dropped onto the window. A candidate folder is
- * scanned first (GET /api/content/preview) so the user learns what was found
- * — or why nothing was — before anything changes. Switching points the
- * server at the folder (POST /api/content), remembers it, and reloads.
- * ------------------------------------------------------------------ */
-
-let librarySwitchInProgress = false;
-
-/** Show a message under the library bar ("" hides it). */
-function setFolderStatus(message, { error = false } = {}) {
-  pickerFolderStatus.textContent = message;
-  pickerFolderStatus.classList.toggle("error", !!error);
-  pickerFolderStatus.classList.toggle("hidden", !message);
-}
-
-function setLibrarySwitchInProgress(busy) {
-  librarySwitchInProgress = busy;
-  for (const b of [pickerFolderBtn, pickerPathBtn, pickerFolderApply, pickerFolderReset]) b.disabled = busy;
-}
-
-/** Fill the library bar from the loaded manifest. */
-function renderLibraryBar() {
-  // LRM marks keep the path's slashes in place inside the RTL (end-visible) box.
-  pickerLibraryPath.textContent = LIBRARY.root
-    ? `\u200e${LIBRARY.root}${libraryThisTabOnly ? " (this tab only)" : ""}\u200e`
-    : folderNeedsPermission
-      ? `${folderNeedsPermission.name} (needs permission)`
-      : (browserMode ? "No local folder selected" : "Built-in list (no library server)");
-  pickerLibraryPath.title = LIBRARY.root ?? folderNeedsPermission?.name ?? "";
-  const n = LIBRARY.warnings.length;
-  pickerLibraryWarn.classList.toggle("hidden", !n);
-  pickerLibraryWarn.textContent = `⚠ ${n} skipped`;
-  pickerWarnings.textContent = LIBRARY.warnings.join("\n");
-  // Without the desktop bridge "Choose folder…" is the path entry itself.
-  pickerPathBtn.classList.toggle("hidden", !desktopBridge);
-  for (const b of [pickerFolderBtn, pickerPathBtn, pickerFolderReset]) b.disabled = !browserMode && !LIBRARY.live;
-  if (browserMode) {
-    pickerFolderReset.textContent = "Clear local library";
-    pickerFolderReset.disabled = !localLibrary && !folderNeedsPermission;
-  }
-}
-
-/** One line on where the static editor keeps the chosen library. */
-function browserLibraryNote() {
-  return supportsFolderAccess()
-    ? "Your files stay where they are. The browser only remembers which folder you chose."
-    : "This browser saves a copy if it fits in site storage. Otherwise, the folder is available only in this tab until you reload.";
-}
-
-/** Primary actions for a remembered folder that needs permission again. */
-function reconnectActions(actions) {
-  const allow = document.createElement("button");
-  allow.type = "button";
-  allow.className = "primary";
-  allow.textContent = `Allow access to “${folderNeedsPermission.name}”`;
-  allow.addEventListener("click", reconnectLibraryFolder);
-  const other = document.createElement("button");
-  other.type = "button";
-  other.textContent = "Choose another folder…";
-  other.addEventListener("click", chooseLibraryFolder);
-  actions.append(allow, other);
-}
-
-/** Plain-language summary of what the scanner looks for. */
-const LIBRARY_HELP = `Spinal Board looks for Spine skeletons (<code>.skel</code> or <code>.json</code> with a matching <code>.atlas</code> and its <code>.png</code> textures — Spine 3.7 to 4.1), Live2D models, images, GIFs and videos.`;
-
-/** The picker body for a library with nothing in it. */
-function buildLibraryEmpty() {
-  const box = document.createElement("div");
-  box.className = "library-empty";
-  if (folderNeedsPermission) {
-    box.innerHTML = `
-      <h2>Reconnect your library</h2>
-      <p>Your browser needs your OK to read <code>${escapeHtml(folderNeedsPermission.name)}</code> again.</p>`;
-    const actions = document.createElement("div");
-    actions.className = "stage-empty-actions";
-    actions.style.justifyContent = "flex-start";
-    reconnectActions(actions);
-    box.appendChild(actions);
-    return box;
-  }
-  const where = LIBRARY.root
-    ? `<p class="library-empty-path">Looking in <code>${escapeHtml(LIBRARY.root)}</code></p>`
-    : "";
-  box.innerHTML = `
-    <h2>No characters found in this library</h2>
-    ${where}
-    <p>${LIBRARY_HELP}</p>
-    <p>Pick the folder you downloaded or extracted — any of these layouts work:</p>
-    <ul>
-      <li>a folder of character folders, e.g. <code>BD2 Spines\\char000101\\char000101.skel</code></li>
-      <li>a single character folder, or a folder with loose <code>.skel</code> + <code>.atlas</code> files</li>
-      <li>a library of tabs, e.g. <code>content\\characters\\…</code> and <code>content\\media\\…</code></li>
-    </ul>`;
-  const actions = document.createElement("div");
-  actions.className = "stage-empty-actions";
-  actions.style.justifyContent = "flex-start";
-  const choose = document.createElement("button");
-  choose.type = "button";
-  choose.className = "primary";
-  choose.textContent = "Choose library folder…";
-  choose.disabled = !browserMode && !LIBRARY.live;
-  choose.addEventListener("click", chooseLibraryFolder);
-  actions.appendChild(choose);
-  box.appendChild(actions);
-  const tip = document.createElement("p");
-  tip.style.marginTop = "12px";
-  tip.textContent = browserMode ? `Choose or drop a folder. ${browserLibraryNote()}` : desktopBridge
-    ? "Tip: you can also drag a folder onto this window."
-    : "Tip: paste the folder's full path — in Windows Explorer, Shift + right-click the folder → “Copy as path”.";
-  box.appendChild(tip);
-  if (LIBRARY.warnings.length) {
-    const warn = document.createElement("pre");
-    warn.className = "picker-warnings";
-    warn.style.border = "none";
-    warn.style.padding = "0";
-    warn.textContent = `Skipped:\n${LIBRARY.warnings.slice(0, 20).join("\n")}${LIBRARY.warnings.length > 20 ? `\n… and ${LIBRARY.warnings.length - 20} more` : ""}`;
-    box.appendChild(warn);
-  }
-  return box;
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-}
-
-/** "Choose folder…": native dialog in the desktop app, path entry otherwise. */
-async function chooseLibraryFolder() {
-  if (librarySwitchInProgress) return;
-  if (picker.classList.contains("hidden")) openPicker("add");
-  if (browserMode) {
-    // Chromium: remember the folder itself. Elsewhere: copy the files in.
-    if (supportsFolderAccess()) switchBrowserLibrary(pickFolderLibrary);
-    else browserFolderInput().click();
-    return;
-  }
-  if (!desktopBridge) {
-    showPathEntry();
-    return;
-  }
-  let dir = null;
-  try {
-    dir = await desktopBridge.pickFolder(LIBRARY.root || "");
-  } catch (err) {
-    setFolderStatus(`Cannot open the folder dialog (${err.message}). Use “Paste path” instead.`, { error: true });
-    return;
-  }
-  if (dir) await switchLibrary(dir);
-}
-
-let folderInput;
-function browserFolderInput() {
-  if (folderInput) return folderInput;
-  folderInput = document.createElement("input");
-  folderInput.type = "file";
-  folderInput.id = "browser-library-folder";
-  folderInput.setAttribute("webkitdirectory", "");
-  folderInput.multiple = true;
-  folderInput.hidden = true;
-  folderInput.addEventListener("change", () => {
-    const record = folderSelection(folderInput.files);
-    folderInput.value = "";
-    if (record.entries.length) switchBrowserLibrary(() => record);
-  });
-  document.body.appendChild(folderInput);
-  return folderInput;
-}
-
-/**
- * Switch the static editor's library. `select` resolves to a record to use,
- * null to clear the library, or undefined when the user cancelled.
- */
-async function switchBrowserLibrary(select) {
-  if (librarySwitchInProgress) return;
-  setLibrarySwitchInProgress(true);
-  setFolderStatus("Scanning local files…");
-  try {
-    const record = await select();
-    if (record === undefined) {
-      setFolderStatus("");
-      return;
-    }
-    const preview = record ? await prepareBrowserLibrary(await libraryFiles(record)) : null;
-    if (preview && !preview.characters.length) {
-      setFolderStatus(`Nothing usable found in ${preview.root}.${preview.warnings.length ? ` ${preview.warnings.slice(0, 3).join("; ")}` : ""}`, { error: true });
-      return;
-    }
-    if (scene.sprites.size && !window.confirm("Change the local library? Characters not in the next library will not be available on the stage.")) {
-      setFolderStatus("");
-      return;
-    }
-    try {
-      await saveBrowserLibrary(record);
-    } catch (error) {
-      if (!preview || error?.name !== "QuotaExceededError") throw error;
-      useTransientLibrary(preview);
-      const message = "Browser storage is full or this library is too large to save. You can use it in this tab, but you'll need to choose it again after reloading.";
-      setFolderStatus(message);
-      statusEl.textContent = message;
-      return;
-    }
-    if (preview) {
-      try { sessionStorage.setItem(LIBRARY_SWITCHED_KEY, `${preview.characters.length} local item(s)`); } catch {}
-    }
-    location.reload();
-  } catch (error) {
-    setFolderStatus(`Could not open the local library: ${error.message}`, { error: true });
-  } finally {
-    setLibrarySwitchInProgress(false);
-    if (!localLibrary && !folderNeedsPermission) pickerFolderReset.disabled = true;
-  }
-}
-
-/** Mount an unsaved library in this document without reloading away its Files. */
-function useTransientLibrary(preview) {
-  namedScenes.saveCurrentSceneState();
-  const current = namedScenes.getCurrentSceneRec();
-  const state = current?.state ?? scene.captureStage();
-  loadingScene = true;
-  try {
-    resetPickerPreviews();
-    thumbnailer.clear();
-    customThumbnailer.clear();
-    scene.resetStage();
-    localLibrary = LIBRARY = preview;
-    libraryThisTabOnly = true;
-    folderNeedsPermission = null;
-    libraryRestoreError = null;
-    setLocalAssetSource(preview.assets);
-    CHARACTERS = libraryCharacters(preview);
-    scene.setCharacters(CHARACTERS);
-    buildPicker();
-    scene.restoreSprites(state);
-  } finally {
-    loadingScene = false;
-  }
-  namedScenes.saveCurrentSceneState();
-  renderLibraryBar();
-  delete stageEmpty.dataset.libraryHasItems;
-  updateStageEmpty();
-  if (!picker.classList.contains("hidden")) openPicker("add");
-}
-
-/** Ask the browser for permission to read the remembered folder again. */
-async function reconnectLibraryFolder() {
-  if (!folderNeedsPermission || librarySwitchInProgress) return;
-  try {
-    const state = await folderPermission(folderNeedsPermission.handle, { request: true });
-    if (state === "granted") {
-      location.reload();
-      return;
-    }
-    const message = `Spinal Board was not allowed to read “${folderNeedsPermission.name}”. Allow access, or choose another folder.`;
-    statusEl.textContent = message;
-    setFolderStatus(message, { error: true });
-  } catch (error) {
-    const message = `Could not reconnect the library (${error.message}). Choose the folder again.`;
-    statusEl.textContent = message;
-    setFolderStatus(message, { error: true });
-  }
-}
-
-function showPathEntry() {
-  pickerFolderRow.classList.remove("hidden");
-  if (!pickerFolderInput.value) pickerFolderInput.value = LIBRARY.root || "";
-  pickerFolderInput.focus();
-  pickerFolderInput.select();
-}
-
-/**
- * Point the library at `dir` ("" = the default folder): preview it, explain
- * an empty result, confirm when the stage would lose characters, then switch
- * and reload.
- */
-async function switchLibrary(dir, { allowEmpty = false } = {}) {
-  if (librarySwitchInProgress) return;
-  setLibrarySwitchInProgress(true);
-  setFolderStatus(dir ? "Scanning folder…" : "");
-  try {
-    const res = await fetch(`api/content/preview?dir=${encodeURIComponent(dir)}`, { cache: "no-store" });
-    const preview = await res.json().catch(() => null);
-    if (!res.ok || !preview) throw new Error(`HTTP ${res.status}`);
-    if (!preview.ok) {
-      setFolderStatus(`Cannot use “${dir}”: ${preview.error}`, { error: true });
-      return;
-    }
-    if (preview.dir === LIBRARY.root) {
-      setFolderStatus(`Already using ${preview.dir}`);
-      return;
-    }
-    if (!preview.items && !allowEmpty) {
-      const why = preview.warnings.length ? `\nSkipped: ${preview.warnings.slice(0, 3).join("; ")}` : "";
-      setFolderStatus(
-        `Nothing usable found in ${preview.dir}.\nSpinal Board needs Spine skeletons (.skel or .json + .atlas + textures), Live2D models, images or videos.${why}`,
-        { error: true }
-      );
-      return;
-    }
-    const tabs = preview.tabs.length;
-    const summary = `${preview.items} item${preview.items === 1 ? "" : "s"}${tabs > 1 ? ` in ${tabs} tabs` : ""}`;
-    if (
-      scene.sprites.size &&
-      !window.confirm(
-        `Use this library folder?\n\n${preview.dir}\n(${summary})\n\nCharacters on the stage that are not in this folder will be removed from the scene.`
-      )
-    ) {
-      setFolderStatus("");
-      return;
-    }
-    const apply = await fetch("api/content", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dir: preview.dir }),
-    });
-    const data = await apply.json().catch(() => null);
-    if (!apply.ok || !data?.ok) {
-      setFolderStatus(`Cannot use that folder: ${data?.error || `HTTP ${apply.status}`}`, { error: true });
-      return;
-    }
-    try {
-      if (dir) localStorage.setItem(CONTENT_FOLDER_KEY, data.dir);
-      else localStorage.removeItem(CONTENT_FOLDER_KEY);
-      sessionStorage.setItem(LIBRARY_SWITCHED_KEY, summary);
-    } catch {}
-    location.reload();
-  } catch (err) {
-    setFolderStatus(`Failed: ${err.message}`, { error: true });
-  } finally {
-    setLibrarySwitchInProgress(false);
-  }
-}
-
-/** Set after a switch so the reloaded editor can confirm what was loaded. */
-const LIBRARY_SWITCHED_KEY = "lwpg.librarySwitched";
+const libraryPicker = createPicker({
+  scene,
+  charactersById,
+  browserMode,
+  shared: {
+    get LIBRARY() { return LIBRARY; },
+    set LIBRARY(value) { LIBRARY = value; },
+    get CHARACTERS() { return CHARACTERS; },
+    set CHARACTERS(value) { CHARACTERS = value; },
+    get localLibrary() { return localLibrary; },
+    set localLibrary(value) { localLibrary = value; },
+    get folderNeedsPermission() { return folderNeedsPermission; },
+    set folderNeedsPermission(value) { folderNeedsPermission = value; },
+    get libraryRestoreError() { return libraryRestoreError; },
+    set libraryRestoreError(value) { libraryRestoreError = value; },
+    get loadingScene() { return loadingScene; },
+    set loadingScene(value) { loadingScene = value; },
+  },
+  scenes: {
+    saveCurrentSceneState: () => namedScenes.saveCurrentSceneState(),
+    getCurrentSceneRec: () => namedScenes.getCurrentSceneRec(),
+  },
+  changeActiveSpriteCharacter,
+  toggleSprite,
+  rebuildStageEmpty: () => {
+    delete stageEmpty.dataset.libraryHasItems;
+    updateStageEmpty();
+  },
+  elements: {
+    picker,
+    pickerSearch: $("picker-search"),
+    pickerZoom: $("picker-zoom"),
+    pickerTabs: $("picker-tabs"),
+    pickerBreadcrumbs: $("picker-breadcrumbs"),
+    pickerSubtabs: $("picker-subtabs"),
+    pickerGrids: $("picker-grids"),
+    pickerGrid: $("picker-grid"),
+    pickerEmpty: $("picker-empty"),
+    pickerStatus: $("picker-status"),
+    pickerClose: $("picker-close"),
+    pickerFolderBtn: $("picker-folder-btn"),
+    pickerPathBtn: $("picker-path-btn"),
+    pickerFolderRow: $("picker-folder-row"),
+    pickerFolderInput: $("picker-folder-input"),
+    pickerFolderApply: $("picker-folder-apply"),
+    pickerFolderReset: $("picker-folder-reset"),
+    pickerFolderStatus: $("picker-folder-status"),
+    pickerLibraryPath: $("picker-library-path"),
+    pickerLibraryWarn: $("picker-library-warn"),
+    pickerWarnings: $("picker-warnings"),
+    dropOverlay: $("drop-overlay"),
+    status: statusEl,
+  },
+});
 
 /** Empty-stage guide: what to do next, depending on the library. */
 function updateStageEmpty() {
@@ -1861,20 +1089,20 @@ function updateStageEmpty() {
   if (folderNeedsPermission) {
     card.innerHTML = `<h2>Welcome back</h2><p>Your browser needs your OK to read <strong></strong> again.</p>`;
     card.querySelector("strong").textContent = folderNeedsPermission.name;
-    reconnectActions(actions);
+    libraryPicker.reconnectActions(actions);
   } else if (libraryRestoreError) {
     card.innerHTML = `<h2>Library not found</h2><p></p>`;
     card.querySelector("p").textContent = `${libraryRestoreError} Choose it again to continue.`;
-    button("Choose library folder…", true, chooseLibraryFolder);
+    button("Choose library folder…", true, libraryPicker.chooseLibraryFolder);
   } else if (LIBRARY.characters.length) {
     card.innerHTML = `<h2>Your stage is empty</h2><p>Add characters, images or videos from your library to start building a wallpaper.</p>`;
-    button("＋ Add character", true, () => openPicker("add"));
+    button("＋ Add character", true, () => libraryPicker.openPicker("add"));
   } else {
     card.innerHTML = `<h2>Welcome to Spinal Board</h2><p>Start by choosing the folder that holds your Spine characters or media.</p>`;
-    button("Choose library folder…", true, chooseLibraryFolder);
+    button("Choose library folder…", true, libraryPicker.chooseLibraryFolder);
     if (browserMode && BUNDLED_CHARACTERS.length) {
       button("Open demo scene", false, namedScenes.openDemoScene);
-      button("Browse demo assets", false, () => openPicker("add"));
+      button("Browse demo assets", false, () => libraryPicker.openPicker("add"));
     }
     if (LIBRARY.root) {
       const where = document.createElement("p");
@@ -1890,92 +1118,6 @@ function updateStageEmpty() {
   stageEmpty.replaceChildren(card);
 }
 
-/**
- * Drag a folder (or any file inside one) onto the window to use it as the
- * library. Only the desktop app can see the dropped path.
- */
-function initFolderDrop() {
-  const hasFiles = (ev) => [...(ev.dataTransfer?.types || [])].includes("Files");
-  let depth = 0;
-  window.addEventListener("dragenter", (ev) => {
-    if (!hasFiles(ev)) return;
-    depth++;
-    dropOverlay.classList.remove("hidden");
-  });
-  window.addEventListener("dragleave", (ev) => {
-    if (!hasFiles(ev)) return;
-    depth = Math.max(0, depth - 1);
-    if (!depth) dropOverlay.classList.add("hidden");
-  });
-  window.addEventListener("dragover", (ev) => {
-    if (!hasFiles(ev)) return;
-    ev.preventDefault();
-    ev.dataTransfer.dropEffect = "copy";
-  });
-  window.addEventListener("drop", (ev) => {
-    if (!hasFiles(ev)) return;
-    // Audio files dropped on the audio panel are handled there.
-    if (ev.defaultPrevented) {
-      depth = 0;
-      dropOverlay.classList.add("hidden");
-      return;
-    }
-    ev.preventDefault();
-    depth = 0;
-    dropOverlay.classList.add("hidden");
-    if (browserMode) {
-      // Read the dropped items now: they are unreadable once this event ends.
-      const select = droppedLibrary(ev.dataTransfer.items, ev.dataTransfer.files);
-      openPicker("add");
-      switchBrowserLibrary(select);
-      return;
-    }
-    const file = ev.dataTransfer.files?.[0];
-    const path = file && desktopBridge ? desktopBridge.pathForFile(file) : "";
-    openPicker("add");
-    if (!path) {
-      setFolderStatus(
-        "Dropping folders works in the desktop app. Here, paste the folder's path instead.",
-        { error: true }
-      );
-      showPathEntry();
-      return;
-    }
-    switchLibrary(path);
-  });
-}
-
-/** On boot: point the server at the remembered content folder (if any) so the
- *  manifest/picker describe the library the user last chose. A no-op when
- *  nothing was remembered or when there is no /api/content (static hosting). */
-async function applyPersistedContentRoot() {
-  let stored = null;
-  try {
-    stored = localStorage.getItem(CONTENT_FOLDER_KEY);
-  } catch {}
-  if (!stored) return;
-  try {
-    const res = await fetch("api/content", { cache: "no-store" });
-    if (!res.ok) return; // static deployment — leave localStorage alone
-    const cur = await res.json();
-    if (cur && cur.dir === stored) return; // already applied
-    const apply = await fetch("api/content", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dir: stored }),
-    });
-    const data = await apply.json().catch(() => null);
-    if (!apply.ok || !data || !data.ok) {
-      // The remembered folder is gone — drop it and keep the server default.
-      try {
-        localStorage.removeItem(CONTENT_FOLDER_KEY);
-      } catch {}
-    }
-  } catch {
-    // No server reachable — keep the remembered choice for the next run.
-  }
-}
-
 /** Change the ACTIVE sprite's character to the picked one. The sprite's
  *  layout and visuals (position, size, colour/opacity, mirror, layer) are
  *  kept; variant/animation/click/audio reset to the new character's
@@ -1985,7 +1127,7 @@ function changeActiveSpriteCharacter(newId) {
   const sprite = scene.getActiveSprite();
   if (!sprite) return;
   if (newId === sprite.characterId) {
-    closePicker();
+    libraryPicker.closePicker();
     return;
   }
   const character = charactersById.get(newId);
@@ -2018,20 +1160,9 @@ function changeActiveSpriteCharacter(newId) {
   scene.loadSprite(sprite);
   scene.loadSpriteAudio(sprite);
   scene.persistStage();
-  refreshPickerCells();
-  closePicker();
+  libraryPicker.refreshPickerCells();
+  libraryPicker.closePicker();
   statusEl.textContent = `Element changed to ${character.name}`;
-}
-
-/** Show which characters are already on stage (✓ badge); in change mode,
- *  highlight the active sprite's current character instead. */
-function refreshPickerCells() {
-  const onStage = new Set([...scene.sprites.values()].map((s) => s.characterId));
-  const activeChar = pickerMode === "change" ? scene.getActiveSprite()?.characterId : null;
-  for (const [id, cell] of gridCells) {
-    cell.root.classList.toggle("on-stage", pickerMode !== "change" && onStage.has(id));
-    cell.root.classList.toggle("current-char", pickerMode === "change" && id === activeChar);
-  }
 }
 
 /** Add/remove a character (or custom asset) from the stage (max 30). */
@@ -2076,7 +1207,7 @@ function selectCharacter(id) {
     sprite = scene.addSprite(id);
   }
   if (sprite) scene.activateSprite(sprite.id);
-  closePicker();
+  libraryPicker.closePicker();
   return sprite ? sprite.id : null;
 }
 
@@ -2335,7 +1466,7 @@ function setPreview(on) {
   previewBtn.classList.toggle("active", !!on);
   previewHint.classList.toggle("hidden", !on);
   if (on) {
-    closePicker();
+    libraryPicker.closePicker();
     layersPanel.classList.add("hidden");
     scenesPanel.classList.add("hidden");
   } else {
@@ -2693,62 +1824,9 @@ function setSpriteScale(scale) {
 function wireEvents() {
   // "Add character" opens the picker in multi-select add/remove mode; the
   // panel's Character control opens it in single-select "change" mode.
-  addCharBtn.addEventListener("click", () => openPicker("add"));
-  characterBtn.addEventListener("click", () => openPicker("change"));
-  pickerClose.addEventListener("click", closePicker);
-  picker.addEventListener("click", (ev) => {
-    if (ev.target === picker) closePicker();
-  });
-  pickerSearch.addEventListener("input", applyPickerView);
-  pickerGrids.addEventListener("scroll", schedulePickerPreviews, { passive: true });
-  let thumbnailSize = pickerZoom.value;
-  try {
-    const stored = localStorage.getItem(PICKER_ZOOM_KEY);
-    if (/^\d+$/.test(stored)) thumbnailSize = stored;
-  } catch {}
-  setPickerThumbnailSize(thumbnailSize);
-  pickerZoom.addEventListener("input", () => {
-    setPickerThumbnailSize(pickerZoom.value);
-    try {
-      localStorage.setItem(PICKER_ZOOM_KEY, pickerZoom.value);
-    } catch {}
-  });
-
-  // Library bar: choose/paste/reset the library folder.
-  pickerFolderBtn.addEventListener("click", chooseLibraryFolder);
-  pickerPathBtn.addEventListener("click", () => {
-    if (pickerFolderRow.classList.contains("hidden")) showPathEntry();
-    else pickerFolderRow.classList.add("hidden");
-  });
-  const applyTypedPath = () => {
-    const dir = pickerFolderInput.value.trim();
-    if (!dir) setFolderStatus("Enter the folder's path (or press Default).", { error: true });
-    else switchLibrary(dir);
-  };
-  pickerFolderApply.addEventListener("click", applyTypedPath);
-  pickerFolderReset.addEventListener("click", () => browserMode ? switchBrowserLibrary(() => null) : switchLibrary("", { allowEmpty: true }));
-  pickerFolderInput.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") {
-      ev.preventDefault();
-      applyTypedPath();
-    }
-  });
-  pickerLibraryWarn.addEventListener("click", () => pickerWarnings.classList.toggle("hidden"));
-  renderLibraryBar();
-  initFolderDrop();
-  // Scroll long folder strips / breadcrumb paths horizontally with the wheel.
-  for (const strip of [pickerTabs, pickerBreadcrumbs, pickerSubtabs]) {
-    strip.addEventListener(
-      "wheel",
-      (ev) => {
-        if (ev.deltaY && strip.scrollWidth > strip.clientWidth) {
-          strip.scrollLeft += ev.deltaY;
-          ev.preventDefault();
-        }
-      },
-      { passive: false }
-    );
-  }
+  addCharBtn.addEventListener("click", () => libraryPicker.openPicker("add"));
+  characterBtn.addEventListener("click", () => libraryPicker.openPicker("change"));
+  libraryPicker.wireControls();
   // Listen on window (not document) so synthetic keydown dispatches on
   // window also reach the handler (real input bubbles to both).
   window.addEventListener("keydown", onKeyDown);
@@ -3084,7 +2162,7 @@ function wireEvents() {
     persp?.onStageResize();
     updateGuidesOverlay();
     updateEditOverlays();
-    fitPickerStrips();
+    libraryPicker.fitPickerStrips();
   };
   window.addEventListener("resize", resizeHandler);
   const stageObserver = new ResizeObserver(resizeHandler);
@@ -3108,7 +2186,7 @@ function onKeyDown(ev) {
       setPreview(false);
       return;
     }
-    closePicker();
+    libraryPicker.closePicker();
     return;
   }
   const tag = (ev.target.tagName || "").toLowerCase();
@@ -3146,7 +2224,7 @@ function onKeyDown(ev) {
   }
   if (ev.key === "a" || ev.key === "A") {
     ev.preventDefault();
-    openPicker("add");
+    libraryPicker.openPicker("add");
     return;
   }
   if (ev.key === "g" || ev.key === "G") {
@@ -3257,7 +2335,7 @@ function wireCredits() {
   });
 }
 
-buildPicker();
+libraryPicker.buildPicker();
 populateSpeedSelect();
 wireEvents();
 initSound();
@@ -3290,7 +2368,7 @@ window.__spineViewer = {
   get CHARACTERS() {
     return CHARACTERS;
   },
-  thumbnailer,
+  thumbnailer: libraryPicker.thumbnailer,
   picker,
   get player() {
     return getActivePlayer();
