@@ -17,7 +17,7 @@ All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). De
 
 ## Ready
 
-Phase 3 done 2026-12-15 (B-031–B-037, see Done). Next: Phase 4.
+Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage element rows (B-007) verified; next is the shared asset configurer (B-008/B-010).
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
@@ -70,20 +70,13 @@ What: wire existing guide and selection behavior to owner-specified sections.
 Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
-### B-007: Manage layers and elements
-From TODO: "A section for managing layers and elements, locking, toggling visibility, eetc.,"
-Type: feature | Status: needs-design | Size: L
-Modules: `src/runtime/` (scene state), `src/editor/` (layers)
-What: lock and hide both stage sprites and model parts (Spine slots / Live2D parts). Flags are saved in the scene file; hidden elements still show in exported wallpapers.
-Done when: lock/visibility work in the editor, survive save/reload and scene-file round trip, and exports ignore the hidden flag.
-Needs: nothing (D3 answered 2026-12-14: rows show type icon and name on the left, eye, lock and edit grouped on the right; list on the right below properties; model parts only inside the asset configurer) | Depends on: B-039
-
 ### B-008: Add non-destructive viewer controls and model editing
 From TODO: "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"
 Type: feature | Status: needs-design | Size: L
 Modules: `src/runtime/`, `src/editor/` (stage), `src/viewer/`
 What: inspect without changing scene transforms and edit model appearance/action regions via explicit controls.
 Done when: viewer camera changes leave scene transforms untouched; authored changes follow approved hit and export semantics.
+Remaining from B-007: model-part controls belong here, not in the scene layers list. Replace the layer-row Edit stub with the shared configurer.
 Needs: no further D4 decisions for approved scope | Depends on: B-010 standalone plumbing (done), B-007 for layer-row entry
 
 ### B-009: Author animation sequences and part toggles
@@ -103,6 +96,12 @@ Done when: both hosts open the shared configurer, with the approved tools and dr
 Needs: nothing further for approved D4 scope | Depends on: B-008 and B-007 for embedded integration
 
 ## Done
+
+### B-007: Manage layers and elements (scene layers UI)
+From TODO: "A section for managing layers and elements, locking, toggling visibility, eetc.,"
+Type: feature | Status: stage rows done 2026-12-15 | Size: L
+Done: the docked list shows stage elements under their layer with type and name on the left and eye, lock and Edit on the right. Clicking a name selects the element. Visibility and lock persist; export retains hidden elements. Edit is a marked stub until B-008/B-010, which also owns model-part controls.
+Checked: six real-control regression tests; 230/230 overall including Electron and the Pages artifact. Type marks, buttons and row styling are placeholders. A depth-order or bring-to-front change refreshes the row order on the next list update.
 
 ### B-031–B-037 (Phase 3): rotation, blend modes, backdrop adjustments, Scene look, auto-match
 From: owner D2 answers 2026-12-14. Runtime parts (a) done in Phase 2 (details in git history and module summaries).
