@@ -9,6 +9,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - `setSpriteRotation(spriteId, degrees) -> changed`: refuses locked sprites and invalid angles; emits `settingsApplied` and persists when changed.
   - backdrop: `bgAdjust` (null = plain cover), `setBackdropAdjust(adjust|null) -> changed` (images only; emits `bgChanged`, persists), `backgroundState() -> { mode, color[, adjust] }` (the scene-state `bg` shape).
   - Scene look: `grade` setting `{ color, strength }` (omitted when off); `setSpriteGrade(spriteId, grade|null) -> changed` folds it into the model colour (reset by `resetEdits`).
+  - Auto-match (B-037, one-shot): `backdropColourAround(spriteId) -> Promise<{ r, g, b } | null>` (backdrop around the sprite box + 25%; null if transparent/not ready); `autoMatchSprite(spriteId) -> Promise<changed>` sets `tint` and `grade` from `matchLook` (no lock check, like tint/grade), emits `settingsApplied`, persists.
   - Contact shadow: `shadow` `{ size, softness, darkness, offset, direction }` (omitted when off); `setSpriteShadow(spriteId, shadow|null)` persists.
   - Depth haze: `haze` `{ color, strength }` and `hazeDepth` 0..1 (saved only with haze; null = no perspective, full strength). `setSpriteHaze(spriteId, haze|null)` persists; `setSpriteHazeDepth(spriteId, depth|null)` is fed by the editor's perspective tool and does not persist on its own.
   - `blendMode` setting: `normal` (omitted when saved), `multiply`, `screen`, `additive`; unknown values load as Normal. `setSpriteBlendMode(spriteId, mode) -> changed` emits `settingsApplied` and persists.
@@ -23,6 +24,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 - SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)` (unrotated fit), `rotation` (read-only), `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`, read-only `companion` (decoded `.spinal.json` of the loaded Spine variant, or null)
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
+- `colour-match.js` (no DOM): `averageColour(rgba, w, h, rect?) -> { r, g, b } | null`, `matchLook(colour) -> { tint, grade }`; tunable `MATCH_*` constants.
 - `backdrop-adjust.js` (no DOM): `normaliseBackdropAdjust(raw) -> adjust|null`, `BACKDROP_ADJUST_DEFAULTS`; shape and ranges in its NOTES.
 - `companion-format.js` (no DOM): `decodeCompanion(raw) -> { companion, issues }`; `readCompanionBytes(bytes) -> { companion, issues, reason }` checks byte size and parses UTF-8 first. `COMPANION_VERSION`, `COMPANION_LIMITS`; `.spinal.json` v1 schema, limits and codes are in the file.
 
@@ -36,6 +38,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `scene-look.js` | DOM-free per-sprite Scene look settings (grade, haze, depth, shadow normalisers and factors) |
 | `contact-shadow.js` | Ground ellipse geometry under the feet and the lazily created shadow GL pass |
 | `backdrop-adjust.js` / `backdrop-painter.js` | Saved backdrop image adjustments (pure) / bake colour once and draw the placed image into one stage-sized canvas |
+| `colour-match.js` / `backdrop-sample.js` | Pure backdrop-average and tint/grade mapping (B-037) / one-shot low-res readback of the backdrop around a stage box |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
 | `png-replay.js` | Bound PNG replay and bridge decoded images, RGBA edit lists, native smooth resize and WebGL textures |
 | `runtime-loader.js` | Detect skeleton version, choose the Spine runtime, attach 3.x atlas textures |
@@ -45,7 +48,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `speech-bubble.js`, `bubble-config.js` | Speech-bubble drawing and its DOM-free settings |
 | `companion-format.js` / `companion-load.js` | Pure `.spinal.json` v1 decoder (untrusted input, frozen copy) / optional fetch + decode for a Spine load |
 
-Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (`normaliseShape` for hitbox shapes), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
+Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (`normaliseShape` for hitbox shapes), `src/guides/` (`imageFrame` for the auto-match cover crop), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
 
 ## Performance-critical
 - `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
@@ -72,4 +75,4 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Speech bubbles work in layout (stage) px even when an ancestor of the stage element is CSS-scaled (the editor's view zoom): text is measured as screen rect ÷ the layer's screen scale and "Position on stage" drag deltas are divided by it (B-042). Keep new bubble measurements and pointer maths on that path.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
-Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025), `rotation`, `blend`, `backdrop-adjust` under `tests/e2e/`
+Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025), `rotation`, `blend`, `backdrop-adjust`, `auto-match` under `tests/e2e/`

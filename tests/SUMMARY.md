@@ -24,6 +24,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/rotation.spec.js` | Sprite rotation pixels and hit-testing, mirror composition, lock/reset, saved scenes and offline export |
 | `e2e/scene-look.spec.js` | Per-sprite Scene look effects in the runtime: colour grade, depth haze and contact shadow maths/pixels, perspective-fed haze depth, save/reload/reset, offline export |
 | `e2e/backdrop-adjust.spec.js` | Backdrop image adjustments: normaliser, colour/placement, guides on image features, CSS↔WebGL match, reload/reset, offline export |
+| `e2e/auto-match.spec.js` | B-037 auto-match: `averageColour`/`matchLook` maths, backdrop sampling on colour, two-half image (plain and turned), video frame and transparent stages |
 | `e2e/blend.spec.js` | Blend-mode pixel maths, translucent Multiply, Normal above blends, CSS↔WebGL image/video cover match and switch-back, offline export |
 | `e2e/*.spec.js` | Remaining tests named by feature, including perspective, scene persistence and desktop startup |
 

@@ -54,9 +54,10 @@ import { assetUrl } from "./asset-source.js";
  *       resetStage                            stage persistence
  *     spriteDrawOrder, bringSpriteToFront,
  *       setSpriteDrawOrder                    z-order by sprite id
- *     applyBackground, _showCssBackdrop, setBackdropAdjust, backgroundState,
- *       _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
- *       openBgDb, saveBgImage, loadBgImageBlob, deleteBgImage, applyBgImage
+ *     applyBackground, _backdropSource, backdropColourAround, autoMatchSprite (B-037),
+ *       _showCssBackdrop, setBackdropAdjust, backgroundState, _ensureBgVideo,
+ *       _clearBgVideo, persistBg, restoreBg, openBgDb, saveBgImage,
+ *       loadBgImageBlob, deleteBgImage, applyBgImage
  *                                             background
  *     applyState, restoreSprites, relayout    whole-scene state
  *     renderOnce, canvasPixels, pixelSignature   diagnostics (tests, screenshots)
@@ -72,6 +73,8 @@ import { blendMode } from "./blend-compositor.js";
 import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
 import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUniform, normaliseShadow } from "./scene-look.js";
 import { BackdropPainter } from "./backdrop-painter.js";
+import { sampleArea, backdropColourIn } from "./backdrop-sample.js";
+import { matchLook } from "./colour-match.js";
 
 export const MAX_SPRITES = 30;
 
@@ -1293,14 +1296,58 @@ export class SceneController {
     const url = this.bgMode === "image" ? this.bgImageUrl : null;
     if (url && this.bgIsVideo) this._ensureBgVideo(url);
     else this._clearBgVideo();
-    const adjusted = !!(url && !this.bgIsVideo && this.bgAdjust);
-    if (adjusted) (this._painter ??= new BackdropPainter(this.stage)).set(url, this.bgAdjust, this.bgColor);
+    if (url && !this.bgIsVideo && this.bgAdjust) (this._painter ??= new BackdropPainter(this.stage)).set(url, this.bgAdjust, this.bgColor);
     else this._painter?.clear();
-    this.stageRenderer.setBackdrop(url || this.bgMode === "transparent" ? null : this.bgColor,
-      this.bgVideoEl || adjusted ? null : url, this.bgVideoEl, adjusted ? this._painter : null);
+    const source = this._backdropSource();
+    this.stageRenderer.setBackdrop(source.color, source.url, source.video, source.painter);
     this._showCssBackdrop(false);
     this.emit("bgChanged");
     this.persistBg();
+  }
+
+  /** In: none; reads the current background state (after applyBackground's DOM setup).
+   * Out: { color (hex or null), url (plain still image or null), video, painter } with at
+   *   most one source set. Why: the GL pass and the auto-match sampler must read the same. */
+  _backdropSource() {
+    const url = this.bgMode === "image" ? this.bgImageUrl : null;
+    const adjusted = !!(url && !this.bgIsVideo && this.bgAdjust);
+    return {
+      color: url || this.bgMode === "transparent" ? null : this.bgColor,
+      url: this.bgVideoEl || adjusted ? null : url,
+      video: this.bgVideoEl,
+      painter: adjusted ? this._painter : null,
+    };
+  }
+
+  /** In: sprite ID. Out: Promise of { r, g, b } (0..255) the backdrop shows around the
+   *   sprite's box (grown by SAMPLE_MARGIN, clamped to the stage), or null (unknown or
+   *   unplaced sprite, transparent backdrop, media not ready). Why: B-037 auto-match reads
+   *   the backdrop once, off the render loop. */
+  async backdropColourAround(spriteId) {
+    const sprite = this.sprites.get(spriteId);
+    const rect = sprite ? this._spriteRect(sprite) : null;
+    if (!rect) return null;
+    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
+    return backdropColourIn(this._backdropSource(), w, h, sampleArea(rect, w, h));
+  }
+
+  /** In: sprite ID. Out: Promise of true if the tint or grade changed.
+   * Why: the editor's one-shot auto-match button (B-037) needs one call; nothing stays live.
+   *   Like the tint control and setSpriteGrade, it does not check the sprite lock.
+   * Side effects: on change re-applies the colour, emits settingsApplied and persists. */
+  async autoMatchSprite(spriteId) {
+    const colour = await this.backdropColourAround(spriteId);
+    const sprite = this.sprites.get(spriteId);
+    if (!colour || !sprite) return false;
+    const { tint, grade } = matchLook(colour);
+    const tintChanged = sprite.tint !== tint;
+    sprite.tint = tint;
+    if (this.setSpriteGrade(spriteId, grade)) return true; // applied the colour, emitted, persisted
+    if (!tintChanged) return false;
+    this.applySpriteColor(sprite);
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
   }
 
   /** In: true when the backdrop has been drawn in WebGL. Out: none.

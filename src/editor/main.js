@@ -839,6 +839,10 @@ window.__spineViewer = {
     setGrade: (id, grade) => scene.setSpriteGrade(id, grade),
     setHaze: (id, haze) => scene.setSpriteHaze(id, haze),
     setShadow: (id, shadow) => scene.setSpriteShadow(id, shadow),
+    /** In: sprite id. Out: Promise of the sampled { r, g, b } / null, or of true if auto-match changed the look.
+     * Why: B-037 runtime tests before the auto-match button exists. */
+    backdropColourAround: (id) => scene.backdropColourAround(id),
+    autoMatch: (id) => scene.autoMatchSprite(id),
     /** In: sprite id, on (boolean). Out: no return value.
      * Why: tests lock a sprite without a UI control (the runtime persists it). */
     setLocked: (id, on) => scene.setSpriteLocked(id, on),
