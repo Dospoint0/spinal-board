@@ -43,7 +43,7 @@ import { assetUrl } from "./asset-source.js";
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
- *     resetEdits, applySpriteColor            edits and colour
+ *     setSpriteRotation, resetEdits, applySpriteColor   transforms and colour
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
  *     addLayer, renameLayer, removeLayer, reorderLayer, setSpriteLayer,
@@ -373,6 +373,7 @@ export class SceneController {
       fh: settings && typeof settings.fh === "number" ? settings.fh : null,
     };
     model.mirror = settings ? !!settings.mirror : false;
+    model.setRotation(settings?.rotation);
     model.layer = sprite.layer;
     this._applySpriteFlags(sprite); // before load: the model re-applies parts on every load
     this.sprites.set(id, sprite);
@@ -790,13 +791,27 @@ export class SceneController {
     sprite.model.stopClickAnimation();
   }
 
-  /** Reset tint, size, position, colour balance and opacity of all sprites. */
+  /** In: sprite ID and finite clockwise degrees. Out: true if the angle changed.
+   * Why: one edit entry point enforces the sprite lock and persists the transform.
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteRotation(spriteId, degrees) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite || sprite.locked || !sprite.model.setRotation(degrees)) return false;
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: none. Out: none.
+   * Why: restore each sprite's appearance and placement to the defaults.
+   * Side effects: relayouts, emits editsReset and persists. */
   resetEdits() {
     for (const sprite of this.sprites.values()) {
       sprite.model.layoutConfig = { x: null, y: null, scale: 1, fw: null, fh: null };
       sprite.charScale = 1;
       sprite.groundAnchor = null;
       sprite.model.setMirror(false);
+      sprite.model.setRotation(0);
       sprite.opacity = 1;
       sprite.tint = "#ffffff";
       sprite.brightness = 1;
@@ -1010,6 +1025,7 @@ export class SceneController {
       brightness: s.brightness ?? 1,
       rgb: { r: s.rgb?.r ?? 1, g: s.rgb?.g ?? 1, b: s.rgb?.b ?? 1 },
       mirror: s.model.mirror ?? false,
+      ...(s.model.rotation ? { rotation: s.model.rotation } : {}),
       layer: s.layer,
       audioCategories: [...s.audioCategories],
       audioSnippet: s.audioSnippet ? { ...s.audioSnippet } : undefined,

@@ -11,8 +11,9 @@
  *     _loadTextures   internal: load Spine atlas page textures
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
- *     layout / layoutPinned / _placeCamera / setMirror   place the body on screen;
- *                  mirror flips it about its own centre (layoutConfig.x = on-screen centre)
+ *     layout / layoutPinned / _placeCamera   place the body on screen
+ *     rotation / setRotation / setMirror   orient the model around its own centre
+ *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
  *     _initGL   internal: initialize thumbnail WebGL or throw
@@ -54,6 +55,7 @@ import { parseGIF, decompressFrames } from "gifuct-js";
 import { Live2DModel } from "./live2d.js";
 import { isPngAsset, replayPngEdits } from "./png-replay.js";
 import { loadCompanion, companionStatus } from "./companion-load.js";
+import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -174,6 +176,8 @@ export class SpineModel {
     this.loop = true;
     this.speed = 1;
     this.mirror = false; // horizontally mirrored (flips the rendered image)
+    this._turn = null; // orientation is kept when the underlying model reloads
+    this._placement = null; // fitted canvas and unrotated camera position
     /** "spine" (skeleton) | "image" (single image) | "video" (webm texture)
      *  | "gif" (gifuct-decoded animated canvas). */
     this.kind = "spine";
@@ -749,18 +753,18 @@ export class SpineModel {
     this._hiddenStash = new Array(this._hiddenSlots.length).fill(null);
   }
 
-  /** Model world space -> canvas CSS pixels (inverse of screenToWorld). */
+  /** In: a world-space point and canvas size in CSS px.
+   * Out: stage point including mirror and rotation, or null before layout.
+   * Why: bone-following overlays must see the same transform as the renderer. */
   worldToScreen(wx, wy, canvasW, canvasH) {
-    if (!this.camera) return null;
-    const cam = this.camera;
-    const vw = Math.abs(cam.viewportWidth);
-    const vh = cam.viewportHeight;
-    const zoom = cam.zoom;
-    if (!vw || !vh || !zoom) return null;
-    const cw = canvasW || 1;
-    const x = ((wx - (cam.position.x - (zoom * vw) / 2)) / (zoom * vw)) * cw;
-    const y = (canvasH || 1) - ((wy - (cam.position.y - (zoom * vh) / 2)) / (zoom * vh)) * (canvasH || 1);
-    return { x: this.mirror ? cw - x : x, y };
+    const placed = this._placement;
+    if (!placed) return null;
+    const { baseX, baseY, width, height, zoom } = placed;
+    const cw = canvasW || 1, ch = canvasH || 1;
+    const u = 0.5 + (wx - baseX) / (zoom * width);
+    const x = (this.mirror ? 1 - u : u) * cw;
+    const y = (0.5 - (wy - baseY) / (zoom * height)) * ch;
+    return this._turn ? rotateStagePoint(x, y, cw, ch, placed, this._turn, 1) : { x, y };
   }
 
   /** How far (CSS px) a bone has moved on screen from its setup pose. */
@@ -900,47 +904,45 @@ export class SpineModel {
 
   /**
    * In:   viewport size, on-screen centre (centerX, centerY) for the body
-   *       centre, all in CSS px; zoom (world units per px / viewport width).
-   * Out:  none; sets the camera viewport, zoom and position.
-   * Why:  shared by layout/layoutPinned. A mirrored camera has a negative
-   *       viewport width, which reflects the image about the canvas centre;
-   *       aiming at the reflected screen x (viewportW - centerX) puts the body
-   *       centre at centerX either way, so mirroring flips the sprite about
-   *       its own centre and layoutConfig.x is the on-screen centre (B-025).
+   *       centre, all in CSS px; zoom (world units per stage px).
+   * Out:  none; saves the fitting frame and updates the camera.
+   * Why:  layout and later mirror/rotation changes use the same centre.
    */
   _placeCamera(viewportW, viewportH, centerX, centerY, zoom) {
-    const { x, y, w, h } = this.bounds;
-    const cam = this.camera;
-    // The renderer recomputes the camera every frame, so the sign stays applied.
-    cam.viewportWidth = this.mirror ? -viewportW : viewportW;
-    cam.viewportHeight = viewportH;
-    cam.zoom = zoom;
-    const sx = this.mirror ? viewportW - centerX : centerX;
-    const camX = x + w / 2 - (sx / viewportW - 0.5) * (zoom * viewportW);
-    const camY = y + h / 2 - (0.5 - centerY / viewportH) * (zoom * viewportH);
-    cam.position.set(camX, camY, 0);
-    cam.update();
+    const placed = this._placement ??= {};
+    placed.width = viewportW;
+    placed.height = viewportH;
+    placed.x = centerX;
+    placed.y = centerY;
+    placed.zoom = zoom;
+    orientCamera(this.camera, this.bounds, placed, this.mirror, this._turn);
   }
 
-  /**
-   * In:   mirror (truthy = flipped left-right).
-   * Out:  none; flips the rendered image (and hit-testing) horizontally.
-   * Why:  B-025: the flip is about the body's own centre, so the on-screen box
-   *       stays where it is (same size) without a relayout; layout/layoutPinned
-   *       keep it there afterwards.
-   */
+  /** In: truthy for a horizontal reflection in the asset's own frame.
+   * Out: none; updates the camera when the model has been laid out.
+   * Why: mirror changes must leave the on-screen centre and the rotation unchanged. */
   setMirror(mirror) {
     mirror = !!mirror;
     if (this.mirror === mirror) return;
     this.mirror = mirror;
-    if (this.camera) {
-      // The negative viewport width reflects about the canvas centre; also
-      // reflect the camera about the body centre so the body stays in place.
-      const b = this.bounds;
-      if (b && b.w > 0) this.camera.position.x = 2 * (b.x + b.w / 2) - this.camera.position.x;
-      this.camera.viewportWidth = -this.camera.viewportWidth;
-      this.camera.update();
-    }
+    if (this._placement) orientCamera(this.camera, this.bounds, this._placement, mirror, this._turn);
+  }
+
+  /** In: none. Out: clockwise rotation in degrees, zero by default.
+   * Why: scene serialization can read it without accessing camera internals. */
+  get rotation() {
+    return this._turn?.degrees ?? 0;
+  }
+
+  /** In: finite degrees, clockwise. Out: true if orientation changed.
+   * Why: rotation is a model transform independent of its fit and animation. */
+  setRotation(degrees) {
+    if (!Number.isFinite(degrees)) return false;
+    const turn = spriteTurn(degrees);
+    if ((turn?.degrees ?? 0) === this.rotation) return false;
+    this._turn = turn;
+    if (this._placement) orientCamera(this.camera, this.bounds, this._placement, this.mirror, turn);
+    return true;
   }
 
   /**
@@ -1083,28 +1085,17 @@ export class SpineModel {
    * Hit testing (screen coords in canvas CSS pixels)
    * ------------------------------------------------------------------ */
 
-  /** Model's screen-space bounding rect for the given canvas size. */
+  /** In: canvas width and height in CSS px.
+   * Out: fitted body rectangle before rotation, or null before layout.
+   * Why: saved fit and perspective sizing use body dimensions, not the rotated AABB. */
   modelRect(canvasW, canvasH) {
-    if (!this.skeleton || !this.camera) return null;
-    const vw = Math.abs(this.camera.viewportWidth); // sign encodes mirroring
-    const vh = this.camera.viewportHeight;
-    const zoom = this.camera.zoom;
-    if (!vw || !vh || !zoom) return null;
-    const camX = this.camera.position.x;
-    const camY = this.camera.position.y;
-    const left = camX - (zoom * vw) / 2;
-    const bottom = camY - (zoom * vh) / 2;
-    const cw = canvasW || 1;
-    const ch = canvasH || 1;
-    const { x, y, w, h } = this.bounds;
-    if (w <= 0 || h <= 0) return null;
-    const toX = (wx) => ((wx - left) / (zoom * vw)) * cw;
-    const toY = (wy) => ch - ((wy - bottom) / (zoom * vh)) * ch;
-    if (this.mirror) {
-      // Horizontally mirrored: the model's left edge appears on the right.
-      return { left: cw - toX(x + w), right: cw - toX(x), top: toY(y + h), bottom: toY(y) };
-    }
-    return { left: toX(x), right: toX(x + w), top: toY(y + h), bottom: toY(y) };
+    const placed = this._placement;
+    if (!placed) return null;
+    const { x, y, width, height, zoom } = placed;
+    const { w, h } = this.bounds;
+    const sx = (canvasW || 1) / width, sy = (canvasH || 1) / height;
+    const hx = w / (2 * zoom), hy = h / (2 * zoom);
+    return { left: (x - hx) * sx, right: (x + hx) * sx, top: (y - hy) * sy, bottom: (y + hy) * sy };
   }
 
   /** Tight hit test against the visible attachment geometry (current pose). */
@@ -1114,22 +1105,19 @@ export class SpineModel {
     return this._pointInSkeleton(w.x, w.y);
   }
 
-  /** Convert canvas CSS-pixel coordinates to the model's world space. */
+  /** In: stage point and canvas size in CSS px.
+   * Out: model world position, or null before layout.
+   * Why: undo rotation then mirror before hit-testing the unmodified skeleton. */
   screenToWorld(x, y, canvasW, canvasH) {
-    if (!this.camera) return null;
-    const cam = this.camera;
-    const vw = Math.abs(cam.viewportWidth); // sign encodes mirroring
-    const vh = cam.viewportHeight;
-    const zoom = cam.zoom;
-    if (!vw || !vh || !zoom) return null;
-    const left = cam.position.x - (zoom * vw) / 2;
-    const bottom = cam.position.y - (zoom * vh) / 2;
-    const cw = canvasW || 1;
-    // Mirroring reflects the screen X axis around the canvas centre.
-    const sx = this.mirror ? cw - x : x;
+    const placed = this._placement;
+    if (!placed) return null;
+    const { baseX, baseY, width, height, zoom } = placed;
+    const cw = canvasW || 1, ch = canvasH || 1;
+    if (this._turn) ({ x, y } = rotateStagePoint(x, y, cw, ch, placed, this._turn, -1));
+    const u = x / cw;
     return {
-      x: left + (sx / cw) * (zoom * vw),
-      y: bottom + (1 - y / (canvasH || 1)) * (zoom * vh),
+      x: baseX + ((this.mirror ? 1 - u : u) - 0.5) * zoom * width,
+      y: baseY + (0.5 - y / ch) * zoom * height,
     };
   }
 
@@ -1236,6 +1224,7 @@ export class SpineModel {
     this.state = null;
     this.stateData = null;
     this.camera = null;
+    this._placement = null;
     this.runtime = null;
     this.runtimeName = null;
     this.animationNames = [];

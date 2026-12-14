@@ -17,7 +17,7 @@
  *   wireEvents                         call every sub-module's wiring in listener order
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
- *   window.__spineViewer               test and automation hook (incl. `elements`: lock/hide flags;
+ *   window.__spineViewer               test and automation hook (incl. `elements`: lock/hide flags and rotation;
  *                                      `stage`: renderOnce/canvasPixels/pixelSignature/resize)
  *
  * NOTES
@@ -741,8 +741,11 @@ window.__spineViewer = {
     reorder: (id, index) => scene.reorderLayer(id, index),
     setSprite: (spriteId, layerId) => scene.setSpriteLayer(spriteId, layerId),
   },
-  // Lock and visibility flags of sprites and their parts (B-007a); no UI yet.
+  // Element flags and transforms still awaiting editor controls.
   elements: {
+    /** In: sprite id and clockwise degrees. Out: true if changed.
+     * Why: test the scene's lock-aware rotation entry point before wiring UI. */
+    setRotation: (id, degrees) => scene.setSpriteRotation(id, degrees),
     /** In: sprite id, on (boolean). Out: no return value.
      * Why: tests lock a sprite without a UI control (the runtime persists it). */
     setLocked: (id, on) => scene.setSpriteLocked(id, on),

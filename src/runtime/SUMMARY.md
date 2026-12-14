@@ -1,11 +1,12 @@
 # src/runtime/
-Responsible for: playing a scene: loading models and media, shared-canvas rendering, click animations, voice audio, speech bubbles and lock/visibility flags of sprites and their parts. Shared by the editor, wallpapers and (later) the viewer.
-Not responsible for: editor controls (incl. enforcing locks), library inventory (`src/library/`), guide solving (`src/guides/`) or packaging (`src/export/`).
+Responsible for: scene playback, model and media rendering, click animations, voice, bubbles and sprite state. Shared by the editor, wallpapers and viewer.
+Not responsible for: editor controls, library inventory (`src/library/`), guide solving (`src/guides/`) or packaging (`src/export/`).
 How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite loads through `SpriteAdapters` into a `SpineModel`, drawn every frame by `StageRenderer`. Still PNG edits replay asynchronously from the decoded source at load, before disposing the previous model. The runtime gives `src/pixel-editing/` a high-quality canvas resize hook. `runtime-loader` picks the Spine runtime version, `live2d` wraps the user-provided Cubism runtime, and `asset-source` resolves asset URLs.
 
 ## Public interface (other modules may call only these)
 - `scene.js`: `SceneController`, `MAX_SPRITES`, `CLICK_DEFAULTS`, `defaultClickAnimation`, `defaultVariant`. Option `applyHidden` (default false; editor passes true): only then do hidden sprites/parts stop drawing and hit-testing.
-  - scene sprite settings (`addSprite` / `serializeSprite`): optional `imageEdits` is a nonempty normalised `{ v: 1, ops }` list for still `.png` entries only; saves independently of replay success.
+  - scene sprite settings (`addSprite` / `serializeSprite`): optional `imageEdits` is a normalised PNG edit list; `rotation` is clockwise degrees, normalised to `[-180, 180)` and omitted at zero.
+  - `setSpriteRotation(spriteId, degrees) -> changed`: refuses locked sprites and invalid angles; emits `settingsApplied` and persists when changed.
   - flags: `setSpriteLocked/setSpriteHidden(spriteId, bool)`, `setPartLocked/setPartHidden(spriteId, partName, bool)`, `spriteParts(sprite) -> string[]`; event `elementFlagsChanged(sprite)`; record fields `locked`, `hidden`, `hiddenParts`, `lockedParts` (part-name arrays)
   - `findSpriteByModel(model) -> sprite|null`, `relayout()`, `playAudioUrl(sprite, url)` (stops the sprite's audio; plays even when muted or at volume 0)
   - z-order by sprite id, bottom→top: `spriteDrawOrder() -> ids`, `setSpriteDrawOrder(ids) -> bool` (unknown ids dropped; unless the rest names every sprite once, no change and false; no persist), `bringSpriteToFront(spriteId)`
@@ -14,7 +15,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - A Spine companion settling for the current load re-emits `loaded`, adding `companion: "loaded" | "rejected"`, `companionIssues` (count), and `companionReason` on rejection. Assets without a companion emit only their original `loaded`.
   - error data: see `RuntimeLoadFailure` in `load-error.js`; `errorCode: "native"` instead carries the original browser/vendor `message`. `webglUnavailable` (stage/thumbnail setup) and `live2dMotionFetchFailed` (optional motions) are not emitted as sprite statuses.
 - `spine-player.js`: `SpinePlayer` (`load(entry)`, `renderFrame()`, `unload()`, `dispose()`), `SPEEDS`
-- SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)`, `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`, read-only `companion` (decoded `.spinal.json` of the loaded Spine variant, or null)
+- SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)` (unrotated fit), `rotation` (read-only), `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`, read-only `companion` (decoded `.spinal.json` of the loaded Spine variant, or null)
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
 - `companion-format.js` (no DOM): `decodeCompanion(raw) -> { companion, issues }`; `readCompanionBytes(bytes) -> { companion, issues, reason }` checks byte size and parses UTF-8 first. `COMPANION_VERSION`, `COMPANION_LIMITS`; `.spinal.json` v1 schema, limits and codes are in the file.
@@ -23,7 +24,8 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | File | Holds |
 |---|---|
 | `scene.js` | Scene controller: sprites, layers, flags, click handling, serialisation |
-| `spine-player.js` | Model playback (incl. hidden parts) and the shared-canvas `StageRenderer` |
+| `spine-player.js` | Model playback and the shared-canvas `StageRenderer` |
+| `model-orientation.js` | Fit-centred camera roll, mirror composition and point rotation |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
 | `png-replay.js` | Bound PNG replay and bridge decoded images, RGBA edit lists, native smooth resize and WebGL textures |
 | `runtime-loader.js` | Detect skeleton version, choose the Spine runtime, attach 3.x atlas textures |
@@ -45,7 +47,8 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - `loadImageAsset` awaits replay before disposing the current model and re-checks `_loadToken`. Edits are bound to the restored character ID: swaps to another ID neither replay nor save them; swapping back on the live sprite reuses them.
 - Statuses carry codes and data; words live in the editor (B-018, B-023). Only native errors carry `message` as diagnostic data. Spine `loaded.name` is "" for unnamed skeletons (the editor picks the fallback word).
 - Pinned `fw`/`fh` exclude the multiplier in `scale`; store unscaled bounds when freezing rendered dimensions.
-- Mirror is a negative camera viewport width, which reflects about the canvas centre; `_placeCamera` and `setMirror` aim the camera so the flip is about the body's own centre and live `layoutConfig.x` is the on-screen centre (B-025). Scene files keep the old form (mirrored `x` = 1 − centre): `addSprite`/`serializeSprite` convert via `savedMirrorX`, so never read a saved `x` without it.
+- Mirror uses a negative camera width (B-025); the camera rolls in the opposite direction when mirrored so rotation still follows mirror. This only updates on layout or orientation edits, not in the draw loop. Point conversion inverts the same transform.
+- `modelRect` and `layoutConfig` describe the unrotated fit, so centring and perspective sizing are unchanged by rotation. Scene files still store mirrored `x` as 1 − centre (`savedMirrorX`).
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.
 - Variant/character changes reuse the sprite record and its `SpineModel`; the model keeps `hidden`/`hiddenParts` and re-resolves them on every load.
 - Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested (no Cubism runtime in tests). Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks.

@@ -5,7 +5,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Public interface (other modules may call only these)
 - Bundle entry `main.js` (dist/editor/editor.js, loaded by `index.html` and `editor.html`)
-- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility; no UI control yet; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
+- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility and `setRotation(id, degrees)` for B-031a; no UI controls yet; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
 
 ## Files
 | File | Holds |
