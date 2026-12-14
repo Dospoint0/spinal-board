@@ -87,6 +87,14 @@ None.
 
 ## Parked
 
+### B-043: Server export keeps only the first variant used for each character
+From: found by agent while reviewing B-041.
+Type: bug | Status: parked | Size: S
+Modules: `scripts/export-package.mjs` (`planCharacter`)
+What: the server registry returns early for a repeated character id even if a later sprite uses a different variant. This predates B-041; the browser packager plans each referenced variant.
+Done when: export a scene with two variants of the same character; both keep their own playable assets and usable companions in the server package.
+Needs: nothing; separate checkpoint outside the current recovery order.
+
 ### B-026: Verify the Windows installer on a Windows runner
 From: found by agent (follow-up to B-001 and B-001.4–B-001.9).
 Type: improvement | Status: parked | Size: S
@@ -136,7 +144,7 @@ Type: feature | Status: needs-design | Size: L
 Modules: `src/runtime/`, `src/editor/` (stage), `src/viewer/`
 What: inspect without changing scene transforms and edit model appearance/action regions via explicit controls.
 Done when: viewer camera changes leave scene transforms untouched; authored changes follow approved hit and export semantics.
-Needs: D4 | Depends on: B-010
+Needs: no further D4 decisions for approved scope | Depends on: B-010 standalone plumbing (done), B-007 for layer-row entry
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
@@ -148,13 +156,18 @@ Needs: nothing (D5 answered 2026-12-14: steps as a vertical list with drag handl
 
 ### B-010: Support a standalone Spine viewer
 From TODO: "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
-Type: feature | Status: needs-design | Size: L
-Modules: new `src/viewer/` + `viewer.html`, `src/runtime/`, `esbuild.config.mjs`, `scripts/build-pages.mjs`
-What: `viewer.html` is the same asset-configurer mode on its own page. Reuse one implementation in both places; build and release the browser entry with the editor.
-Done when: `viewer.html` opens supported models without starting the scene editor.
-Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
+Type: feature | Status: standalone plumbing done; shared configurer planned for Phase 4 | Size: L
+Modules: `src/viewer/`, `viewer.html`, `src/runtime/`, `src/editor/`
+What: reuse one asset-configurer implementation in the standalone browser viewer and embedded editor. D4 approved opening files/folders by button or drag/drop, a tool order for Spine and PNG, and keeping unsaved file-level edits as a draft when leaving embedded mode. Both embedded entry points are approved: the layer-row edit button and the edit control near the selected asset's transform controls.
+Done when: both hosts open the shared configurer, with the approved tools and draft behavior. Standalone controls are marked placeholders until the Phase 4 wiring.
+Needs: nothing further for approved D4 scope | Depends on: B-008 and B-007 for embedded integration
 
 ## Done
+
+### B-010 standalone plumbing: Browser viewer entry
+From: owner approval to build the read-only viewer in Phase 2.
+Type: feature | Status: done 2026-12-14 | Size: M
+Done: `/viewer.html` opens local Spine sets and media by file/folder picker or drop without booting the editor or saving a scene. Both local serving and the built Pages artifact were checked; 176/176 integrated tests including Electron passed. The shared configurer's editing tools and embedded host remain in B-008/B-010 Phase 4.
 
 ### B-041: Companion arrival status and export checks
 From: owner answers 2026-12-14 (B-030 follow-ups).
