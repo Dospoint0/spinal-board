@@ -27,8 +27,9 @@ B-031b done when: the slider/number and on-stage handle work, including lock and
 
 ### B-032: Sprite blend modes (Normal, Multiply, Screen, Additive)
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready (a) / waits on B-039 (b) | Size: L
+Type: feature | Status: B-032a done / B-032b waits on B-039 | Size: L
 Modules: (a) `src/runtime/` (StageRenderer, backdrop); (b) `src/editor/` (selector)
+B-032a done 2026-12-14: `blendMode` saved/exported; non-Normal sprites drawn whole offscreen then blended in one premultiplied shader pass; backdrop colour/image/video drawn in WebGL only while a visible non-Normal sprite exists, CSS restored after. Pixel tests pin each mode, translucent Multiply, Normal above a blend, CSS↔GL cover match for image and video, switch-back, offline export. 30 Normal sprites: 0.110 → 0.104 ms/frame. 190/190 incl. Electron.
 What: per-sprite blend mode, saved and exported. Owner decision 2026-12-14: the backdrop stays a CSS background/video by default; while at least one sprite uses a non-Normal mode, the runtime draws the backdrop (image or video, same cover framing) inside the WebGL canvas so the modes blend with it, and switches back when none do.
 Done when: (a) each mode blends with the backdrop and sprites behind it in the editor and wallpapers; the CSS and WebGL backdrop paths match pixel-for-pixel within tolerance; Normal-only scenes keep today's frame cost; (b) selector in quick edit.
 Needs: nothing | Depends on: (b) B-039
