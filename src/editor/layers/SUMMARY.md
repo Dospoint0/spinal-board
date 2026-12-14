@@ -11,7 +11,8 @@ How it works: `main.js` calls `createLayers(deps)` once, before `createInspector
 ## Files
 | File | Holds |
 |---|---|
-| `layers.js` | `createLayers` factory: layer select, layers panel rows, control wiring |
+| `layers.js` | `createLayers` factory: layer select, Layers button, add-layer field, control wiring |
+| `layers-list.js` | `createLayersList`: the docked list's layer rows (rename, up/down, delete) |
 
 ## Depends on
 `src/runtime/` (`SceneController`: `layers`, `addLayer`, `removeLayer`, `renameLayer`, `reorderLayer`, `setSpriteLayer`), `../name-entry.js` (`requestName`, the prompt-free rename form).

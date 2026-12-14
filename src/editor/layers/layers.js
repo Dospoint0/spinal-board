@@ -1,18 +1,18 @@
 /**
  * layers.js: entry of the editor's layers sub-module; the per-sprite layer
- * select and the layer management panel (add, rename, reorder, delete).
+ * select, the Layers button and the add-layer field. The list rows are built
+ * by ./layers-list.js.
  *
  * INDEX
  *   createLayers          bind the layer controls to the scene; return what main.js calls
  *   populateLayerSelect   fill the inspector's layer select (inside createLayers)
- *   rebuildLayersPanel    redraw the layers panel rows (inside createLayers)
+ *   rebuildLayersPanel    redraw the docked layers list (inside createLayers)
  *   wireControls          connect the layer select and the panel controls (inside createLayers)
  *
  * NOTES
  *   Layer data lives in the SceneController; this file only shows and edits it.
- *   Rename uses the in-page form from ../name-entry.js (no window.prompt).
  */
-import { requestName } from "../name-entry.js";
+import { createLayersList } from "./layers-list.js";
 
 /** In: deps {
  *     scene: SceneController; getActiveSprite(): the active sprite or null;
@@ -36,54 +36,13 @@ export function createLayers(deps) {
     }
   }
 
-  /** In: none (reads scene.layers).
-   * Out: no return value; rebuilds one row per layer (rename, up, down, delete).
-   * Why: rows capture their layer and index, so they are redrawn on every change.
-   * Side effects: rename opens the in-page name form (../name-entry.js) after the button. */
+  const layersListView = createLayersList({ scene, layersList });
+
+  /** In: none.
+   * Out: no return value; redraws the docked layers list (./layers-list.js).
+   * Why: main.js calls it after every layer change and after a scene loads. */
   function rebuildLayersPanel() {
-    layersList.innerHTML = "";
-    scene.layers.forEach((layer, index) => {
-      const row = document.createElement("div");
-      row.className = "layer-item";
-
-      const name = document.createElement("button");
-      name.type = "button";
-      name.className = "layer-name";
-      name.textContent = layer.name;
-      name.title = "Rename layer";
-      name.addEventListener("click", () =>
-        requestName(name, "Layer name", layer.name, (n) => scene.renameLayer(layer.id, n))
-      );
-
-      const up = document.createElement("button");
-      up.type = "button";
-      up.className = "layer-up";
-      up.textContent = "↑";
-      up.title = "Move layer down";
-      up.disabled = index === 0;
-      up.addEventListener("click", () => scene.reorderLayer(layer.id, index - 1));
-
-      const down = document.createElement("button");
-      down.type = "button";
-      down.className = "layer-down";
-      down.textContent = "↓";
-      down.title = "Move layer up";
-      down.disabled = index === scene.layers.length - 1;
-      down.addEventListener("click", () => scene.reorderLayer(layer.id, index + 1));
-
-      const del = document.createElement("button");
-      del.type = "button";
-      del.className = "layer-delete";
-      del.textContent = "✕";
-      del.title = "Delete layer (its sprites move to the bottom layer)";
-      del.addEventListener("click", () => scene.removeLayer(layer.id));
-
-      row.appendChild(name);
-      row.appendChild(up);
-      row.appendChild(down);
-      row.appendChild(del);
-      layersList.appendChild(row);
-    });
+    layersListView.rebuild();
   }
 
   /** In: none (uses deps.elements).
