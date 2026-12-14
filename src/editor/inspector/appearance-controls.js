@@ -12,7 +12,7 @@
  *   setSpriteScale, updateEditOverlays, elements).
  * Out: { syncAppearanceControls, wireAppearanceControls }
  * Why: scale and colour settings are one inspector section; scale edits themselves
- *   are applied by main.js (setSpriteScale), which also serves the keyboard. */
+ *   are applied by ../stage/ (setSpriteScale), which also serves the keyboard. */
 export function createAppearanceControls(ctx) {
   const { scene, scaleControl, getPerspective, getActiveSprite, setSpriteScale, updateEditOverlays } = ctx;
   const {

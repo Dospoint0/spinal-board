@@ -15,9 +15,11 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 | `scenes/` | Sub-module: named scenes, scene files, examples, scene list (see `scenes/SUMMARY.md`) |
 | `inspector/` | Sub-module: sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles (see `inspector/SUMMARY.md`) |
 | `layers/` | Sub-module: layer select, layers panel (add, rename, reorder, delete) (see `layers/SUMMARY.md`) |
+| `stage/` | Sub-module: stage interaction: edit mode, edit overlays, pointer select/drag/resize, active-sprite keys, scale edits (see `stage/SUMMARY.md`) |
+| `guide-tools/` | Sub-module: aspect-ratio frame and the perspective tool instance (see `guide-tools/SUMMARY.md`) |
 | `name-entry.js` | `requestName`: prompt-free in-page form to enter a new name (scene and layer rename) |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
-| `perspective-ui.js` | Guide panel, stage calibration, automatic sizing and depth order |
+| `perspective-ui.js` | Guide panel, stage calibration, automatic sizing and depth order (created by `guide-tools/`) |
 | `sfx.js` | Editor UI sounds |
 | `site-chrome.js` | Colour theme switch and the no-AI-assets disclaimer |
 
@@ -31,7 +33,7 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 - Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
 - Electron does not support `window.prompt`; use HTML forms (`name-entry.js` for names).
-- Sub-modules export a factory (`createScenes(deps)`, `createPicker(deps)`, `createInspector(deps)`, `createLayers(deps)`) and never import `main.js`; state other concerns share stays in `main.js` and is passed as get/set accessors. Steps that must run before a factory exists (library boot) are plain exported functions.
+- Sub-modules export a factory (`createScenes(deps)`, `createPicker(deps)`, `createInspector(deps)`, `createLayers(deps)`, `createStageInteraction(deps)`, `createGuideTools(deps)`) and never import `main.js`; state other concerns share stays in `main.js` and is passed as get/set accessors. Steps that must run before a factory exists (library boot) are plain exported functions. Mutually dependent sub-modules (stage <-> guide tools, stage -> inspector) are created in that order and the earlier one gets late-bound wrappers.
 - `perspective-ui.js` mixes DOM and sizing logic; separating it is part of B-001.3.
 
 ## Tests

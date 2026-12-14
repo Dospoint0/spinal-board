@@ -1,0 +1,25 @@
+# src/editor/guide-tools/
+Responsible for: the editor's guide tools: the aspect-ratio frame over the stage (guides select, remembered choice, G-key cycling, frame sizing) and creating and holding the perspective tool instance.
+Not responsible for: the perspective tool's panel, calibration, sizing and depth order (`../perspective-ui.js`, left as is for now), guide maths (`src/guides/`), sprite editing (`../stage/`), the G key's place in the shortcut order (`onKeyDown` in `../main.js`).
+How it works: `main.js` calls `createGuideTools(deps)` once, right after `createStageInteraction`, and keeps the result as `guideTools`. At boot it calls `restoreGuides()`, then (after the chrome is restored) `initPerspectiveTool()`. Other concerns reach the tool only through `getPerspective()`, which is null before boot. Nothing here imports `main.js`.
+
+## Public interface (only `main.js` calls these)
+- `createGuideTools(deps)` in `guide-tools.js` -> `{ getPerspective, initPerspectiveTool, restoreGuides, applyGuides, updateGuidesOverlay, cycleGuides, wireControls }`
+- `deps`: `scene`, `charactersById`, `scaleControl`, `getActiveSprite()`, `pinSprite(sprite)` and `updateEditOverlays()` (`../stage/`), `playSound(name)`, `backdropPresets()`, `elements { stage, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange }`
+- `getPerspective` is handed to `../stage/` (late-bound), `../inspector/` and `../scenes/`.
+
+## Files
+| File | Holds |
+|---|---|
+| `guide-tools.js` | `createGuideTools` factory, `initPerspectiveTool`, `getPerspective`, `wireControls` |
+| `aspect-guides.js` | Aspect-ratio frame: `restoreGuides`, `applyGuides`, `updateGuidesOverlay`, `cycleGuides` |
+
+## Depends on
+`../perspective-ui.js` (`initPerspective`), localStorage key `spineViewer.guides`.
+
+## Gotchas
+- `initPerspectiveTool` must run after `restorePanelState` (same boot order as before); the perspective panel anchors next to the guides select's label and the scale slider's section.
+- `window.__spineViewer.guides` sets `guidesSelect` directly and then calls `applyGuides`, so `main.js` keeps the select and overlay nodes.
+
+## Tests
+`tests/e2e/editing.spec.js` (aspect frame through `window.__spineViewer.guides`), `perspective.spec.js` (perspective tool). No test covers the G key or the guides select itself.

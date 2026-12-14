@@ -32,6 +32,7 @@ Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factor
 (b) done 2026-12-14: `src/editor/picker/` (picker, previews, library bar/switch/boot, folder drop; thumbnailer and preview-queue moved in); main.js → 2494 lines; full Electron run 70/70.
 (c) done 2026-12-14: `src/editor/inspector/` (playback, appearance, audio panel, snippet trimming, bubbles; audio-snippet-editor moved in; unused `resetEdits` deleted); main.js → 1685 lines; full Electron run 70/70.
 (d) done 2026-12-14: `src/editor/layers/` (`createLayers`); main.js → 1622 lines; full Electron run 70/70. No test clicks layer controls (B-014 adds one).
+(e) done 2026-12-14: `src/editor/stage/` (sprite layout, edit overlays, pointer editing, sprite keys) and `src/editor/guide-tools/` (aspect guides, perspective tool owner); main.js → 1299 lines; full Electron run 71/71.
 
 ## In progress
 
@@ -109,7 +110,7 @@ Depends on: B-001.3
 From: found by agent (B-001.3b).
 Type: refactor | Status: needs-decision | Size: S
 Modules: `src/editor/picker/thumbnailer.js`, `src/editor/inspector/audio-panel.js`, `src/runtime/`
-What: `Thumbnailer` calls `SpinePlayer._render`/`_disposeModel`, and the audio panel calls `SceneController._playAudioUrl`; none are in the runtime's public interface. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
+What: `Thumbnailer` calls `SpinePlayer._render`/`_disposeModel`, and the audio panel calls `SceneController._playAudioUrl`; none are in the runtime's public interface. The stage sub-module also reads `scene.stageRenderer.resize()/bringToFront()` and `sprite.model.modelRect/layoutConfig/mirror`, which are public in practice but not listed in `src/runtime/SUMMARY.md`. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
 Done when: the editor uses only runtime public interfaces; picker and audio specs pass.
 Needs: decision (runtime interface change) | Depends on: none
 

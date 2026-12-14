@@ -22,7 +22,7 @@ import { createBubbleControls } from "./bubble-controls.js";
  *     browserMode: true for the static editor without a library server;
  *     scaleControl: the shared scale slider (../scale-control.js);
  *     getPerspective(): the perspective tool or null; getActiveSprite(), getActivePlayer();
- *     setSpriteScale(scale), updateEditOverlays(): stage editing (main.js);
+ *     setSpriteScale(scale), updateEditOverlays(): stage editing (../stage/);
  *     populateLayerSelect(): layers (../layers/); setPreview(on): editor chrome (main.js);
  *     elements: inspector nodes keyed by their main.js names (see main.js) }
  * Out: { syncControlsToActive, onActiveAnimationsChanged, populateBubbleBones,

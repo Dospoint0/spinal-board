@@ -6,16 +6,15 @@
  *   libraryPicker                                wire the picker sub-module (./picker/)
  *   changeActiveSpriteCharacter, toggleSprite     what a picker card click does to the stage
  *   updateStageEmpty                             empty-stage guide
+ *   stageInteraction                             wire the stage sub-module: edit mode, overlays, drag, sprite keys (./stage/)
+ *   guideTools                                   wire the guide-tools sub-module: aspect frame, perspective tool (./guide-tools/)
  *   layers                                       wire the layers sub-module (./layers/)
  *   inspector                                    wire the sprite inspector sub-module (./inspector/)
- *   setSpriteScale                               apply and persist a scale edit
  *   backdropPresetNames                          list bundled backdrop file names
  *   syncEditorToLoadedScene, namedScenes          wire the scenes sub-module (./scenes/)
- *   initPerspectiveTool, applyGuides              configure guides
  *   exportCurrentScene, setPreview                package or preview wallpapers
  *   applyUiTabs, setPanelCollapsed                show or hide editor chrome
- *   pinSprite, updateEditOverlays, setEditMode     keep stage edits in canvas coordinates
- *   wireEvents, onKeyDown                         connect input and shortcuts
+ *   wireEvents, onKeyDown                         connect input and route global shortcuts
  *
  * NOTES
  *   The editor also owns persistence and boot order; wallpaper entries do not import it.
@@ -26,6 +25,8 @@ import { createScaleControl } from "./scale-control.js";
 import { createPicker } from "./picker/picker.js";
 import { createInspector } from "./inspector/inspector.js";
 import { createLayers } from "./layers/layers.js";
+import { createStageInteraction } from "./stage/stage.js";
+import { createGuideTools } from "./guide-tools/guide-tools.js";
 import {
   applyPersistedContentRoot,
   libraryCharacters,
@@ -35,7 +36,6 @@ import {
 import { loadLibrary } from "../library/manifest-loader.js";
 import { initSound, play as playSound, isSfxOn, setSfxOn } from "./sfx.js";
 import { initDisclaimer, initTheme } from "./site-chrome.js";
-import { initPerspective } from "./perspective-ui.js";
 import { BUNDLED_CHARACTERS } from "../library/bundled-library.js";
 
 // Dynamic manifest: prefers the local server's /api/manifest (scans the
@@ -68,7 +68,6 @@ const scaleControl = createScaleControl(scaleRange, $("scale-number"), $("scale-
 const audioVolumeRange = $("audio-volume");
 const layerSelect = $("layer-select");
 const layersPanel = $("layers-panel");
-const editToggleBtn = $("edit-btn");
 const backgroundSelect = $("background-select");
 const backgroundColorInput = $("background-color");
 const backgroundFile = $("background-file");
@@ -93,9 +92,6 @@ const stageEmpty = $("stage-empty");
 
 const charactersById = scene.charactersById;
 
-/** Perspective tool (src/editor/perspective-ui.js); created at boot, see initPerspectiveTool(). */
-let persp = null;
-
 /* ------------------------------------------------------------------ *
  * Scene event subscriptions (keep the UI in sync with the scene)
  * ------------------------------------------------------------------ */
@@ -108,17 +104,14 @@ scene.on("spriteAdded", () => {
 
 scene.on("spriteRemoved", (sprite) => {
   playSound("remove");
-  if (sprite.overlay) {
-    sprite.overlay.remove();
-    sprite.overlay = null;
-  }
+  stageInteraction.removeOverlay(sprite);
   updateSpriteCounter();
   libraryPicker.refreshPickerCells();
 });
 
 scene.on("activeChanged", () => {
   inspector.syncControlsToActive();
-  if (editMode) updateEditOverlays();
+  if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
 });
 
 scene.on("status", (sprite, msg) => {
@@ -129,7 +122,8 @@ scene.on("animationsChanged", (sprite, names, selected) => {
   if (sprite.id === scene.activeSpriteId) {
     inspector.onActiveAnimationsChanged(sprite, names, selected, { forceDefault: true });
     if (sprite.bubble) inspector.populateBubbleBones(sprite); // bones are known once loaded
-    if (editMode) requestAnimationFrame(updateEditOverlays); // fitting completes after this event
+    // Fitting completes after this event.
+    if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
   }
 });
 
@@ -142,7 +136,7 @@ scene.on("audioReady", (sprite) => {
 });
 
 scene.on("editsReset", () => {
-  updateEditOverlays();
+  stageInteraction.updateEditOverlays();
   if (scene.getActiveSprite()) inspector.syncControlsToActive();
 });
 
@@ -164,7 +158,7 @@ scene.on("bgChanged", () => {
   // persisted by SceneController.applyBgImage / applyState into the bg DB
   // keyed by this scene's id, so no extra write is needed here.)
   if (!loadingScene) {
-    persp?.onBackgroundChanged();
+    guideTools.getPerspective()?.onBackgroundChanged();
     namedScenes.saveCurrentSceneState();
   }
 });
@@ -191,6 +185,40 @@ function updateSpriteCounter() {
   characterCount.textContent = `Sprites ${scene.sprites.size}/${MAX_SPRITES}`;
   updateStageEmpty();
 }
+
+/* ------------------------------------------------------------------ *
+ * Stage interaction (src/editor/stage/): edit mode, edit overlays, pointer
+ * selection/drag/resize, active-sprite keys and scale edits. Created first,
+ * so guide tools and the inspector receive its functions directly. It
+ * reaches the guide tools and the inspector (created below) through
+ * late-bound wrappers, called only once the editor is wired.
+ * ------------------------------------------------------------------ */
+
+const stageInteraction = createStageInteraction({
+  scene,
+  scaleControl,
+  getActiveSprite,
+  getPerspective: () => guideTools.getPerspective(),
+  syncControlsToActive: () => inspector.syncControlsToActive(),
+  elements: { stage, stageCanvas, editToggleBtn: $("edit-btn") },
+});
+
+/* ------------------------------------------------------------------ *
+ * Guide tools (src/editor/guide-tools/): the aspect-ratio frame and the
+ * perspective tool instance (src/editor/perspective-ui.js, created at boot).
+ * ------------------------------------------------------------------ */
+
+const guideTools = createGuideTools({
+  scene,
+  charactersById,
+  scaleControl,
+  getActiveSprite,
+  pinSprite: stageInteraction.pinSprite,
+  updateEditOverlays: stageInteraction.updateEditOverlays,
+  playSound,
+  backdropPresets: backdropPresetNames,
+  elements: { stage, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange },
+});
 
 /* ------------------------------------------------------------------ *
  * Layers (src/editor/layers/): the per-sprite layer select and the layer
@@ -223,11 +251,11 @@ const inspector = createInspector({
   charactersById,
   browserMode,
   scaleControl,
-  getPerspective: () => persp,
+  getPerspective: guideTools.getPerspective,
   getActiveSprite,
   getActivePlayer,
-  setSpriteScale,
-  updateEditOverlays,
+  setSpriteScale: stageInteraction.setSpriteScale,
+  updateEditOverlays: stageInteraction.updateEditOverlays,
   populateLayerSelect: layers.populateLayerSelect,
   setPreview,
   elements: {
@@ -544,7 +572,7 @@ const namedScenes = createScenes({
     set loadingScene(value) { loadingScene = value; },
   },
   getLibrary: () => LIBRARY,
-  getPerspective: () => persp,
+  getPerspective: guideTools.getPerspective,
   backdrops: { prefix: ANIME_BACKDROP_PREFIX, presetNames: backdropPresetNames },
   blobToDataUrl: blobToBase64,
   onSceneLoaded: syncEditorToLoadedScene,
@@ -559,70 +587,6 @@ const namedScenes = createScenes({
     importInput: $("scenes-import-file"),
   },
 });
-
-/** In: scene, stage and inspector elements from the editor scope.
- * Out: no return value; initializes the editor's perspective controller.
- * Why: the tool needs the active scene without owning editor boot or persistence. */
-function initPerspectiveTool() {
-  persp = initPerspective({
-    scene,
-    stage,
-    stageCanvas,
-    statusEl,
-    footerAnchor: guidesSelect.closest("label"),
-    panelAnchor: scaleRange.closest("section"),
-    renderScale: scaleControl.render,
-    getActiveSprite,
-    pinSprite,
-    updateEditOverlays,
-    charactersById,
-    playSound,
-    backdropPresets: backdropPresetNames,
-  });
-}
-
-/* ------------------------------------------------------------------ *
- * Aspect-ratio guides overlay
- * ------------------------------------------------------------------ */
-
-const GUIDES_KEY = "spineViewer.guides";
-
-function restoreGuides() {
-  try {
-    const v = localStorage.getItem(GUIDES_KEY);
-    if (v && [...guidesSelect.options].some((o) => o.value === v)) guidesSelect.value = v;
-  } catch {}
-  applyGuides();
-}
-
-function applyGuides() {
-  try {
-    localStorage.setItem(GUIDES_KEY, guidesSelect.value);
-  } catch {}
-  updateGuidesOverlay();
-}
-
-function updateGuidesOverlay() {
-  const [rw, rh] = (guidesSelect.value || "off").split("/").map(Number);
-  if (!rw || !rh) {
-    guidesOverlay.classList.add("hidden");
-    return;
-  }
-  const w = stage.clientWidth || 1;
-  const h = stage.clientHeight || 1;
-  const gw = Math.min(w, (h * rw) / rh);
-  const gh = (gw * rh) / rw;
-  guidesOverlay.style.width = `${gw}px`;
-  guidesOverlay.style.height = `${gh}px`;
-  guidesOverlay.classList.remove("hidden");
-}
-
-function cycleGuides() {
-  const options = [...guidesSelect.options].map((o) => o.value);
-  const idx = options.indexOf(guidesSelect.value);
-  guidesSelect.value = options[(idx + 1) % options.length];
-  applyGuides();
-}
 
 /* ------------------------------------------------------------------ *
  * Export (POST /api/export + open-folder step)
@@ -741,7 +705,7 @@ function setPreview(on) {
     // Preview is a viewing mode: dragging/removing sprites via the edit
     // overlays must not be possible in it, so leave edit mode on the way in
     // (also clears any in-progress drag/resize and the overlays).
-    if (editMode) setEditMode(false);
+    if (stageInteraction.isEditMode()) stageInteraction.setEditMode(false);
   }
   document.body.classList.toggle("preview", !!on);
   previewBtn.textContent = on ? "Exit preview" : "Preview";
@@ -752,7 +716,7 @@ function setPreview(on) {
     layersPanel.classList.add("hidden");
     scenesPanel.classList.add("hidden");
   } else {
-    updateEditOverlays();
+    stageInteraction.updateEditOverlays();
   }
   updateStageEmpty();
 }
@@ -825,8 +789,8 @@ let uiLayout = currentLayout();
 function afterChromeChange() {
   requestAnimationFrame(() => {
     scene.stageRenderer.resize();
-    updateGuidesOverlay();
-    updateEditOverlays();
+    guideTools.updateGuidesOverlay();
+    stageInteraction.updateEditOverlays();
     syncChromeMetrics();
   });
 }
@@ -937,166 +901,6 @@ function initStatusToast() {
 }
 
 /* ------------------------------------------------------------------ *
- * Edit mode (drag / resize / remove overlays)
- * ------------------------------------------------------------------ */
-
-let editMode = false;
-let dragState = null; // { sprite, sx, sy, startX, startY }
-let resizeState = null; // { sprite, startDist, startFw, startFh }
-
-function canvasSize() {
-  return {
-    w: stageCanvas.clientWidth || 1,
-    h: stageCanvas.clientHeight || 1,
-  };
-}
-
-/** In: sprite with a rendered model and mutable layout configuration.
- * Out: no return value; stores position and unscaled bounds as canvas fractions.
- * Why: drag/resize must keep the rendered footprint without consuming the scale multiplier. */
-function pinSprite(sprite) {
-  const { w, h } = canvasSize();
-  const r = sprite.model.modelRect(w, h);
-  if (!r) return;
-  const cfg = sprite.model.layoutConfig;
-  // cfg.x is the CAMERA centre fraction. A mirrored sprite renders at
-  // (canvas − camera centre), so the stored fraction is the reflection.
-  const cx = (r.left + r.right) / (2 * w);
-  cfg.x = sprite.model.mirror ? 1 - cx : cx;
-  cfg.y = (r.top + r.bottom) / (2 * h);
-  const scale = cfg.scale || 1;
-  cfg.fw = (r.right - r.left) / (w * scale);
-  cfg.fh = (r.bottom - r.top) / (h * scale);
-}
-
-function ensureEditOverlay(sprite) {
-  if (sprite.overlay) return sprite.overlay;
-  const ov = document.createElement("div");
-  ov.className = "edit-overlay";
-  ov.dataset.spriteId = sprite.id;
-
-  const remove = document.createElement("button");
-  remove.type = "button";
-  remove.className = "edit-remove";
-  remove.title = "Remove sprite";
-  remove.textContent = "×";
-  remove.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-  remove.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    scene.removeSprite(sprite.id);
-  });
-
-  const handle = document.createElement("div");
-  handle.className = "edit-resize";
-  handle.title = "Drag to resize";
-  handle.addEventListener("pointerdown", (ev) => {
-    ev.stopPropagation();
-    ev.preventDefault();
-    const { w, h } = canvasSize();
-    const r = sprite.model.modelRect(w, h);
-    if (!r) return;
-    const cx = (r.left + r.right) / 2;
-    const cy = (r.top + r.bottom) / 2;
-    const dist = Math.hypot(ev.clientX - cx, ev.clientY - cy) || 1;
-    pinSprite(sprite); // freeze position + size before resizing
-    const cfg = sprite.model.layoutConfig;
-    resizeState = { sprite, startDist: dist, startFw: cfg.fw, startFh: cfg.fh };
-    if (persp?.isAutoFor(sprite)) {
-      // Auto-sized: the handle edits the character scale (0.1–2). Measure
-      // from the starting centre so the growing box doesn't feed back.
-      const box = stageCanvas.getBoundingClientRect();
-      Object.assign(resizeState, { auto: true, cx: box.left + cx, cy: box.top + cy, startCharScale: sprite.charScale ?? 1 });
-      resizeState.startDist = Math.hypot(ev.clientX - resizeState.cx, ev.clientY - resizeState.cy) || 1;
-    }
-  });
-
-  ov.appendChild(remove);
-  ov.appendChild(handle);
-  stage.appendChild(ov);
-  sprite.overlay = ov;
-  return ov;
-}
-
-/** In: current stage geometry, selection and perspective warnings from editor state.
- * Out: no return value; updates stage overlays.
- * Why: only the selected sprite gets edit affordances, but invalid perspective still needs feedback. */
-function updateEditOverlays() {
-  const { w, h } = canvasSize();
-  const preview = document.body.classList.contains("preview");
-  for (const sprite of scene.sprites.values()) {
-    const selected = editMode && sprite.id === scene.activeSpriteId;
-    if (preview || (!selected && !sprite.perspInvalid)) {
-      sprite.overlay?.remove();
-      sprite.overlay = null;
-      continue;
-    }
-    const r = sprite.model.modelRect(w, h);
-    const ov = ensureEditOverlay(sprite);
-    ov.classList.toggle("warning-only", !selected);
-    if (!r) {
-      ov.style.display = "none";
-      continue;
-    }
-    ov.style.display = "block";
-    ov.style.left = `${r.left}px`;
-    ov.style.top = `${r.top}px`;
-    ov.style.width = `${r.right - r.left}px`;
-    ov.style.height = `${r.bottom - r.top}px`;
-    persp?.decorateOverlay(sprite, ov);
-  }
-}
-
-function setEditMode(on) {
-  editMode = on;
-  editToggleBtn.textContent = on ? "Done" : "Edit";
-  editToggleBtn.classList.toggle("active", on);
-  if (on) {
-    updateEditOverlays();
-  } else {
-    dragState = null;
-    resizeState = null;
-    updateEditOverlays();
-  }
-}
-
-/** In: resize factor for the active sprite.
- * Out: no return value; updates saved stage dimensions or character scale.
- * Why: keyboard resizing must keep the sprite centered and obey perspective when active. */
-function scaleActiveSprite(factor) {
-  const sprite = getActiveSprite();
-  if (!sprite) return;
-  if (persp?.isAutoFor(sprite)) {
-    persp.scaleBy(sprite, factor);
-    return;
-  }
-  pinSprite(sprite);
-  const cfg = sprite.model.layoutConfig;
-  const scale = cfg.scale || 1;
-  cfg.fw = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fw ?? 0.2 / scale) * factor));
-  cfg.fh = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fh ?? 0.2 / scale) * factor));
-  scene.stageRenderer.resize();
-  updateEditOverlays();
-  scene.persistStage();
-}
-
-/** In: normalized scale from the transform control.
- * Out: no return value; updates and persists the active sprite's sizing.
- * Why: scale edits affect either manual sizing or the perspective height, never both. */
-function setSpriteScale(scale) {
-  const sprite = getActiveSprite();
-  if (!sprite) return;
-  if (persp?.isAutoFor(sprite)) {
-    persp.setCharScale(sprite, scale);
-    return;
-  }
-  sprite.model.layoutConfig.scale = scale;
-  scaleControl.render(scale);
-  scene.stageRenderer.resize();
-  updateEditOverlays();
-  scene.persistStage();
-}
-
-/* ------------------------------------------------------------------ *
  * Events
  * ------------------------------------------------------------------ */
 
@@ -1113,97 +917,8 @@ function wireEvents() {
   // window also reach the handler (real input bubbles to both).
   window.addEventListener("keydown", onKeyDown);
 
-  editToggleBtn.addEventListener("click", () => setEditMode(!editMode));
-
-  // Clicking a sprite selects it; holding on the sprite plays its click
-  // animation. In edit mode, clicking/dragging moves the sprite instead.
-  // The stage is one shared canvas, so find the sprite whose model bounds
-  // contain the point (topmost wins).
-  stageCanvas.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0) return; // left button / primary touch only
-    const rect = stageCanvas.getBoundingClientRect();
-    const x = ev.clientX - rect.left;
-    const y = ev.clientY - rect.top;
-    const sprite = scene.spriteAtPoint(x, y);
-    if (!sprite) return;
-    scene.activateSprite(sprite.id);
-
-    if (editMode) {
-      // Drag the sprite. Pin it first so it keeps its size (and gains an
-      // explicit position) rather than shrinking when sprites are added.
-      pinSprite(sprite);
-      const cfg = sprite.model.layoutConfig;
-      dragState = { sprite, sx: ev.clientX, sy: ev.clientY, startX: cfg.x, startY: cfg.y };
-      // Auto-sized sprites are dragged by their feet (size follows depth).
-      if (persp?.isAutoFor(sprite)) dragState.foot = persp.footOf(sprite);
-      return;
-    }
-
-    scene.pressSprite(sprite);
-  });
-
-  window.addEventListener("pointermove", (ev) => {
-    if (dragState) {
-      // The first actual move lifts the sprite to the top of the draw order
-      // (unless the perspective stacks sprites by depth instead).
-      if (!dragState.front) {
-        dragState.front = true;
-        if (!persp?.isDepthOrdering()) scene.stageRenderer.bringToFront(dragState.sprite.model);
-      }
-      const { w, h } = canvasSize();
-      if (dragState.foot && persp?.isAutoFor(dragState.sprite)) {
-        persp.placeFeet(dragState.sprite, dragState.foot.x + ev.clientX - dragState.sx, dragState.foot.y + ev.clientY - dragState.sy);
-        updateEditOverlays();
-        return;
-      }
-      // A mirrored sprite renders at (canvas - camera centre), so its camera
-      // must move opposite the mouse for the sprite to follow the pointer.
-      const dirX = dragState.sprite.model.mirror ? -1 : 1;
-      dragState.sprite.groundAnchor = null;
-      const dx = ((ev.clientX - dragState.sx) / w) * dirX;
-      const dy = (ev.clientY - dragState.sy) / h;
-      dragState.sprite.model.layoutConfig.x = dragState.startX + dx;
-      dragState.sprite.model.layoutConfig.y = dragState.startY + dy;
-      scene.stageRenderer.resize();
-      persp?.applyDepthOrder();
-      updateEditOverlays();
-    } else if (resizeState?.auto) {
-      const dist = Math.hypot(ev.clientX - resizeState.cx, ev.clientY - resizeState.cy) || 1;
-      persp.setCharScale(resizeState.sprite, resizeState.startCharScale * (dist / resizeState.startDist), { persist: false });
-      updateEditOverlays();
-    } else if (resizeState) {
-      const { w, h } = canvasSize();
-      const r = resizeState.sprite.model.modelRect(w, h);
-      if (r) {
-        const cx = (r.left + r.right) / 2;
-        const cy = (r.top + r.bottom) / 2;
-        const dist = Math.hypot(ev.clientX - cx, ev.clientY - cy) || 1;
-        const ratio = Math.min(5, Math.max(0.1, dist / resizeState.startDist));
-        resizeState.sprite.model.layoutConfig.fw = resizeState.startFw * ratio;
-        resizeState.sprite.model.layoutConfig.fh = resizeState.startFh * ratio;
-        scene.stageRenderer.resize();
-        persp?.applyDepthOrder();
-        updateEditOverlays();
-      }
-    }
-  });
-
-  const endDrag = () => {
-    if (dragState || resizeState) {
-      dragState = null;
-      resizeState = null;
-      scene.persistStage();
-      // Refresh the inspector after either manual or perspective resizing.
-      inspector.syncControlsToActive();
-      updateEditOverlays();
-    }
-  };
-  window.addEventListener("pointerup", endDrag);
-  window.addEventListener("pointercancel", endDrag);
-  window.addEventListener("blur", endDrag);
-  window.addEventListener("pointerup", () => scene.releaseSprite());
-  window.addEventListener("pointercancel", () => scene.releaseSprite());
-  window.addEventListener("blur", () => scene.releaseSprite());
+  // Stage: Edit button, sprite selection/press and edit-mode drag/resize.
+  stageInteraction.wireControls();
 
   // Sprite inspector: playback, appearance, audio, bubble and snippet controls.
   inspector.wireControls();
@@ -1241,7 +956,7 @@ function wireEvents() {
   });
 
   // Guides + preview.
-  guidesSelect.addEventListener("change", applyGuides);
+  guideTools.wireControls();
   previewBtn.addEventListener("click", () => setPreview(!document.body.classList.contains("preview")));
   // Export: current scene -> one combined folder (Wallpaper Engine + Octos
   // metadata; Lively generates its own LivelyInfo.json on import) + a .zip for
@@ -1287,9 +1002,9 @@ function wireEvents() {
   // Responsive: refit every sprite + guides on window/stage resize.
   const resizeHandler = () => {
     scene.stageRenderer.resize();
-    persp?.onStageResize();
-    updateGuidesOverlay();
-    updateEditOverlays();
+    guideTools.getPerspective()?.onStageResize();
+    guideTools.updateGuidesOverlay();
+    stageInteraction.updateEditOverlays();
     libraryPicker.fitPickerStrips();
   };
   window.addEventListener("resize", resizeHandler);
@@ -1305,9 +1020,12 @@ function wireEvents() {
  *  - A:   open the picker in add/remove mode.
  *  - G:   cycle aspect-ratio guides.
  *  - H:   hide all panels (top bar, bottom bar, settings), or show them again.
- *  Stage keys (delete / arrows / zoom) act on the active sprite.
+ *  Stage keys (delete / arrows / zoom) act on the active sprite; they are
+ *  handled last, by the stage sub-module (stageInteraction.handleSpriteKey).
  *  Guards: while the modal picker is open only Esc/F act; while in preview
- *  only Esc/F act; keys are ignored while typing in a field. */
+ *  only Esc/F act; keys are ignored while typing in a field.
+ *  In: ev (keydown on window). Out: no return value.
+ *  Why: one listener keeps the guard and shortcut order in one place. */
 function onKeyDown(ev) {
   if (ev.key === "Escape") {
     if (document.body.classList.contains("preview")) {
@@ -1347,7 +1065,7 @@ function onKeyDown(ev) {
     // preventDefault so the letter is never typed into a field that the
     // action itself focuses (A opens the picker and focuses its search box).
     ev.preventDefault();
-    setEditMode(!editMode);
+    stageInteraction.setEditMode(!stageInteraction.isEditMode());
     return;
   }
   if (ev.key === "a" || ev.key === "A") {
@@ -1357,7 +1075,7 @@ function onKeyDown(ev) {
   }
   if (ev.key === "g" || ev.key === "G") {
     ev.preventDefault();
-    cycleGuides();
+    guideTools.cycleGuides();
     return;
   }
   if ((ev.key === "h" || ev.key === "H") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
@@ -1365,49 +1083,8 @@ function onKeyDown(ev) {
     toggleAllUiParts();
     return;
   }
-  const sprite = getActiveSprite();
-  if (ev.key === "Delete" || ev.key === "Backspace") {
-    ev.preventDefault();
-    if (sprite) scene.removeSprite(sprite.id);
-    return;
-  }
-  if (!sprite) return;
-  if (ev.key.startsWith("Arrow")) {
-    ev.preventDefault();
-    pinSprite(sprite);
-    const cfg = sprite.model.layoutConfig;
-    const { w, h } = canvasSize();
-    const step = ev.shiftKey ? 10 : 1;
-    const dx = ev.key === "ArrowLeft" ? -step : ev.key === "ArrowRight" ? step : 0;
-    const dy = ev.key === "ArrowUp" ? -step : ev.key === "ArrowDown" ? step : 0;
-    if (persp?.isAutoFor(sprite)) {
-      const foot = persp.footOf(sprite);
-      if (foot) {
-        persp.placeFeet(sprite, foot.x + dx, foot.y + dy);
-        updateEditOverlays();
-        scene.persistStage();
-        return;
-      }
-    }
-    const dirX = sprite.model.mirror ? -1 : 1;
-    sprite.groundAnchor = null;
-    cfg.x = (cfg.x ?? 0.5) + (dx / w) * dirX;
-    cfg.y = (cfg.y ?? 0.5) + dy / h;
-    scene.stageRenderer.resize();
-    persp?.applyDepthOrder();
-    updateEditOverlays();
-    scene.persistStage();
-    return;
-  }
-  if (ev.key === "+" || ev.key === "=") {
-    ev.preventDefault();
-    scaleActiveSprite(1.1);
-    return;
-  }
-  if (ev.key === "-" || ev.key === "_") {
-    ev.preventDefault();
-    scaleActiveSprite(1 / 1.1);
-  }
+  // Stage keys (delete / arrows / zoom) for the active sprite come last.
+  stageInteraction.handleSpriteKey(ev);
 }
 
 /* ------------------------------------------------------------------ *
@@ -1470,14 +1147,14 @@ initSound();
 wireSoundControls();
 wireCredits();
 initTheme(); initDisclaimer();
-restoreGuides();
+guideTools.restoreGuides();
 restorePanelState();
-initPerspectiveTool();
+guideTools.initPerspectiveTool();
 namedScenes.initScenes().then(async () => {
   await namedScenes.loadExamples();
   requestAnimationFrame(() => {
     scene.stageRenderer.resize();
-    updateEditOverlays();
+    stageInteraction.updateEditOverlays();
   });
   updateStageEmpty();
   // Confirm a library switch once the reloaded editor is up.
@@ -1572,7 +1249,7 @@ window.__spineViewer = {
     addFromFile: (obj, opts) => namedScenes.addSceneFromFile(obj, opts),
   },
   get perspective() {
-    return persp?.debug;
+    return guideTools.getPerspective()?.debug;
   },
   layers: {
     list: () => scene.layers.map((l) => ({ ...l })),
@@ -1605,7 +1282,7 @@ window.__spineViewer = {
   guides: {
     set: (v) => {
       guidesSelect.value = v;
-      applyGuides();
+      guideTools.applyGuides();
     },
     get value() {
       return guidesSelect.value;
