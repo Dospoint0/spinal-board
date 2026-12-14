@@ -1,12 +1,12 @@
 /**
  * layers.js: entry of the editor's layers sub-module; the per-sprite layer
- * select, the Layers button and the add-layer field. The list rows are built
- * by ./layers-list.js.
+ * select, the Layers button and the add-layer field. The list rows (layers
+ * and their elements) are built by ./layers-list.js.
  *
  * INDEX
  *   createLayers          bind the layer controls to the scene; return what main.js calls
  *   populateLayerSelect   fill the inspector's layer select (inside createLayers)
- *   rebuildLayersPanel    redraw the docked layers list (inside createLayers)
+ *   rebuildLayersPanel    bring the docked layers list up to date (inside createLayers)
  *   wireControls          connect the layer select and the panel controls (inside createLayers)
  *
  * NOTES
@@ -16,11 +16,13 @@ import { createLayersList } from "./layers-list.js";
 
 /** In: deps {
  *     scene: SceneController; getActiveSprite(): the active sprite or null;
+ *     charactersById: Map id -> library entry (element names);
+ *     openConfigurer(spriteId): opens an element's asset configurer (element rows' edit button);
  *     elements: { layerSelect, layersPanel, layersBtn, layersList, layersNewName, layersAddBtn } }
  * Out: { populateLayerSelect, rebuildLayersPanel, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
 export function createLayers(deps) {
-  const { scene, getActiveSprite } = deps;
+  const { scene, getActiveSprite, charactersById, openConfigurer } = deps;
   const { layerSelect, layersPanel, layersBtn, layersList, layersNewName, layersAddBtn } = deps.elements;
 
   /** In: none (reads scene.layers).
@@ -36,11 +38,12 @@ export function createLayers(deps) {
     }
   }
 
-  const layersListView = createLayersList({ scene, layersList });
+  const layersListView = createLayersList({ scene, charactersById, openConfigurer, layersList });
 
   /** In: none.
-   * Out: no return value; redraws the docked layers list (./layers-list.js).
-   * Why: main.js calls it after every layer change and after a scene loads. */
+   * Out: no return value; the docked layers list (./layers-list.js) matches the scene.
+   * Why: main.js calls it on every scene event that can change the layers, the
+   *   elements, their flags or the selection, and after a scene loads. */
   function rebuildLayersPanel() {
     layersListView.rebuild();
   }

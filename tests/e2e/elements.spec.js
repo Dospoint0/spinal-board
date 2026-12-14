@@ -1,6 +1,7 @@
 /**
  * Element lock and visibility flags (B-007a), driven through the
- * `window.__spineViewer.elements` hook (there is no UI control yet) and real
+ * `window.__spineViewer.elements` hook (the layers list's eye and lock buttons
+ * are covered by layers-elements.spec.js) and real
  * pointer and keyboard input on the stage.
  *
  * INDEX

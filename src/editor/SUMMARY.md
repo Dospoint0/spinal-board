@@ -15,7 +15,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `scenes/` | Named scenes, scene files, examples, scene list |
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
-| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) |
+| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with element rows under each layer (select, eye, lock, edit; B-007) |
 | `panel-modes/` | Which right-panel parts show: appearance panel in asset or background mode, the empty message (B-039) |
 | `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
 | `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
@@ -49,4 +49,4 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, editor-layout, scenes, layers, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
+`tests/e2e/` (editing, editor-controls, editor-layout, scenes, layers, layers-elements, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)

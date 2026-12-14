@@ -1544,7 +1544,8 @@ body.wallpaper #stage-canvas {
   background: var(--panel);
 }
 
-.layer-name {
+.layer-name,
+.element-name {
   flex: 1;
   text-align: left;
   font-size: 16px;
@@ -1556,7 +1557,8 @@ body.wallpaper #stage-canvas {
 
 .layer-up,
 .layer-down,
-.layer-delete {
+.layer-delete,
+.element-actions button {
   flex: 0 0 auto;
   width: 24px;
   height: 24px;
@@ -1583,6 +1585,25 @@ body.wallpaper #stage-canvas {
   opacity: 0.35;
   cursor: not-allowed;
 }
+
+/* --- PLACEHOLDER: not designed. Element rows of the layers list (B-007, owner
+   D3): type mark and name on the left, eye / lock / edit grouped on the right.
+   Arrangement only: rows reuse .layer-item, the name reuses the .layer-name
+   rule and the buttons the layer row button rule above. --- */
+.element-kind {
+  flex: 0 0 auto;
+}
+
+.element-name {
+  min-width: 0;
+}
+
+.element-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 4px;
+}
+/* --- end PLACEHOLDER --- */
 
 /* Scenes management panel */
 #scenes-panel {

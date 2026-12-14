@@ -131,6 +131,7 @@ scene.on("spriteAdded", () => {
   sprites.updateSpriteCounter();
   statusStrip.update();
   libraryPicker.refreshPickerCells();
+  layers.rebuildLayersPanel();
 });
 
 scene.on("spriteRemoved", (sprite) => {
@@ -139,13 +140,20 @@ scene.on("spriteRemoved", (sprite) => {
   sprites.updateSpriteCounter();
   statusStrip.update();
   libraryPicker.refreshPickerCells();
+  layers.rebuildLayersPanel();
 });
 
 scene.on("activeChanged", () => {
   inspector.syncControlsToActive();
   panelModes.sync();
   statusStrip.update();
+  layers.rebuildLayersPanel();
   if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
+});
+
+// B-007: the layers list's eye and lock buttons show the flags.
+scene.on("elementFlagsChanged", () => {
+  layers.rebuildLayersPanel();
 });
 
 scene.on("status", (sprite, status) => {
@@ -165,6 +173,7 @@ scene.on("settingsApplied", (sprite) => {
   if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive();
   // Rotation from any control turns the edit box too (B-031b).
   if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
+  layers.rebuildLayersPanel(); // a character change renames the element row
 });
 
 scene.on("audioReady", (sprite) => {
@@ -288,6 +297,13 @@ const guideTools = createGuideTools({
 const layers = createLayers({
   scene,
   getActiveSprite,
+  charactersById,
+  /** In: spriteId (unused until B-008). Out: none; shows a placeholder status line.
+   * Why: the element rows' edit button needs a target before the configurer exists.
+   * PROVISIONAL: depends on B-008 asset configurer. PLACEHOLDER: not designed (wording). */
+  openConfigurer: () => {
+    statusEl.textContent = "Asset configurer: not built yet";
+  },
   elements: {
     layerSelect,
     layersPanel,
