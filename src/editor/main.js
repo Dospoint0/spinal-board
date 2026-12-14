@@ -6,9 +6,9 @@
  *   libraryPicker                                wire the picker sub-module (./picker/)
  *   changeActiveSpriteCharacter, toggleSprite     what a picker card click does to the stage
  *   updateStageEmpty                             empty-stage guide
- *   syncControlsToActive, rebuildAudioPanel       sync the sprite inspector
+ *   inspector                                    wire the sprite inspector sub-module (./inspector/)
  *   setSpriteScale                               apply and persist a scale edit
- *   initBubbleControls, rebuildLayersPanel        edit click bubbles and layers
+ *   populateLayerSelect, rebuildLayersPanel       edit layers
  *   backdropPresetNames                          list bundled backdrop file names
  *   syncEditorToLoadedScene, namedScenes          wire the scenes sub-module (./scenes/)
  *   initPerspectiveTool, applyGuides              configure guides
@@ -20,10 +20,11 @@
  * NOTES
  *   The editor also owns persistence and boot order; wallpaper entries do not import it.
  */
-import { SceneController, MAX_SPRITES, defaultClickAnimation, defaultVariant } from "../runtime/scene.js";
+import { SceneController, MAX_SPRITES, defaultVariant } from "../runtime/scene.js";
 import { createScenes } from "./scenes/scenes.js";
 import { createScaleControl } from "./scale-control.js";
 import { createPicker } from "./picker/picker.js";
+import { createInspector } from "./inspector/inspector.js";
 import {
   applyPersistedContentRoot,
   libraryCharacters,
@@ -31,15 +32,10 @@ import {
   restoreBrowserLibrary,
 } from "./picker/library-boot.js";
 import { loadLibrary } from "../library/manifest-loader.js";
-import { assetUrl } from "../runtime/asset-source.js";
-import { SPEEDS } from "../runtime/spine-player.js";
-import { saveAudioUpload, deleteAudioUpload, listAudioUploads } from "../runtime/audio.js";
-import { SnippetWaveform } from "./audio-snippet-editor.js";
 import { initSound, play as playSound, isSfxOn, setSfxOn } from "./sfx.js";
 import { initDisclaimer, initTheme } from "./site-chrome.js";
 import { initPerspective } from "./perspective-ui.js";
 import { BUNDLED_CHARACTERS } from "../library/bundled-library.js";
-import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES, BUBBLE_SAMPLE_TEXT } from "../runtime/bubble-config.js";
 
 // Dynamic manifest: prefers the local server's /api/manifest (scans the
 // current library folder on every request), falls back to the bundled
@@ -60,66 +56,15 @@ let CHARACTERS = libraryCharacters(LIBRARY, browserMode);
 const $ = (id) => document.getElementById(id);
 
 const characterBtn = $("character-btn");
-const characterLabel = $("character-label");
 const addCharBtn = $("add-char-btn");
 const characterCount = $("character-count");
-const variantSelect = $("variant-select");
-const animationSelect = $("animation-select");
-const clickSelect = $("click-select");
 const resetBtn = $("reset-btn");
 const resetEditsBtn = $("reset-edits-btn");
 const panelToggle = $("panel-toggle");
 const panelOpen = $("panel-open");
-const panelEmpty = $("panel-empty");
-const panelContent = $("panel-content");
 const scaleRange = $("scale-range");
 const scaleControl = createScaleControl(scaleRange, $("scale-number"), $("scale-value"));
-const opacityRange = $("opacity-range");
-const opacityValue = $("opacity-value");
-const tintColor = $("tint-color");
-const mirrorCheck = $("mirror-check");
-const brightnessRange = $("brightness-range");
-const brightnessValue = $("brightness-value");
-const colorRRange = $("color-r-range");
-const colorRValue = $("color-r-value");
-const colorGRange = $("color-g-range");
-const colorGValue = $("color-g-value");
-const colorBRange = $("color-b-range");
-const colorBValue = $("color-b-value");
-const audioTitle = $("audio-title");
-const audioAddBtn = $("audio-add-btn");
-const audioUploadInput = $("audio-upload");
-const audioCustom = $("audio-custom");
-const audioCatWrap = $("audio-cat-wrap");
-const audioOptions = $("audio-options");
-const audioMute = $("audio-mute");
-const bubbleShape = $("bubble-shape");
-const bubbleOptions = $("bubble-options");
-const bubbleTheme = $("bubble-theme");
-const bubbleLines = $("bubble-lines");
-const bubbleOrder = $("bubble-order");
-const bubbleSize = $("bubble-size");
-const bubbleSeconds = $("bubble-seconds");
-const bubblePreview = $("bubble-preview");
-const bubblePlaceBtn = $("bubble-place");
-const bubblePlaceReset = $("bubble-place-reset");
-const bubbleBoneField = $("bubble-bone-field");
-const bubbleBone = $("bubble-bone");
-const bubblePlaceHint = $("bubble-place-hint");
-let bubbleEditSprite = null; // sprite whose bubble is being positioned
 const audioVolumeRange = $("audio-volume");
-const audioSnippetEl = $("audio-snippet");
-const snippetFileSel = $("snippet-file");
-const snippetWaveEl = $("snippet-wave");
-const snippetStartInput = $("snippet-start");
-const snippetEndInput = $("snippet-end");
-const snippetPreviewBtn = $("snippet-preview");
-const snippetClearBtn = $("snippet-clear");
-const snippetHint = $("snippet-hint");
-const playPauseBtn = $("play-pause-btn");
-const restartBtn = $("restart-btn");
-const loopCheck = $("loop-check");
-const speedSelect = $("speed-select");
 const layerSelect = $("layer-select");
 const layersBtn = $("layers-btn");
 const layersPanel = $("layers-panel");
@@ -175,7 +120,7 @@ scene.on("spriteRemoved", (sprite) => {
 });
 
 scene.on("activeChanged", () => {
-  syncControlsToActive();
+  inspector.syncControlsToActive();
   if (editMode) updateEditOverlays();
 });
 
@@ -185,23 +130,23 @@ scene.on("status", (sprite, msg) => {
 
 scene.on("animationsChanged", (sprite, names, selected) => {
   if (sprite.id === scene.activeSpriteId) {
-    onActiveAnimationsChanged(sprite, names, selected, { forceDefault: true });
-    if (sprite.bubble) populateBubbleBones(sprite); // bones are known once loaded
+    inspector.onActiveAnimationsChanged(sprite, names, selected, { forceDefault: true });
+    if (sprite.bubble) inspector.populateBubbleBones(sprite); // bones are known once loaded
     if (editMode) requestAnimationFrame(updateEditOverlays); // fitting completes after this event
   }
 });
 
 scene.on("settingsApplied", (sprite) => {
-  if (sprite.id === scene.activeSpriteId) syncControlsToActive();
+  if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive();
 });
 
 scene.on("audioReady", (sprite) => {
-  if (sprite.id === scene.activeSpriteId) rebuildAudioPanel();
+  if (sprite.id === scene.activeSpriteId) inspector.rebuildAudioPanel();
 });
 
 scene.on("editsReset", () => {
   updateEditOverlays();
-  if (scene.getActiveSprite()) syncControlsToActive();
+  if (scene.getActiveSprite()) inspector.syncControlsToActive();
 });
 
 /** Background menu value for the current background: a bundled backdrop is
@@ -230,7 +175,7 @@ scene.on("bgChanged", () => {
 scene.on("layersChanged", () => {
   populateLayerSelect();
   rebuildLayersPanel();
-  if (scene.getActiveSprite()) syncControlsToActive();
+  if (scene.getActiveSprite()) inspector.syncControlsToActive();
 });
 
 /* ------------------------------------------------------------------ *
@@ -250,699 +195,81 @@ function updateSpriteCounter() {
   updateStageEmpty();
 }
 
-function resetEdits() {
-  scene.resetEdits();
-}
-
 /* ------------------------------------------------------------------ *
- * Audio UI helpers
+ * Sprite inspector (src/editor/inspector/): playback, appearance, audio,
+ * snippet and speech-bubble controls for the active sprite. Created before
+ * the scene can emit events (sprites load at boot), so the subscriptions
+ * above can call it.
  * ------------------------------------------------------------------ */
 
-function audioButtonLabel(sprite) {
-  const total = sprite && sprite.audioEntry ? sprite.audioEntry.categories.size : 0;
-  if (!total) return "—";
-  const selected = sprite.audioCategories.size;
-  return selected === total ? "All" : `${selected}/${total}`;
-}
-
-/** Rebuild the panel's Audio section: custom audio list when present, else
- *  the back-compat voice-line category checkboxes. */
-function rebuildAudioPanel() {
-  const sprite = getActiveSprite();
-  const custom = sprite?.audioEntry?.custom || [];
-  const hasCatalog =
-    !!sprite && !!sprite.audioEntry && !custom.length && sprite.audioEntry.categories.size > 0;
-
-  audioMute.disabled = !sprite;
-  audioMute.checked = !!sprite && sprite.muted;
-
-  if (custom.length) audioTitle.textContent = `Audio (${custom.length})`;
-  else if (hasCatalog) audioTitle.textContent = `Audio: ${audioButtonLabel(sprite)}`;
-  else audioTitle.textContent = "Audio";
-
-  // Custom audio list (files next to the asset / uploaded).
-  audioCustom.innerHTML = "";
-  audioCustom.classList.toggle("hidden", !custom.length);
-  for (const line of custom) {
-    const row = document.createElement("div");
-    row.className = "audio-item";
-
-    const name = document.createElement("span");
-    name.className = "audio-name";
-    name.textContent = line.name;
-    name.title = line.url;
-
-    const play = document.createElement("button");
-    play.type = "button";
-    play.className = "audio-play";
-    play.textContent = "▶";
-    play.title = "Play this audio";
-    play.addEventListener("click", () => {
-      if (sprite) scene._playAudioUrl(sprite, line.url);
-    });
-
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "audio-remove";
-    del.textContent = "✕";
-    del.title = "Remove this audio file";
-    del.addEventListener("click", () => removeCustomAudio(sprite, line));
-
-    row.appendChild(name);
-    row.appendChild(play);
-    if (!browserMode || line.idb) row.appendChild(del);
-    audioCustom.appendChild(row);
-  }
-
-  // Back-compat: the voice-line catalogue's categories.
-  audioCatWrap.classList.toggle("hidden", !hasCatalog);
-  audioOptions.innerHTML = "";
-  if (hasCatalog) {
-    for (const category of sprite.audioEntry.categories.keys()) {
-      const label = document.createElement("label");
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.value = category;
-      input.checked = sprite.audioCategories.has(category);
-      input.addEventListener("change", () => {
-        if (input.checked) sprite.audioCategories.add(category);
-        else sprite.audioCategories.delete(category);
-        audioTitle.textContent = `Audio: ${audioButtonLabel(sprite)}`;
-        scene.persistStage();
-      });
-      label.appendChild(input);
-      label.appendChild(document.createTextNode(category));
-      audioOptions.appendChild(label);
-    }
-  }
-  refreshSnippetEditor();
-}
-
-/* ------------------------------------------------------------------ *
- * Audio snippets (editor-only waveform trim)
- * ------------------------------------------------------------------ */
-
-/** One shared waveform (created lazily — the panel can rebuild before this
- *  module's top-level initialisers finish during boot). */
-let snippetWave = null;
-function snippetEditor() {
-  if (!snippetWave) {
-    snippetWave = new SnippetWaveform(snippetWaveEl, (start, end) => {
-      const sprite = getActiveSprite();
-      if (sprite) applySnippetFromUI(sprite, start, end);
-    });
-  }
-  return snippetWave;
-}
-let snippetSpriteId = null;
-let snippetFileUrl = null;
-let snippetInputsLocked = false;
-
-const fmtSec = (v) => `${(Number(v) || 0).toFixed(2)}s`;
-
-/** The audio line the snippet editor currently targets for a sprite. */
-function currentSnippetLine(sprite) {
-  const custom = sprite?.audioEntry?.custom || [];
-  if (!custom.length) return null;
-  const snip = sprite.audioSnippet;
-  if (snip && custom.some((l) => l.name === snip.name)) {
-    return custom.find((l) => l.name === snip.name) ?? null;
-  }
-  return custom[0];
-}
-
-/** Persist a trimmed range as the sprite's snippet and sync the inputs. */
-function applySnippetFromUI(sprite, start, end) {
-  const line = currentSnippetLine(sprite);
-  if (!line) return;
-  scene.setAudioSnippet(sprite.id, {
-    name: line.name,
-    file: line.idb ? null : line.url,
-    start,
-    end,
-  });
-  snippetInputsLocked = true;
-  snippetStartInput.value = fmtSec(start).slice(0, -1);
-  snippetEndInput.value = fmtSec(end).slice(0, -1);
-  snippetInputsLocked = false;
-  snippetHint.textContent = `Snippet set: ${fmtSec(start)} → ${fmtSec(end)} (plays on press)`;
-}
-
-function setSnippetInputs(start, end) {
-  snippetInputsLocked = true;
-  snippetStartInput.value = (Number(start) || 0).toFixed(2);
-  snippetEndInput.value = (Number(end) || 0).toFixed(2);
-  snippetInputsLocked = false;
-}
-
-/** Rebuild the snippet section for the active sprite (waveform reload only
- *  when the sprite/file actually changed). */
-async function refreshSnippetEditor() {
-  const sprite = getActiveSprite();
-  const custom = sprite?.audioEntry?.custom || [];
-  const show = !!sprite && custom.length > 0;
-  audioSnippetEl.classList.toggle("hidden", !show);
-  if (!show) {
-    snippetSpriteId = null;
-    snippetFileUrl = null;
-    snippetFileSel.innerHTML = "";
-    snippetHint.textContent = "";
-    snippetEditor().destroy();
-    return;
-  }
-
-  const snip =
-    sprite.audioSnippet && custom.some((l) => l.name === sprite.audioSnippet.name)
-      ? sprite.audioSnippet
-      : null;
-  const chosenName = snip ? snip.name : custom[0].name;
-
-  // Refresh the file <select> options for this sprite's audio files.
-  snippetFileSel.innerHTML = "";
-  for (const line of custom) {
-    const opt = document.createElement("option");
-    opt.value = line.name;
-    opt.textContent = line.name;
-    opt.selected = line.name === chosenName;
-    snippetFileSel.appendChild(opt);
-  }
-
-  const line = custom.find((l) => l.name === chosenName) ?? custom[0];
-  if (!line) return;
-
-  if (snippetSpriteId === sprite.id && snippetFileUrl === line.url) {
-    // Already showing this file — keep the region in sync with the model.
-    if (!snip) setSnippetInputs(0, snippetEditor().duration ?? (snippetEndInput.value || 0));
-    else setSnippetInputs(snip.start, snip.end ?? (snippetEditor().duration ?? snip.start));
-    return;
-  }
-
-  snippetSpriteId = sprite.id;
-  snippetFileUrl = line.url;
-  snippetHint.textContent = "Loading waveform…";
-  const sid = sprite.id;
-  const ok = await snippetEditor().load(assetUrl(line.url), snip ? snip.start : 0, snip ? snip.end : null);
-  // The active sprite may have changed while the audio was decoding.
-  const still = getActiveSprite();
-  if (!still || still.id !== sid) return;
-  if (ok) {
-    const dur = snippetEditor().duration;
-    if (snip) setSnippetInputs(snip.start, snip.end != null ? snip.end : dur ?? snip.start);
-    else setSnippetInputs(0, dur ?? 0);
-    snippetHint.textContent = snip
-      ? `Snippet: ${fmtSec(snip.start)} → ${fmtSec(snip.end ?? dur)}`
-      : "Drag the region's edges to trim; the element plays the highlighted part when pressed.";
-  } else {
-    snippetHint.textContent = "Could not decode this audio file for trimming.";
-  }
-}
-
-snippetFileSel.addEventListener("change", () => {
-  const sprite = getActiveSprite();
-  if (!sprite) return;
-  // A snippet belongs to one audio file — switching files starts untrimmed.
-  scene.setAudioSnippet(sprite.id, null);
-  snippetSpriteId = null;
-  snippetFileUrl = null;
-  snippetHint.textContent = "";
-  refreshSnippetEditor();
+const inspector = createInspector({
+  scene,
+  charactersById,
+  browserMode,
+  scaleControl,
+  getPerspective: () => persp,
+  getActiveSprite,
+  getActivePlayer,
+  setSpriteScale,
+  updateEditOverlays,
+  populateLayerSelect,
+  setPreview,
+  elements: {
+    panelEmpty: $("panel-empty"),
+    panelContent: $("panel-content"),
+    characterLabel: $("character-label"),
+    variantSelect: $("variant-select"),
+    animationSelect: $("animation-select"),
+    clickSelect: $("click-select"),
+    playPauseBtn: $("play-pause-btn"),
+    restartBtn: $("restart-btn"),
+    loopCheck: $("loop-check"),
+    speedSelect: $("speed-select"),
+    opacityRange: $("opacity-range"),
+    opacityValue: $("opacity-value"),
+    tintColor: $("tint-color"),
+    mirrorCheck: $("mirror-check"),
+    brightnessRange: $("brightness-range"),
+    brightnessValue: $("brightness-value"),
+    colorRRange: $("color-r-range"),
+    colorRValue: $("color-r-value"),
+    colorGRange: $("color-g-range"),
+    colorGValue: $("color-g-value"),
+    colorBRange: $("color-b-range"),
+    colorBValue: $("color-b-value"),
+    layerSelect,
+    audioVolumeRange,
+    audioTitle: $("audio-title"),
+    audioAddBtn: $("audio-add-btn"),
+    audioUploadInput: $("audio-upload"),
+    audioCustom: $("audio-custom"),
+    audioCatWrap: $("audio-cat-wrap"),
+    audioOptions: $("audio-options"),
+    audioMute: $("audio-mute"),
+    audioSnippetEl: $("audio-snippet"),
+    snippetFileSel: $("snippet-file"),
+    snippetWaveEl: $("snippet-wave"),
+    snippetStartInput: $("snippet-start"),
+    snippetEndInput: $("snippet-end"),
+    snippetPreviewBtn: $("snippet-preview"),
+    snippetClearBtn: $("snippet-clear"),
+    snippetHint: $("snippet-hint"),
+    bubbleShape: $("bubble-shape"),
+    bubbleOptions: $("bubble-options"),
+    bubbleTheme: $("bubble-theme"),
+    bubbleLines: $("bubble-lines"),
+    bubbleOrder: $("bubble-order"),
+    bubbleSize: $("bubble-size"),
+    bubbleSeconds: $("bubble-seconds"),
+    bubblePreview: $("bubble-preview"),
+    bubblePlaceBtn: $("bubble-place"),
+    bubblePlaceReset: $("bubble-place-reset"),
+    bubbleBoneField: $("bubble-bone-field"),
+    bubbleBone: $("bubble-bone"),
+    bubblePlaceHint: $("bubble-place-hint"),
+    statusEl,
+  },
 });
-
-snippetClearBtn.addEventListener("click", () => {
-  const sprite = getActiveSprite();
-  if (!sprite) return;
-  scene.setAudioSnippet(sprite.id, null);
-  snippetSpriteId = null;
-  snippetFileUrl = null;
-  setSnippetInputs(0, snippetEditor().duration ?? 0);
-  snippetHint.textContent = "No snippet — the element plays its audio normally.";
-  refreshSnippetEditor();
-});
-
-snippetStartInput.addEventListener("input", () => {
-  if (snippetInputsLocked) return;
-  const sprite = getActiveSprite();
-  const s = parseFloat(snippetStartInput.value);
-  const e = parseFloat(snippetEndInput.value);
-  if (!sprite || !Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
-  applySnippetFromUI(sprite, s, e);
-  snippetEditor().update(s, e);
-});
-
-snippetEndInput.addEventListener("input", () => {
-  if (snippetInputsLocked) return;
-  const sprite = getActiveSprite();
-  const s = parseFloat(snippetStartInput.value);
-  const e = parseFloat(snippetEndInput.value);
-  if (!sprite || !Number.isFinite(s) || !Number.isFinite(e) || e <= s) return;
-  applySnippetFromUI(sprite, s, e);
-  snippetEditor().update(s, e);
-});
-
-snippetPreviewBtn.addEventListener("click", () => {
-  const sprite = getActiveSprite();
-  const line = currentSnippetLine(sprite);
-  if (!sprite || !line) return;
-  const s = parseFloat(snippetStartInput.value) || 0;
-  const e = parseFloat(snippetEndInput.value);
-  if (!Number.isFinite(e) || e <= s) {
-    snippetHint.textContent = "Set a valid end after the start to preview.";
-    return;
-  }
-  if (!sprite.audioSnippet) {
-    scene.setAudioSnippet(sprite.id, {
-      name: line.name,
-      file: line.idb ? null : line.url,
-      start: s,
-      end: e,
-    });
-  }
-  snippetEditor().update(s, e);
-  snippetEditor().preview();
-  snippetHint.textContent = `Previewing ${fmtSec(s)} → ${fmtSec(e)}`;
-});
-
-/** Attach an uploaded custom-audio line to a sprite and refresh the UI. */
-function addCustomAudio(sprite, line) {
-  let entry = sprite.audioEntry;
-  if (!entry) {
-    entry = { sourceId: sprite.characterId, categories: new Map(), custom: [] };
-    sprite.audioEntry = entry;
-  } else if (!Array.isArray(entry.custom)) {
-    entry.custom = [];
-  }
-  if (!entry.custom.some((l) => l.name === line.name)) entry.custom.push(line);
-  scene.audioCatalog.invalidate(sprite.characterId);
-  rebuildAudioPanel();
-  scene.persistStage();
-  statusEl.textContent = `Audio added: ${line.name}`;
-}
-
-/** Remove a custom-audio line (deletes the server file or the IndexedDB
- *  upload, whichever backs it). */
-async function removeCustomAudio(sprite, line) {
-  const entry = sprite.audioEntry;
-  if (!entry?.custom) return;
-  if (line.idb) {
-    try {
-      await deleteAudioUpload(sprite.characterId, line.name);
-    } catch (err) {
-      console.warn("cannot delete audio upload:", err);
-    }
-    if (line.url) {
-      try {
-        URL.revokeObjectURL(line.url);
-      } catch {}
-    }
-  } else {
-    // A file next to the asset — ask the dev server to delete it.
-    try {
-      await fetch(`api/audio?path=${encodeURIComponent(line.url)}`, { method: "DELETE" });
-    } catch {}
-  }
-  entry.custom = entry.custom.filter((l) => l !== line);
-  // A snippet referencing the deleted file is gone too.
-  if (sprite.audioSnippet && sprite.audioSnippet.name === line.name) {
-    sprite.audioSnippet = null;
-  }
-  scene.audioCatalog.invalidate(sprite.characterId);
-  rebuildAudioPanel();
-  scene.persistStage();
-  statusEl.textContent = `Audio removed: ${line.name}`;
-}
-
-/** Compute the next free audio file name for IndexedDB fallback uploads. */
-async function nextIdbAudioName(charId, base, ext) {
-  const character = charactersById.get(charId);
-  const existing = new Set();
-  for (const url of character?.audio || []) existing.add(url.slice(url.lastIndexOf("/") + 1));
-  try {
-    for (const u of await listAudioUploads(charId)) existing.add(u.name);
-  } catch {}
-  const first = `${base}${ext}`;
-  if (!existing.has(first)) return first;
-  for (let n = 1; n < 1000; n++) {
-    const name = `${base}_${String(n).padStart(2, "0")}${ext}`;
-    if (!existing.has(name)) return name;
-  }
-  return `${base}_${Date.now()}${ext}`;
-}
-
-/** Upload a custom audio file for a sprite: the dev server's upload endpoint
- *  when available (writes the file next to the asset), IndexedDB otherwise. */
-async function uploadCustomAudio(sprite, file) {
-  const character = charactersById.get(sprite.characterId);
-  if (!character || !character.audioBase || !character.audioDir) {
-    statusEl.textContent = "This asset cannot take custom audio.";
-    return;
-  }
-  const dot = file.name.lastIndexOf(".");
-  const ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
-  const AUDIO_EXTS = [".wav", ".mp3", ".ogg", ".m4a"];
-  if (!AUDIO_EXTS.includes(ext)) {
-    statusEl.textContent = `Unsupported audio format (${ext || "none"}).`;
-    return;
-  }
-  const base = character.audioBase;
-  if (!browserMode) try {
-    const res = await fetch(
-      `api/audio?folder=${encodeURIComponent(character.audioDir)}&base=${encodeURIComponent(base)}&ext=${encodeURIComponent(ext)}`,
-      { method: "POST", body: file }
-    );
-    if (res.ok) {
-      const data = await res.json();
-      addCustomAudio(sprite, { name: data.name, url: data.path, idb: false });
-      return;
-    }
-  } catch {
-    // No server — fall through to IndexedDB storage.
-  }
-  try {
-    const name = await nextIdbAudioName(sprite.characterId, base, ext);
-    await saveAudioUpload(sprite.characterId, name, file);
-    addCustomAudio(sprite, { name, url: URL.createObjectURL(file), idb: true });
-  } catch (err) {
-    console.warn("cannot store audio upload:", err);
-    statusEl.textContent = "Could not save the audio file.";
-  }
-}
-
-/* ------------------------------------------------------------------ *
- * Header controls (bound to the active sprite)
- * ------------------------------------------------------------------ */
-
-/** In: current scene selection and model state from the editor scope.
- * Out: no return value; refreshes the inspector controls.
- * Why: each selection has its own playback, transform and appearance settings. */
-function syncControlsToActive() {
-  const sprite = getActiveSprite();
-  if (!sprite) {
-    panelEmpty.classList.remove("hidden");
-    panelContent.classList.add("hidden");
-    characterLabel.textContent = "—";
-    variantSelect.innerHTML = "";
-    variantSelect.disabled = true;
-    animationSelect.innerHTML = "";
-    animationSelect.disabled = true;
-    clickSelect.innerHTML = "";
-    clickSelect.disabled = true;
-    playPauseBtn.disabled = true;
-    mirrorCheck.checked = false;
-    mirrorCheck.disabled = true;
-    layerSelect.innerHTML = "";
-    layerSelect.disabled = true;
-    statusEl.textContent = "";
-    return;
-  }
-  panelEmpty.classList.add("hidden");
-  panelContent.classList.remove("hidden");
-  const character = charactersById.get(sprite.characterId);
-  characterLabel.textContent = character?.name ?? "—";
-  populateVariantSelectFor(sprite);
-  if (sprite.model.animationNames.length) {
-    onActiveAnimationsChanged(sprite, sprite.model.animationNames, sprite.model.currentAnimation);
-  } else {
-    animationSelect.innerHTML = "";
-    const opt = document.createElement("option");
-    opt.textContent = "(no animations)";
-    opt.disabled = true;
-    opt.selected = true;
-    animationSelect.appendChild(opt);
-    animationSelect.disabled = true;
-    clickSelect.innerHTML = "";
-    clickSelect.disabled = true;
-  }
-  speedSelect.value = String(sprite.model.speed);
-  loopCheck.checked = sprite.model.loop;
-  // With perspective auto-sizing both Scale inputs edit the character scale.
-  if (persp) persp.syncScaleControl(sprite);
-  else scaleControl.render(sprite.model.layoutConfig?.scale ?? 1);
-  persp?.syncSpritePanel();
-  opacityRange.value = String(Math.round(sprite.opacity * 100));
-  opacityValue.textContent = `${Math.round(sprite.opacity * 100)}%`;
-  tintColor.value = sprite.tint;
-  const briPct = Math.round((sprite.brightness ?? 1) * 100);
-  brightnessRange.value = String(briPct);
-  brightnessValue.textContent = `${briPct}%`;
-  const rgb = sprite.rgb || {};
-  const setChannel = (range, valueEl, channel) => {
-    const pct = Math.round((rgb[channel] ?? 1) * 100);
-    range.value = String(pct);
-    valueEl.textContent = `${pct}%`;
-  };
-  setChannel(colorRRange, colorRValue, "r");
-  setChannel(colorGRange, colorGValue, "g");
-  setChannel(colorBRange, colorBValue, "b");
-  mirrorCheck.disabled = false;
-  mirrorCheck.checked = !!sprite.model.mirror;
-  populateLayerSelect();
-  layerSelect.disabled = false;
-  if (scene.layers.some((l) => l.id === sprite.layer)) layerSelect.value = sprite.layer;
-  else layerSelect.value = scene.layers[0]?.id ?? "";
-  audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
-  syncBubbleControls(sprite);
-  rebuildAudioPanel();
-  updatePlayPauseLabel();
-  statusEl.textContent = sprite.statusText;
-}
-
-/* ------------------------------------------------------------------ *
- * Speech bubble (shown when the element is clicked)
- * ------------------------------------------------------------------ */
-
-function fillSelect(select, entries) {
-  for (const [value, label] of entries) {
-    const opt = document.createElement("option");
-    opt.value = value;
-    opt.textContent = label;
-    select.appendChild(opt);
-  }
-}
-
-/** Bone choices for the active Spine sprite ("Element" = no bone). */
-function populateBubbleBones(sprite) {
-  const bones = scene.spriteBones(sprite);
-  bubbleBoneField.classList.toggle("hidden", !bones.length);
-  const key = `${sprite?.id}|${bones.length}`;
-  if (bubbleBone.dataset.key !== key) {
-    bubbleBone.dataset.key = key;
-    bubbleBone.replaceChildren();
-    fillSelect(bubbleBone, [["", "Element"], ...bones.map((name) => [name, `Bone: ${name}`])]);
-  }
-  const bone = sprite?.bubble?.bone ?? "";
-  if (bone && !bones.includes(bone)) fillSelect(bubbleBone, [[bone, `Bone: ${bone} (missing)`]]);
-  bubbleBone.value = bone;
-}
-
-function syncBubbleControls(sprite) {
-  const b = sprite?.bubble;
-  if (bubbleEditSprite && (!b || bubbleEditSprite !== sprite?.id)) stopBubblePlacement();
-  bubbleShape.value = b?.shape ?? "";
-  bubbleOptions.classList.toggle("hidden", !b);
-  if (!b) return;
-  populateBubbleBones(sprite);
-  bubblePlaceReset.disabled = !b.place;
-  bubbleTheme.value = b.theme;
-  if (document.activeElement !== bubbleLines) bubbleLines.value = b.lines.join("\n");
-  bubbleOrder.value = b.order;
-  bubbleSize.value = b.size;
-  bubbleSeconds.value = [...bubbleSeconds.options].some((o) => Number(o.value) === b.seconds) ? String(b.seconds) : "0";
-}
-
-/** Read the bubble controls into the active sprite. */
-function applyBubbleControls({ preview = false } = {}) {
-  const sprite = getActiveSprite();
-  if (!sprite) return;
-  const shape = bubbleShape.value;
-  if (!shape) {
-    scene.setSpriteBubble(sprite.id, null);
-    syncBubbleControls(sprite);
-    return;
-  }
-  let lines = bubbleLines.value.split(/\r?\n/);
-  if (!sprite.bubble && !lines.some((l) => l.trim())) lines = [BUBBLE_SAMPLE_TEXT[shape] ?? "Hello!"];
-  scene.setSpriteBubble(sprite.id, {
-    shape,
-    theme: bubbleTheme.value,
-    lines,
-    order: bubbleOrder.value,
-    size: bubbleSize.value,
-    seconds: Number(bubbleSeconds.value),
-    place: sprite.bubble?.place ?? null,
-    bone: sprite.bubble ? bubbleBone.value : "",
-  });
-  syncBubbleControls(sprite);
-  // While positioning, the pinned bubble reflects every change.
-  if (bubbleEditSprite === sprite.id) scene.editSpriteBubble(sprite, BUBBLE_SAMPLE_TEXT[shape]);
-  else if (preview) scene.showSpriteBubble(sprite);
-}
-
-/* Positioning: the bubble stays up with drag handles until "Done". */
-
-function startBubblePlacement() {
-  const sprite = getActiveSprite();
-  if (!sprite?.bubble) return;
-  if (document.body.classList.contains("preview")) setPreview(false);
-  bubbleEditSprite = sprite.id;
-  bubblePlaceBtn.textContent = "Done";
-  bubblePlaceBtn.setAttribute("aria-pressed", "true");
-  bubblePlaceBtn.classList.add("active");
-  bubblePlaceHint.classList.remove("hidden");
-  scene.editSpriteBubble(sprite, BUBBLE_SAMPLE_TEXT[sprite.bubble.shape]);
-}
-
-function stopBubblePlacement() {
-  if (!bubbleEditSprite) return;
-  bubbleEditSprite = null;
-  scene.stopBubbleEdit();
-  bubblePlaceBtn.textContent = "Position on stage";
-  bubblePlaceBtn.setAttribute("aria-pressed", "false");
-  bubblePlaceBtn.classList.remove("active");
-  bubblePlaceHint.classList.add("hidden");
-}
-
-function initBubbleControls() {
-  fillSelect(bubbleShape, BUBBLE_SHAPES);
-  fillSelect(bubbleTheme, BUBBLE_THEMES);
-  fillSelect(bubbleSize, BUBBLE_SIZES);
-  bubbleTheme.value = "comic";
-  bubbleSize.value = "m";
-  bubbleShape.addEventListener("change", () => applyBubbleControls({ preview: true }));
-  for (const el of [bubbleTheme, bubbleOrder, bubbleSize]) el.addEventListener("change", () => applyBubbleControls({ preview: true }));
-  bubbleSeconds.addEventListener("change", () => applyBubbleControls());
-  bubbleLines.addEventListener("input", () => applyBubbleControls());
-  bubbleLines.addEventListener("blur", () => syncBubbleControls(getActiveSprite()));
-  bubblePreview.addEventListener("click", () => {
-    const sprite = getActiveSprite();
-    if (!sprite?.bubble) return;
-    stopBubblePlacement();
-    scene.showSpriteBubble(sprite);
-  });
-  bubbleBone.addEventListener("change", () => applyBubbleControls({ preview: true }));
-  bubblePlaceBtn.addEventListener("click", () => (bubbleEditSprite ? stopBubblePlacement() : startBubblePlacement()));
-  bubblePlaceReset.addEventListener("click", () => {
-    const sprite = getActiveSprite();
-    if (!sprite?.bubble) return;
-    sprite.bubble.place = null;
-    scene.persistStage();
-    syncBubbleControls(sprite);
-    if (bubbleEditSprite !== sprite.id) scene.showSpriteBubble(sprite);
-  });
-  scene.on("bubbleMoved", (sprite) => {
-    if (sprite === getActiveSprite()) bubblePlaceReset.disabled = !sprite.bubble?.place;
-  });
-  window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && bubbleEditSprite) stopBubblePlacement();
-  });
-}
-
-function populateVariantSelectFor(sprite) {
-  const character = charactersById.get(sprite.characterId);
-  variantSelect.innerHTML = "";
-  // Custom image/video assets have no variants.
-  const variants = character && character.variants ? Object.keys(character.variants) : [];
-  if (!variants.length) {
-    const opt = document.createElement("option");
-    opt.textContent = "(no variants)";
-    opt.disabled = true;
-    opt.selected = true;
-    variantSelect.appendChild(opt);
-    variantSelect.disabled = true;
-    return;
-  }
-  variantSelect.disabled = false;
-  for (const name of variants) {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    if (name === sprite.variant) opt.selected = true;
-    variantSelect.appendChild(opt);
-  }
-}
-
-function onActiveAnimationsChanged(sprite, names, selected, opts = {}) {
-  animationSelect.innerHTML = "";
-  if (!names.length) {
-    const opt = document.createElement("option");
-    opt.textContent = "(no animations)";
-    opt.disabled = true;
-    opt.selected = true;
-    animationSelect.appendChild(opt);
-    animationSelect.disabled = true;
-    rebuildClickSelectFor(sprite, [], opts);
-    updatePlayPauseLabel();
-    return;
-  }
-  animationSelect.disabled = false;
-  for (const name of names) {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    if (name === selected) opt.selected = true;
-    animationSelect.appendChild(opt);
-  }
-  rebuildClickSelectFor(sprite, names, opts);
-  updatePlayPauseLabel();
-}
-
-function rebuildClickSelectFor(sprite, names, opts = {}) {
-  clickSelect.innerHTML = "";
-  const noneOpt = document.createElement("option");
-  noneOpt.value = "none";
-  noneOpt.textContent = "none";
-  clickSelect.appendChild(noneOpt);
-  for (const name of names) {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    clickSelect.appendChild(opt);
-  }
-  clickSelect.disabled = names.length === 0;
-
-  // A fresh load applies the kind-specific default. Spine: variant-specific
-  // (aim -> aim_fire, cover -> reload, normal -> action). Live2D: the model's
-  // inferred reaction motion (e.g. a touch-named motion or TapBody group). On
-  // a mere re-activation of the same sprite, keep the manual choice.
-  const stored = sprite.clickAnimation;
-  const fallback = () => {
-    if (sprite.kind === "live2d") {
-      const d = sprite.model.live2d?.defaultClickName;
-      if (d && names.includes(d)) return d;
-      const byStem = names.find((n) => /touch|tap|click|press|hit/i.test(n));
-      return byStem ?? "none";
-    }
-    return defaultClickAnimation(sprite.variant, names);
-  };
-  const wanted = opts.forceDefault
-    ? fallback()
-    : stored === "none" || (stored && names.includes(stored))
-      ? stored
-      : fallback();
-  clickSelect.value = wanted;
-  sprite.clickAnimation = wanted;
-}
-
-function updatePlayPauseLabel() {
-  const p = getActivePlayer();
-  if (!p) {
-    playPauseBtn.textContent = "Pause";
-    playPauseBtn.disabled = true;
-    return;
-  }
-  playPauseBtn.textContent = p.paused ? "Play" : "Pause";
-  playPauseBtn.disabled = !p.playing && !p.currentAnimation;
-}
-
-function populateSpeedSelect() {
-  speedSelect.innerHTML = "";
-  for (const s of SPEEDS) {
-    const opt = document.createElement("option");
-    opt.value = String(s);
-    opt.textContent = `${s}x`;
-    if (s === 1) opt.selected = true;
-    speedSelect.appendChild(opt);
-  }
-}
 
 /* ------------------------------------------------------------------ *
  * Layers UI (per-sprite layer select + layer management panel)
@@ -1247,7 +574,7 @@ function syncEditorToLoadedScene() {
   audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
   populateLayerSelect();
   rebuildLayersPanel();
-  syncControlsToActive();
+  inspector.syncControlsToActive();
 }
 
 const namedScenes = createScenes({
@@ -1455,7 +782,7 @@ async function openExportedFolder(name) {
 
 function setPreview(on) {
   if (on) {
-    stopBubblePlacement();
+    inspector.stopBubblePlacement();
     // Preview is a viewing mode: dragging/removing sprites via the edit
     // overlays must not be possible in it, so leave edit mode on the way in
     // (also clears any in-progress drag/resize and the overlays).
@@ -1912,7 +1239,7 @@ function wireEvents() {
       resizeState = null;
       scene.persistStage();
       // Refresh the inspector after either manual or perspective resizing.
-      syncControlsToActive();
+      inspector.syncControlsToActive();
       updateEditOverlays();
     }
   };
@@ -1923,114 +1250,8 @@ function wireEvents() {
   window.addEventListener("pointercancel", () => scene.releaseSprite());
   window.addEventListener("blur", () => scene.releaseSprite());
 
-  variantSelect.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.variant = variantSelect.value;
-    scene.loadSprite(sprite);
-    scene.persistStage();
-  });
-
-  animationSelect.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.model.setAnimation(animationSelect.value, loopCheck.checked);
-    updatePlayPauseLabel();
-    scene.persistStage();
-  });
-
-  clickSelect.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (sprite) {
-      sprite.clickAnimation = clickSelect.value;
-      scene.persistStage();
-    }
-  });
-
-  playPauseBtn.addEventListener("click", () => {
-    const sprite = getActiveSprite();
-    if (!sprite || !sprite.model.currentAnimation) return;
-    sprite.model.togglePause();
-    updatePlayPauseLabel();
-    scene.persistStage();
-  });
-
-  restartBtn.addEventListener("click", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.model.restart();
-    updatePlayPauseLabel();
-  });
-
-  loopCheck.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (sprite) {
-      sprite.model.setLoop(loopCheck.checked);
-      scene.persistStage();
-    }
-  });
-
-  speedSelect.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (sprite) {
-      sprite.model.setSpeed(Number(speedSelect.value));
-      scene.persistStage();
-    }
-  });
-
-  opacityRange.addEventListener("input", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.opacity = Number(opacityRange.value) / 100;
-    opacityValue.textContent = `${Math.round(sprite.opacity * 100)}%`;
-    scene.applySpriteColor(sprite);
-    scene.persistStage();
-  });
-
-  scaleControl.listen(setSpriteScale);
-
-  tintColor.addEventListener("input", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.tint = tintColor.value;
-    scene.applySpriteColor(sprite);
-    scene.persistStage();
-  });
-
-  brightnessRange.addEventListener("input", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.brightness = Number(brightnessRange.value) / 100;
-    brightnessValue.textContent = `${brightnessRange.value}%`;
-    scene.applySpriteColor(sprite);
-    scene.persistStage();
-  });
-
-  // Per-channel RGB balance sliders.
-  const wireChannel = (range, valueEl, channel) => {
-    range.addEventListener("input", () => {
-      const sprite = getActiveSprite();
-      if (!sprite) return;
-      sprite.rgb = sprite.rgb || { r: 1, g: 1, b: 1 };
-      sprite.rgb[channel] = Number(range.value) / 100;
-      valueEl.textContent = `${range.value}%`;
-      scene.applySpriteColor(sprite);
-      scene.persistStage();
-    });
-  };
-  wireChannel(colorRRange, colorRValue, "r");
-  wireChannel(colorGRange, colorGValue, "g");
-  wireChannel(colorBRange, colorBValue, "b");
-
-  mirrorCheck.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.model.setMirror(mirrorCheck.checked);
-    sprite.groundAnchor = null;
-    persp?.applyAll({ only: sprite, persist: false });
-    updateEditOverlays();
-    scene.persistStage();
-  });
+  // Sprite inspector: playback, appearance, audio, bubble and snippet controls.
+  inspector.wireControls();
 
   resetBtn.addEventListener("click", () => {
     if (loadingScene) return;
@@ -2067,15 +1288,7 @@ function wireEvents() {
   panelToggle.addEventListener("click", () => setPanelCollapsed(true));
   panelOpen.addEventListener("click", () => setPanelCollapsed(false));
 
-  // Audio controls.
-  audioAddBtn.addEventListener("click", () => audioUploadInput.click());
-  audioUploadInput.addEventListener("change", () => {
-    const file = audioUploadInput.files && audioUploadInput.files[0];
-    audioUploadInput.value = ""; // allow re-selecting the same file
-    const sprite = getActiveSprite();
-    if (!file || !sprite) return;
-    uploadCustomAudio(sprite, file);
-  });
+  // Clicking outside an open layers or scenes panel closes it.
   document.addEventListener("click", (ev) => {
     if (!layersPanel.classList.contains("hidden") && !layersPanel.contains(ev.target)) {
       layersPanel.classList.add("hidden");
@@ -2084,29 +1297,7 @@ function wireEvents() {
       scenesPanel.classList.add("hidden");
     }
   });
-  audioCatWrap.addEventListener("click", (ev) => {
-    const act = ev.target.closest("[data-act]");
-    if (!act) return;
-    const sprite = getActiveSprite();
-    if (!sprite || !sprite.audioEntry || !sprite.audioEntry.categories.size) return;
-    if (act.dataset.act === "all") sprite.audioCategories = new Set(sprite.audioEntry.categories.keys());
-    else sprite.audioCategories = new Set();
-    rebuildAudioPanel();
-    scene.persistStage();
-  });
-  initBubbleControls();
-  audioMute.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    sprite.muted = audioMute.checked;
-    if (sprite.muted && sprite.audio) {
-      try {
-        sprite.audio.pause();
-      } catch {}
-      sprite.audio = null;
-    }
-    scene.persistStage();
-  });
+  // Global audio volume (footer).
   audioVolumeRange.addEventListener("input", () => {
     scene.audioVolume = Number(audioVolumeRange.value) / 100;
     scene.persistStage();
@@ -2336,7 +1527,7 @@ function wireCredits() {
 }
 
 libraryPicker.buildPicker();
-populateSpeedSelect();
+inspector.populateSpeedSelect();
 wireEvents();
 initSound();
 wireSoundControls();

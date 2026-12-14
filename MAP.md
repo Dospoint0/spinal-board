@@ -11,6 +11,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Test all: `pnpm test` | one spec: `pnpm exec playwright test tests/e2e/scenes.spec.js`; build first and install Chromium with `PLAYWRIGHT_BROWSERS_PATH=.pw-browsers pnpm exec playwright install chromium` if missing
 - Include Electron tests (headless Linux): `RUN_ELECTRON=1 LWPG_ELECTRON_NO_SANDBOX=1 xvfb-run -a pnpm test` with Electron and Xvfb installed
 - Lint / format: not configured; whitespace check: `git diff --check`
+- After every major change: commit, then `git push origin test` (work happens on the `test` branch; owner instruction 2026-12-14)
 
 ## Modules
 | Folder | Responsible for | Depends on |

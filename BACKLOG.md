@@ -30,6 +30,7 @@ Done when: `main.js` only composes sub-modules; every sub-module has a `SUMMARY.
 Depends on: B-001.9
 Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factory pattern); main.js 3763 → 3416 lines; full Electron run 70/70.
 (b) done 2026-12-14: `src/editor/picker/` (picker, previews, library bar/switch/boot, folder drop; thumbnailer and preview-queue moved in); main.js → 2494 lines; full Electron run 70/70.
+(c) done 2026-12-14: `src/editor/inspector/` (playback, appearance, audio panel, snippet trimming, bubbles; audio-snippet-editor moved in; unused `resetEdits` deleted); main.js → 1685 lines; full Electron run 70/70.
 
 ### B-014: Layer rename uses the same unsupported prompt
 From: found by agent.
@@ -111,12 +112,12 @@ What: the logic module returns display strings. Move the labels and formatting t
 Done when: `guides/` contains no user-facing text and the displayed text is unchanged (perspective specs pass).
 Depends on: B-001.3
 
-### B-016: Picker thumbnails call private `SpinePlayer` methods
+### B-016: Editor calls private runtime members
 From: found by agent (B-001.3b).
 Type: refactor | Status: needs-decision | Size: S
-Modules: `src/editor/picker/thumbnailer.js`, `src/runtime/spine-player.js`
-What: `Thumbnailer` calls `_render` and `_disposeModel`, which are not in the runtime's public interface. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
-Done when: the editor uses only runtime public interfaces; picker specs pass.
+Modules: `src/editor/picker/thumbnailer.js`, `src/editor/inspector/audio-panel.js`, `src/runtime/`
+What: `Thumbnailer` calls `SpinePlayer._render`/`_disposeModel`, and the audio panel calls `SceneController._playAudioUrl`; none are in the runtime's public interface. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
+Done when: the editor uses only runtime public interfaces; picker and audio specs pass.
 Needs: decision (runtime interface change) | Depends on: none
 
 ## Done
