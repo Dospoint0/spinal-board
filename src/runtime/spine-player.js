@@ -3,8 +3,10 @@
  *
  * INDEX (by concern)
  *   SpineModel   load and render one Spine, Live2D or media sprite
+ *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *   SpinePlayer  render an offscreen thumbnail
- *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit
+ *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
+ *                  skips models with `hidden` in _frame and hitTest
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
  *                    GL, no render loop: it renders into a SceneRenderer
@@ -166,6 +168,16 @@ export class SpineModel {
     /** GLTexture for kind "image"/"video" (video frames refreshed every frame). */
     this.texture = null;
     this._clickActive = false;
+    /** When true the stage keeps updating this model but neither draws nor
+     *  hit-tests it. Survives reloads (owned by the scene, not the asset). */
+    this.hidden = false;
+    /** Part names (Spine slot names / Live2D part ids) not drawn or
+     *  hit-tested; kept across reloads, unknown names are ignored. */
+    this.hiddenParts = new Set();
+    /** Spine slots resolved from hiddenParts for the loaded skeleton, and a
+     *  same-length scratch array holding their attachments during draw. */
+    this._hiddenSlots = [];
+    this._hiddenStash = [];
 
     this._loadToken = 0;
     this.loadId = 0;
@@ -182,7 +194,13 @@ export class SpineModel {
     return this._pmaFallback ?? false;
   }
 
-  /** Load a skeleton + atlas (+ referenced textures). Requires this.gl. */
+  /**
+   * In:   entry { skel, atlas } asset paths; this.gl must be set.
+   * Out:  Promise resolved once the skeleton is ready (or superseded).
+   * Why:  one SpineModel is reused across variant/character changes, so a
+   *       reload re-resolves the kept hidden parts against the new skeleton.
+   * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
+   */
   async load(entry) {
     const token = ++this._loadToken;
     this._setStatus("Loading…");
@@ -229,6 +247,7 @@ export class SpineModel {
       this.state.timeScale = this.speed;
       this.animationNames = data.animations.map((a) => a.name);
       this.camera = new runtime.OrthoCamera(1, 1);
+      this._resolveHiddenSlots();
 
       this._computeBounds();
 
@@ -409,12 +428,13 @@ export class SpineModel {
   }
 
   /**
-   * Load a Live2D/Cubism (.model3.json) model as kind "live2d". The model
-   * renders into its own offscreen Cubism canvas; that canvas is composited
-   * through the single-region-skeleton texture path (like video/GIF), so
-   * layout / drag / resize / mirror / tint / hit-testing all reuse the proven
-   * spine pipeline. Without the runtime it fails and degrades to a placeholder.
-   * @param {string} url model3.json URL
+   * In:   url of a Live2D/Cubism .model3.json.
+   * Out:  Promise resolved once loaded as kind "live2d" (or superseded).
+   * Why:  the model renders into its own offscreen canvas, composited through
+   *       the single-region texture path (like video/GIF) so layout, mirror,
+   *       tint and hit-testing reuse the spine pipeline; kept hidden parts are
+   *       re-applied to the new model.
+   * Side effects / errors: rejects without the Cubism runtime (placeholder).
    */
   async loadLive2DAsset(url) {
     const token = ++this._loadToken;
@@ -435,6 +455,7 @@ export class SpineModel {
       // image/video pipeline.
       this._initFromImageLike(lm.canvas, lm.canvas.width, lm.canvas.height);
       this.kind = "live2d";
+      lm.setHiddenParts(this.hiddenParts);
       this.playing = true;
       this.paused = !!lm.paused;
       // The model's motion files become the sprite's animations (like Spine
@@ -595,6 +616,44 @@ export class SpineModel {
     return this.kind === "spine" && this.skeleton ? this.skeleton.bones.map((b) => b.data.name) : [];
   }
 
+  /**
+   * In:   none.
+   * Out:  part names: Spine slot names in setup order, Live2D part ids, or
+   *       [] for media sprites and models that are not loaded.
+   * Why:  parts are what the scene can hide or lock inside one sprite.
+   */
+  get partNames() {
+    if (this.kind === "live2d") return this.live2d?.partIds ?? [];
+    return this.kind === "spine" && this.skeleton ? this.skeleton.data.slots.map((s) => s.name) : [];
+  }
+
+  /**
+   * In:   names (iterable of part-name strings; unknown names are kept).
+   * Out:  none.
+   * Why:  hides parts without touching the pose, so it works while paused and
+   *       survives reloads (names are re-resolved on every load).
+   * Side effects: updates the Live2D part opacities when kind is "live2d".
+   */
+  setHiddenParts(names) {
+    this.hiddenParts = new Set(names);
+    this._resolveHiddenSlots();
+    if (this.kind === "live2d") this.live2d?.setHiddenParts(this.hiddenParts);
+  }
+
+  /**
+   * In:   none (uses hiddenParts and the loaded skeleton).
+   * Out:  none; refills _hiddenSlots and sizes the _hiddenStash scratch array.
+   * Why:  draw() must not search slots by name or allocate every frame.
+   */
+  _resolveHiddenSlots() {
+    const names = this.hiddenParts;
+    this._hiddenSlots =
+      this.kind === "spine" && this.skeleton && names.size
+        ? this.skeleton.slots.filter((slot) => names.has(slot.data.name))
+        : [];
+    this._hiddenStash = new Array(this._hiddenSlots.length).fill(null);
+  }
+
   /** Model world space -> canvas CSS pixels (inverse of screenToWorld). */
   worldToScreen(wx, wy, canvasW, canvasH) {
     if (!this.camera) return null;
@@ -683,13 +742,34 @@ export class SpineModel {
     }
   }
 
-  /** Draw this model with a SceneRenderer from the same runtime. */
+  /**
+   * In:   renderer (SceneRenderer of this model's runtime).
+   * Out:  none; draws the current pose with this model's camera.
+   * Why:  hidden slots get a null attachment only for the draw call and are
+   *       restored after, so the pose, deform and animation are untouched
+   *       (works while paused); no extra work when nothing is hidden.
+   */
   draw(renderer) {
     if (!renderer || !this.skeleton || !this.camera) return;
-    renderer.camera = this.camera;
-    renderer.begin();
-    renderer.drawSkeleton(this.skeleton, this.premultipliedAlpha);
-    renderer.end();
+    const hidden = this._hiddenSlots;
+    const stash = this._hiddenStash;
+    // Assign the `attachment` field directly (all runtimes 3.7–4.2 read it via
+    // getAttachment): setAttachment() would also clear deform/sequence state.
+    for (let i = 0; i < hidden.length; i++) {
+      stash[i] = hidden[i].attachment;
+      hidden[i].attachment = null;
+    }
+    try {
+      renderer.camera = this.camera;
+      renderer.begin();
+      renderer.drawSkeleton(this.skeleton, this.premultipliedAlpha);
+      renderer.end();
+    } finally {
+      for (let i = 0; i < hidden.length; i++) {
+        hidden[i].attachment = stash[i];
+        stash[i] = null;
+      }
+    }
   }
 
   /**
@@ -948,11 +1028,17 @@ export class SpineModel {
     };
   }
 
-  /** True if the world-space point is inside any visible attachment polygon. */
+  /**
+   * In:   wx, wy world-space point.
+   * Out:  true if it lies inside any visible attachment polygon.
+   * Why:  tight hit test on the current pose; hidden parts are not visible,
+   *       so they never catch clicks.
+   */
   _pointInSkeleton(wx, wy) {
     const skeleton = this.skeleton;
     const runtime = this.runtime;
     if (!skeleton || !runtime) return false;
+    const hidden = this._hiddenSlots;
     if (skeleton.color && skeleton.color.a <= 0) return false;
 
     const isRegion = (a) => runtime.RegionAttachment && a instanceof runtime.RegionAttachment;
@@ -963,6 +1049,7 @@ export class SpineModel {
     let world = null;
     for (const slot of skeleton.slots) {
       if (!slot.bone || !slot.bone.active) continue;
+      if (hidden.length && hidden.includes(slot)) continue;
       const attachment = slot.getAttachment ? slot.getAttachment() : slot.attachment;
       if (!attachment) continue;
       if (slot.color && slot.color.a <= 0) continue;
@@ -990,7 +1077,15 @@ export class SpineModel {
    * Teardown
    * ------------------------------------------------------------------ */
 
+  /**
+   * In:   none.
+   * Out:  none; frees the loaded asset and resets playback state.
+   * Why:  called before every load; `hidden` and `hiddenParts` are kept
+   *       because they belong to the scene, only the resolved slots go.
+   */
   _disposeModel() {
+    this._hiddenSlots = [];
+    this._hiddenStash = [];
     if (this.videoEl) {
       try {
         this.videoEl.pause();
@@ -1421,6 +1516,13 @@ export class StageRenderer {
     }
   }
 
+  /**
+   * In:   now (rAF timestamp, ms), delta (seconds since the last frame).
+   * Out:  none; clears the canvas and advances + draws every model.
+   * Why:  one shared loop for all sprites; hidden models still advance (so
+   *       they are in sync when shown) but skip texture upload and drawing.
+   * Performance-critical: runs every frame for every sprite; no allocations.
+   */
   _frame(now, delta) {
     if (!this.gl) return;
     const gl = this.gl;
@@ -1435,6 +1537,7 @@ export class StageRenderer {
       // Live2D sprites render into their own offscreen Cubism canvas each
       // frame; the canvas is then re-uploaded as the sprite texture below.
       if (model.kind === "live2d") model.live2d?.render();
+      if (model.hidden) continue;
       // Refresh animated media textures every frame before drawing: <video>
       // frames, the GIF canvas, and the Live2D offscreen canvas.
       const animatedSource =
@@ -1463,12 +1566,17 @@ export class StageRenderer {
     this._frame(0, 0);
   }
 
-  /** Topmost model under a canvas-relative CSS-pixel point, or null. */
+  /**
+   * In:   x, y canvas-relative CSS pixels.
+   * Out:  topmost visible model under the point, or null.
+   * Why:  hidden models are not drawn, so clicks pass through them.
+   */
   hitTest(x, y) {
     const w = this.canvas.clientWidth || 1;
     const h = this.canvas.clientHeight || 1;
     for (let i = this._drawOrder.length - 1; i >= 0; i--) {
-      if (this._drawOrder[i].hitTest(x, y, w, h)) return this._drawOrder[i];
+      const model = this._drawOrder[i];
+      if (!model.hidden && model.hitTest(x, y, w, h)) return model;
     }
     return null;
   }

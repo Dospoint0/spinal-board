@@ -12,6 +12,18 @@ import { assetUrl } from "./asset-source.js";
  *
  * Without the runtime, load() fails and the sprite degrades to a non-fatal
  * placeholder.
+ *
+ * INDEX
+ *   injectScript          internal: add one <script> and await it
+ *   ensureCubismRuntime   load Cubism Core + Framework once, verify globals
+ *   startFramework        internal: start the Cubism framework once
+ *   Live2DModel           one model rendered into its own offscreen canvas
+ *     load / dispose / _disposeUserModel / _setStatus   load, release, status
+ *     _loadTextures / _measureBounds       load helpers (textures, bounds)
+ *     _scanMotionCatalog / _getMotion / _startAmbientMotion   motion catalog
+ *     setMainAnimation / startClickAnimation / stopClickAnimation / restartMain
+ *     partIds / setHiddenParts / _zeroHiddenParts / _coreParts   hidden parts
+ *     update / render        advance one frame, draw offscreen
  */
 let runtimePromise = null;
 
@@ -92,6 +104,74 @@ export class Live2DModel {
     this._motionCache = new Map(); // name -> Promise<CubismMotion|null>
     this.currentAnimation = null; // catalog name of the last started motion
     this.paused = false; // freeze motion stepping (mirrored on the SpineModel)
+    this._hiddenPartIdx = []; // core part indices forced to opacity 0
+    this._savedPartOpacity = new Map(); // part index -> opacity before hiding
+  }
+
+  /**
+   * In:   none.
+   * Out:  Cubism Core `parts` ({ ids, opacities, ... }) of the loaded model, or null.
+   * Why:  the core arrays are what the framework's part-opacity API writes
+   *       to, and their shape is stable across Cubism 3/4/5.
+   */
+  _coreParts() {
+    if (!this.ready || !this.user) return null;
+    try {
+      return this.user.getModel()?.getModel?.()?.parts ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * In:   none.
+   * Out:  part ids of the loaded model in model order ([] when not loaded).
+   * Why:  parts are what the scene can hide or lock inside a Live2D sprite.
+   */
+  get partIds() {
+    const parts = this._coreParts();
+    return parts ? Array.from(parts.ids) : [];
+  }
+
+  /**
+   * In:   names (iterable of part ids; unknown ids are ignored).
+   * Out:  none.
+   * Why:  hidden parts get opacity 0, re-applied after motions every update;
+   *       un-hidden parts get back the opacity they had when hidden. The
+   *       model is recomputed at once so the change shows while paused.
+   * Side effects: writes Cubism part opacities. Untested (no Cubism in tests).
+   */
+  setHiddenParts(names) {
+    const parts = this._coreParts();
+    if (!parts) return;
+    const wanted = new Set(names);
+    for (const [i, opacity] of this._savedPartOpacity) {
+      if (wanted.has(parts.ids[i])) continue;
+      parts.opacities[i] = opacity;
+      this._savedPartOpacity.delete(i);
+    }
+    this._hiddenPartIdx = [];
+    for (let i = 0; i < parts.ids.length; i++) {
+      if (!wanted.has(parts.ids[i])) continue;
+      this._hiddenPartIdx.push(i);
+      if (!this._savedPartOpacity.has(i)) this._savedPartOpacity.set(i, parts.opacities[i]);
+    }
+    this._zeroHiddenParts(parts);
+    try {
+      this.user.getModel().update();
+    } catch (err) {
+      console.warn("Live2D part update failed:", err);
+    }
+  }
+
+  /**
+   * In:   parts (Cubism Core parts of the loaded model).
+   * Out:  none; sets every hidden part's opacity to 0.
+   * Why:  motions and Pose rewrite part opacities each update.
+   */
+  _zeroHiddenParts(parts) {
+    const idx = this._hiddenPartIdx;
+    for (let i = 0; i < idx.length; i++) parts.opacities[idx[i]] = 0;
   }
 
   _setStatus(msg) {
@@ -417,7 +497,12 @@ export class Live2DModel {
     return true;
   }
 
-  /** Advance motion and model state by delta seconds. */
+  /**
+   * In:   delta seconds.
+   * Out:  none; advances motion, physics, pose and hidden parts, then the model.
+   * Why:  hidden parts must be zeroed after motions/Pose and before
+   *       model.update(), or the motion would show them again.
+   */
   update(delta) {
     if (!this.ready || !this.user) return;
     if (this.paused) return; // frozen while paused; resuming simply continues
@@ -438,6 +523,7 @@ export class Live2DModel {
     // groups (the losing part variant fades out).
     if (user._physics) user._physics.evaluate(model, delta);
     if (user._pose) user._pose.updateParameters(model, delta);
+    if (this._hiddenPartIdx.length) this._zeroHiddenParts(model.getModel().parts);
     model.update();
   }
 
@@ -457,6 +543,12 @@ export class Live2DModel {
     this.user.getRenderer().drawModel();
   }
 
+  /**
+   * In:   none.
+   * Out:  none; releases the Cubism model, its textures and per-model state.
+   * Why:  called before a reload and on dispose; hidden-part indices belong
+   *       to the released model, so they are dropped too.
+   */
   _disposeUserModel() {
     if (this.user) {
       try {
@@ -481,6 +573,8 @@ export class Live2DModel {
     this._clickActive = false;
     this._motionCache = new Map();
     this._mvp = null;
+    this._hiddenPartIdx = [];
+    this._savedPartOpacity = new Map();
   }
 
   dispose() {

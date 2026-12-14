@@ -5,7 +5,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Public interface (other modules may call only these)
 - Bundle entry `main.js` (dist/editor/editor.js, loaded by `index.html` and `editor.html`)
-- Browser test hook `window.__spineViewer`
+- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility; no UI control yet)
 
 ## Files
 | File | Holds |
@@ -27,7 +27,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `sfx.js` | Editor UI sounds (played on sprite add/remove and by the perspective tool) |
 
 ## Depends on
-`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import).
+`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`.
 
 ## Libraries used
 - `wavesurfer.js`: audio trimming (`inspector/audio-snippet-editor.js`).
@@ -38,6 +38,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - Electron does not support `window.prompt`; use HTML forms (`name-entry.js` for names).
 - Sub-modules export a `createX(deps)` factory and never import `main.js` or each other; they get getters or `shared` get/set accessors for state `main.js` owns, and other sub-modules' factory results. When two need each other, the one created first gets late-bound wrappers (`() => other.fn()`). Library boot steps run before any factory and are plain exported functions.
 - Keep `wireEvents` and the boot sequence in their order: it is the listener order on `window`/`document`.
+- The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export specs); the guide maths it calls: `guides-math`, `perspective-math`
+`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export, elements specs); the guide maths it calls: `guides-math`, `perspective-math`

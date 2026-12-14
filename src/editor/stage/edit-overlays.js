@@ -4,7 +4,7 @@
  *
  * INDEX
  *   createEditOverlays   build this part from the stage context
- *   ensureEditOverlay    create a sprite's overlay box once, with its remove and resize controls
+ *   ensureEditOverlay    create a sprite's overlay box once, with its remove and resize controls (resize skips locked sprites)
  *   updateEditOverlays   place, show or drop every sprite's overlay
  *   removeOverlay        drop one sprite's overlay (the sprite left the stage)
  */
@@ -19,7 +19,8 @@ export function createEditOverlays(ctx, parts) {
 
   /** In: sprite on the stage.
    * Out: the sprite's overlay element (created and stored on sprite.overlay once).
-   * Why: the resize handle starts a resize (state.resizeState) that pointer-editing.js continues. */
+   * Why: the resize handle starts a resize (state.resizeState) that pointer-editing.js continues;
+   *   on a locked sprite (checked at pointerdown) it starts none. */
   function ensureEditOverlay(sprite) {
     if (sprite.overlay) return sprite.overlay;
     const ov = document.createElement("div");
@@ -43,6 +44,7 @@ export function createEditOverlays(ctx, parts) {
     handle.addEventListener("pointerdown", (ev) => {
       ev.stopPropagation();
       ev.preventDefault();
+      if (sprite.locked) return; // locked: the handle starts no resize
       const { w, h } = parts.canvasSize();
       const r = sprite.model.modelRect(w, h);
       if (!r) return;

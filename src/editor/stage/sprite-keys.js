@@ -4,7 +4,7 @@
  *
  * INDEX
  *   createSpriteKeys   build this part from the stage context
- *   handleSpriteKey    act on one keydown for the active sprite
+ *   handleSpriteKey    act on one keydown for the active sprite (locked: no nudge or resize)
  */
 
 /** In: ctx (stage context: scene, getPerspective, getActiveSprite); parts (filled by
@@ -18,7 +18,8 @@ export function createSpriteKeys(ctx, parts) {
   /** In: ev, a keydown that passed main.js's guards (no field focused, no preview,
    *   picker closed) and matched no global shortcut.
    * Out: no return value; deletes, nudges (Shift: 10 px) or resizes the active sprite.
-   * Why: stage keys act on the active sprite and obey perspective sizing when active. */
+   * Why: stage keys act on the active sprite and obey perspective sizing when active.
+   *   A locked sprite takes no nudge or resize (the key is still consumed); Delete still acts. */
   function handleSpriteKey(ev) {
     const sprite = getActiveSprite();
     if (ev.key === "Delete" || ev.key === "Backspace") {
@@ -27,6 +28,11 @@ export function createSpriteKeys(ctx, parts) {
       return;
     }
     if (!sprite) return;
+    const isResizeKey = ev.key === "+" || ev.key === "=" || ev.key === "-" || ev.key === "_";
+    if (sprite.locked && (ev.key.startsWith("Arrow") || isResizeKey)) {
+      ev.preventDefault(); // same default handling as an unlocked sprite, minus the edit
+      return;
+    }
     if (ev.key.startsWith("Arrow")) {
       ev.preventDefault();
       parts.pinSprite(sprite);

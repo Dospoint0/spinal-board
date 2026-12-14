@@ -38,7 +38,29 @@ Data needed from owner: preset guide geometry and camera views. Flow: whether pr
 
 ## Ready
 
-None. Everything left waits on the owner (see Questions).
+### B-019: Spine 3.x models draw nothing unless a 4.x model draws first
+From: found by agent (B-007a).
+Type: bug | Status: ready | Size: S
+Modules: `src/runtime/` (`StageRenderer._frame`, `_rendererFor`, `SpineModel.draw`)
+What: a stage holding only a 3.7/3.8 model renders 0 pixels; it draws only when a 4.x model drew earlier in the same frame (suspected GL state only the 4.x renderer sets). `playback.spec.js` "every supported Spine version loads" passes only because the default 4.0 sprite stays on stage. Affects the editor and exported wallpapers.
+Done when: a stage with only a 3.7 or 3.8 model draws it; reproducing test added; full suite passes.
+Needs: nothing | Depends on: none
+
+### B-016: Editor calls private runtime members
+From: found by agent (B-001.3b).
+Type: refactor | Status: ready | Size: S
+Modules: `src/editor/picker/thumbnailer.js`, `src/editor/inspector/audio-panel.js`, `src/runtime/`
+What: `Thumbnailer` calls `SpinePlayer._render`/`_disposeModel`, and the audio panel calls `SceneController._playAudioUrl`; none are in the runtime's public interface. The stage sub-module also reads `scene.stageRenderer.resize()/bringToFront()` and `sprite.model.modelRect/layoutConfig/mirror`, which are public in practice but not listed in `src/runtime/SUMMARY.md`. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
+Done when: the editor uses only runtime public interfaces; picker and audio specs pass.
+Needs: nothing (owner chose Option A, named public methods, 2026-12-14) | Depends on: none
+
+### B-018: Runtime builds user-facing status text
+From: found by agent (B-007a).
+Type: refactor | Status: ready | Size: S
+Modules: `src/runtime/` (`SpineModel._setStatus` callers in `spine-player.js`, `live2d.js`, `SceneController.loadSprite`), `src/editor/` (where `status` events are shown)
+What: the runtime emits English sentences such as "Loading…", "Parsing skeleton (Spine 4.1, runtime …)…" and `Variant "x" is not available for …`. Emit status codes plus data instead (like B-017), and turn them into the same text in the editor.
+Done when: `src/runtime/` holds no user-facing text for status; the editor shows identical text (pinned by a test); full suite passes.
+Needs: nothing | Depends on: B-007a (same module; one agent per module at a time)
 
 ## In progress
 
@@ -94,15 +116,21 @@ What: add owner-supplied stage-frame guide presets for transparent and solid-col
 Done when: presets apply under the approved rules and scene files retain the chosen guides.
 Needs: preset geometry and application rule | Depends on: B-001.4
 
-### B-016: Editor calls private runtime members
-From: found by agent (B-001.3b).
-Type: refactor | Status: needs-decision | Size: S
-Modules: `src/editor/picker/thumbnailer.js`, `src/editor/inspector/audio-panel.js`, `src/runtime/`
-What: `Thumbnailer` calls `SpinePlayer._render`/`_disposeModel`, and the audio panel calls `SceneController._playAudioUrl`; none are in the runtime's public interface. The stage sub-module also reads `scene.stageRenderer.resize()/bringToFront()` and `sprite.model.modelRect/layoutConfig/mirror`, which are public in practice but not listed in `src/runtime/SUMMARY.md`. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
-Done when: the editor uses only runtime public interfaces; picker and audio specs pass.
-Needs: decision (runtime interface change) | Depends on: none
-
 ## Done
+
+### B-007a: Lock/visibility state and persistence (split from B-007)
+From: B-007 ("the state/persistence logic can proceed after B-001.3"; B-001.3 is done).
+Type: feature | Status: done | Size: M
+Modules: `src/runtime/` (scene state, drawing, hit-testing), `src/editor/` (`main.js` option + test hook, `stage/` lock enforcement)
+Spec:
+- Sprite records gain `locked`, `hidden` (booleans) and `hiddenParts`, `lockedParts` (part names). Saved in the stage/scene file only when set (older files load unchanged; files without flags serialise exactly as before).
+- `SceneController` methods: `setSpriteLocked`, `setSpriteHidden`, `setPartLocked`, `setPartHidden` (each persists and emits `elementFlagsChanged`), and `spriteParts(sprite)` -> part names (Spine slot names; Live2D part ids; `[]` for image/GIF/video).
+- New constructor option `applyHidden` (default `false`). Only when `true` are hidden sprites/parts skipped when drawing and hit-testing. The editor passes `true`; wallpapers keep the default, so exports still show hidden elements (DECISIONS 2026-12-14). Hidden sprites keep animating.
+- Lock, editor side: a locked sprite can still be selected, but pointer drag, resize handles and keyboard nudges do not move or resize it. Lock on parts is stored only (nothing edits parts yet; B-009).
+- Edge cases: part names unknown to the loaded model are kept, so a scene round-trips even when a model fails to load; flags survive variant changes.
+- No UI controls (waits on D3); reachable through `window.__spineViewer.elements` for tests.
+Done when: flags survive reload and scene-file round trip; hidden sprites/parts are not drawn or hit in the editor; an exported wallpaper still draws them; a locked sprite does not move on drag/resize/keys; full suite passes.
+Checked 2026-12-14: new `tests/e2e/elements.spec.js` (6 tests: reload and scene-file round trip; no keys when unset; hidden sprite not drawn or hit; hidden Spine part changes pixels; locked sprite ignores real drag, resize handle, arrows and +/-; exported wallpaper still draws a hidden sprite). Full Electron run 89/89. Hidden parts checked on every bundled runtime 3.7–4.2 (throwaway spec). Frame loop with 30 sprites: 0.49 ms/frame before, 0.48–0.52 ms after (noise). Live2D hidden parts implemented but untested (no Cubism runtime in tests). Not blocked by lock (open question): Delete, scale control, perspective auto-size.
 
 ### B-017: Guide solver returns English status text
 From: found by agent (B-015).

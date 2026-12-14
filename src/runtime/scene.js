@@ -6,7 +6,7 @@ import { assetUrl } from "./asset-source.js";
  *   - the shared StageRenderer (many SpineModels on one canvas)
  *   - the sprite records (character, variant, animation, click animation,
  *     speed, loop, pause, position, scale, opacity, tint, brightness/RGB,
- *     audio)
+ *     audio, lock/hidden flags of the sprite and its parts)
  *   - persistence of the current stage (localStorage "spineViewer.stage")
  *   - persistence of the background (localStorage "spineViewer.bg" + IndexedDB)
  *   - the audio catalog + per-sprite voice-line playback
@@ -21,7 +21,35 @@ import { assetUrl } from "./asset-source.js";
  *
  * Events emitted (subscribe with `on`): status, animationsChanged,
  * settingsApplied, spriteAdded, spriteRemoved, activeChanged, audioReady,
- * editsReset, bgChanged.
+ * editsReset, bgChanged, layersChanged, bubbleMoved, elementFlagsChanged.
+ *
+ * INDEX
+ *   MAX_SPRITES, CLICK_DEFAULTS   sprite cap; per-variant click animation names
+ *   defaultClickAnimation         variant-aware default click animation
+ *   defaultVariant                default variant of a character
+ *   partNameList, withPartName    internal: clean / edit saved part-name lists
+ *   SceneController               the scene runtime (sections below)
+ *     on / off / emit                         events
+ *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
+ *       spriteAtPoint                         sprite access
+ *     addSprite, removeSprite, activateSprite, loadSprite   add / remove / load
+ *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, playAudioUrl,
+ *       _stopSpriteAudio, _playAudioUrl, _playSnippet       voice audio
+ *     pressSprite, releaseSprite              click/hold behaviour
+ *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
+ *       spriteBones, _bubbleLayer, _spriteRect, _bubbleSource,
+ *       _bubblePlaceFrom                      speech bubbles
+ *     resetEdits, applySpriteColor            edits and colour
+ *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
+ *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
+ *     addLayer, renameLayer, removeLayer, reorderLayer, setSpriteLayer,
+ *       _syncLayers                           layers
+ *     serializeSprite, captureStage, applyZOrder, persistStage, restoreStage,
+ *       resetStage                            stage persistence
+ *     applyBackground, _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
+ *       openBgDb, saveBgImage, loadBgImageBlob, deleteBgImage, applyBgImage
+ *                                             background
+ *     applyState, restoreSprites, resize      whole-scene state
  */
 import { SpineModel, StageRenderer } from "./spine-player.js";
 import { AudioCatalog } from "./audio.js";
@@ -52,6 +80,26 @@ export function defaultVariant(character) {
   return keys.length ? keys[0] : "normal";
 }
 
+/**
+ * In:   value (saved part-name list; anything else is treated as empty).
+ * Out:  new array of the unique non-empty strings, in saved order.
+ * Why:  scene files may be hand-edited or old; bad entries must not break load.
+ */
+function partNameList(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((n) => typeof n === "string" && n))];
+}
+
+/**
+ * In:   list (part names), name, on (bool).
+ * Out:  new list with name added (on) or removed (off); order kept.
+ * Why:  part flags are stored as plain arrays so they serialise as-is.
+ */
+function withPartName(list, name, on) {
+  const rest = list.filter((n) => n !== name);
+  return on ? [...rest, name] : rest;
+}
+
 const STAGE_KEY = "spineViewer.stage";
 const BG_KEY = "spineViewer.bg";
 const BG_DB = "spine-viewer-bg";
@@ -60,10 +108,13 @@ const BG_DB_KEY = "current";
 
 export class SceneController {
   /**
-   * @param {HTMLCanvasElement} canvas the shared stage canvas
-   * @param {HTMLElement} stageEl element that receives the background style
-   * @param {Array} characters manifest entries (from loadLibrary())
-   * @param {{persist?: boolean}} [options] set persist:false for read-only use
+   * In:   canvas (shared stage canvas), stageEl (gets the background style),
+   *       characters (library entries), options { persist?, audioNoDb?,
+   *       bubbleFontBase?, bgDbKey?, applyHidden? }.
+   * Out:  a controller with an empty stage.
+   * Why:  one class serves the editor and wallpapers; persist:false keeps a
+   *       wallpaper from overwriting the editor's scene, and applyHidden:true
+   *       (editor only) makes hidden sprites/parts invisible and unclickable.
    */
   constructor(canvas, stageEl, characters, options = {}) {
     this.canvas = canvas;
@@ -73,6 +124,9 @@ export class SceneController {
     this.setCharacters(characters);
     this.stageRenderer = new StageRenderer(canvas);
     this.persist = options.persist !== false;
+    /** Hide flags only take visual effect when true; otherwise they are just
+     *  stored and serialised (wallpapers). */
+    this.applyHidden = options.applyHidden === true;
 
     this.audioVolume = 1; // 0..1, global
     this.sprites = new Map(); // id -> sprite record
@@ -168,8 +222,14 @@ export class SceneController {
    * Sprites: add / remove / activate
    * ------------------------------------------------------------------ */
 
-  /** Add a character (or custom image/video asset) to the stage as a new
-   *  sprite (and activate it). Returns the sprite, or null on failure. */
+  /**
+   * In:   characterId (library entry id), opts { settings?, activate? };
+   *       settings is a serialised sprite (see serializeSprite) to restore.
+   * Out:  the new sprite record, or null (unknown id or MAX_SPRITES reached).
+   * Why:  single entry point for adding and restoring sprites, so every saved
+   *       field (layout, colour, audio, flags...) is read in one place.
+   * Side effects: starts loading the model and audio; emits spriteAdded; persists.
+   */
   addSprite(characterId, opts = {}) {
     if (this.sprites.size >= MAX_SPRITES) return null;
     const character = this.charactersById.get(characterId);
@@ -244,6 +304,13 @@ export class SceneController {
       layer: settings && this.layers.some((l) => l.id === settings.layer)
         ? settings.layer
         : (this.layers[0]?.id ?? "layer-1"),
+      /** Lock/visibility flags (enforced by the editor; hidden ones are drawn
+       *  only when applyHidden is false). Part lists hold part names (see
+       *  spriteParts); names the model does not have are kept. */
+      locked: !!settings?.locked,
+      hidden: !!settings?.hidden,
+      hiddenParts: partNameList(settings?.hiddenParts),
+      lockedParts: partNameList(settings?.lockedParts),
       statusText: "",
       settings,
     };
@@ -260,6 +327,7 @@ export class SceneController {
     };
     model.mirror = settings ? !!settings.mirror : false;
     model.layer = sprite.layer;
+    this._applySpriteFlags(sprite); // before load: the model re-applies parts on every load
     this.sprites.set(id, sprite);
     this.stageRenderer.addModel(model);
     // Keep the draw order grouped by layer (a sprite in a lower layer must
@@ -680,6 +748,89 @@ export class SceneController {
   }
 
   /* ------------------------------------------------------------------ *
+   * Lock and visibility flags (sprites and their parts)
+   * ------------------------------------------------------------------ */
+
+  /**
+   * In:   sprite (record or null).
+   * Out:  part names: Spine slot names in setup order, Live2D part ids, or []
+   *       for media sprites and models that are not loaded yet.
+   * Why:  the names that setPartLocked / setPartHidden accept.
+   */
+  spriteParts(sprite) {
+    return sprite?.model?.partNames ?? [];
+  }
+
+  /**
+   * In:   spriteId, locked (bool).
+   * Out:  none; no-op for an unknown id.
+   * Why:  the editor stops editing a locked sprite; runtime only stores it.
+   * Side effects: emits elementFlagsChanged(sprite); persists.
+   */
+  setSpriteLocked(spriteId, locked) {
+    this._updateFlags(spriteId, (s) => (s.locked = !!locked));
+  }
+
+  /**
+   * In:   spriteId, hidden (bool).
+   * Out:  none; no-op for an unknown id.
+   * Why:  hidden sprites keep animating but are not drawn or clickable
+   *       (only with applyHidden; wallpapers just keep the flag).
+   * Side effects: emits elementFlagsChanged(sprite); persists.
+   */
+  setSpriteHidden(spriteId, hidden) {
+    this._updateFlags(spriteId, (s) => (s.hidden = !!hidden));
+  }
+
+  /**
+   * In:   spriteId, partName (see spriteParts), locked (bool).
+   * Out:  none; no-op for an unknown id or an empty name.
+   * Why:  the editor protects single parts; runtime only stores the list.
+   * Side effects: emits elementFlagsChanged(sprite); persists.
+   */
+  setPartLocked(spriteId, partName, locked) {
+    if (typeof partName !== "string" || !partName) return;
+    this._updateFlags(spriteId, (s) => (s.lockedParts = withPartName(s.lockedParts, partName, locked)));
+  }
+
+  /**
+   * In:   spriteId, partName (see spriteParts), hidden (bool).
+   * Out:  none; no-op for an unknown id or an empty name.
+   * Why:  hides one part of a model (only drawn effect with applyHidden).
+   * Side effects: emits elementFlagsChanged(sprite); persists.
+   */
+  setPartHidden(spriteId, partName, hidden) {
+    if (typeof partName !== "string" || !partName) return;
+    this._updateFlags(spriteId, (s) => (s.hiddenParts = withPartName(s.hiddenParts, partName, hidden)));
+  }
+
+  /**
+   * In:   spriteId, change (function that mutates the sprite record's flags).
+   * Out:  none; no-op for an unknown id.
+   * Why:  every flag setter applies, notifies and saves the same way.
+   * Side effects: emits elementFlagsChanged(sprite); persists.
+   */
+  _updateFlags(spriteId, change) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return;
+    change(sprite);
+    this._applySpriteFlags(sprite);
+    this.emit("elementFlagsChanged", sprite);
+    this.persistStage();
+  }
+
+  /**
+   * In:   sprite (record).
+   * Out:  none; sets model.hidden and the model's hidden parts.
+   * Why:  flags only change what is drawn when applyHidden is on; the model
+   *       keeps the part names and re-applies them after every (re)load.
+   */
+  _applySpriteFlags(sprite) {
+    sprite.model.hidden = this.applyHidden && sprite.hidden;
+    sprite.model.setHiddenParts(this.applyHidden ? sprite.hiddenParts : []);
+  }
+
+  /* ------------------------------------------------------------------ *
    * Layers (bottom→top stack; within a layer, last-moved-on-top)
    * ------------------------------------------------------------------ */
 
@@ -752,6 +903,13 @@ export class SceneController {
    * Stage persistence (saved across reloads)
    * ------------------------------------------------------------------ */
 
+  /**
+   * In:   s (sprite record).
+   * Out:  plain JSON-safe settings object that addSprite can restore.
+   * Why:  one format for localStorage, scenes and exports; optional fields
+   *       (audioSnippet, bubble, flags...) are undefined when unset so older
+   *       files serialise exactly as before.
+   */
   serializeSprite(s) {
     return {
       characterId: s.characterId,
@@ -780,6 +938,10 @@ export class SceneController {
       charScale: s.charScale ?? 1,
       heightCm: s.heightCm ?? null,
       groundAnchor: s.groundAnchor ? { ...s.groundAnchor } : undefined,
+      locked: s.locked ? true : undefined,
+      hidden: s.hidden ? true : undefined,
+      hiddenParts: s.hiddenParts?.length ? [...s.hiddenParts] : undefined,
+      lockedParts: s.lockedParts?.length ? [...s.lockedParts] : undefined,
     };
   }
 

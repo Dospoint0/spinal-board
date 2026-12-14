@@ -6,6 +6,7 @@
  * INDEX (in file order, which is the boot order)
  *   library boot                       content root, manifest, browser library (./picker/library-boot.js)
  *   shared DOM nodes, scene            nodes used by more than one concern or the test hook; the SceneController
+ *                                      (applyHidden: hidden sprites/parts are not drawn or hit)
  *   getActiveSprite, getActivePlayer   shared accessors handed to sub-modules
  *   shared state                       scene records and flags several sub-modules read or set
  *   scene subscriptions                fan scene events out to the sub-modules
@@ -15,7 +16,7 @@
  *   wireEvents                         call every sub-module's wiring in listener order
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
- *   window.__spineViewer               test and automation hook
+ *   window.__spineViewer               test and automation hook (incl. `elements`: lock/hide flags)
  *
  * NOTES
  *   Sub-modules never import this file; they get deps, getters, `shared`
@@ -81,7 +82,9 @@ const statusEl = $("status");
 const stage = $("stage");
 const stageCanvas = $("stage-canvas");
 
-const scene = new SceneController(stageCanvas, stage, CHARACTERS);
+// applyHidden: the editor does not draw or hit-test hidden sprites and parts
+// (wallpapers keep the runtime default and still show them).
+const scene = new SceneController(stageCanvas, stage, CHARACTERS, { applyHidden: true });
 
 const picker = $("picker");
 
@@ -689,6 +692,39 @@ window.__spineViewer = {
     rename: (id, name) => scene.renameLayer(id, name),
     reorder: (id, index) => scene.reorderLayer(id, index),
     setSprite: (spriteId, layerId) => scene.setSpriteLayer(spriteId, layerId),
+  },
+  // Lock and visibility flags of sprites and their parts (B-007a); no UI yet.
+  elements: {
+    /** In: sprite id, on (boolean). Out: no return value.
+     * Why: tests lock a sprite without a UI control (the runtime persists it). */
+    setLocked: (id, on) => scene.setSpriteLocked(id, on),
+    /** In: sprite id, on (boolean). Out: no return value.
+     * Why: tests hide a sprite without a UI control (the runtime persists it). */
+    setHidden: (id, on) => scene.setSpriteHidden(id, on),
+    /** In: sprite id, part name, on (boolean). Out: no return value.
+     * Why: tests lock one part (Spine slot) without a UI control. */
+    setPartLocked: (id, part, on) => scene.setPartLocked(id, part, on),
+    /** In: sprite id, part name, on (boolean). Out: no return value.
+     * Why: tests hide one part (Spine slot) without a UI control. */
+    setPartHidden: (id, part, on) => scene.setPartHidden(id, part, on),
+    /** In: sprite id. Out: array of part names ([] for media or an unknown id).
+     * Why: tests pick a real part to hide or lock. */
+    parts: (id) => {
+      const sprite = scene.sprites.get(id);
+      return sprite ? [...scene.spriteParts(sprite)] : [];
+    },
+    /** In: sprite id. Out: { locked, hidden, hiddenParts, lockedParts } (plain arrays), or null.
+     * Why: the runtime may keep part names in Sets; tests need serialisable values. */
+    flags: (id) => {
+      const sprite = scene.sprites.get(id);
+      if (!sprite) return null;
+      return {
+        locked: !!sprite.locked,
+        hidden: !!sprite.hidden,
+        hiddenParts: [...(sprite.hiddenParts ?? [])],
+        lockedParts: [...(sprite.lockedParts ?? [])],
+      };
+    },
   },
   content: {
     /** Current + default content dirs ({ dir, defaultDir }) or null. */

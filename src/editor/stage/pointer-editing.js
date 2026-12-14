@@ -9,6 +9,7 @@
  * NOTES
  *   The resize itself starts on an overlay handle (edit-overlays.js); this
  *   file continues it on pointermove and ends it on pointerup.
+ *   A locked sprite can be selected, but no drag starts on it.
  */
 
 /** In: ctx (stage context: scene, state, getPerspective, syncControlsToActive,
@@ -22,7 +23,8 @@ export function createPointerEditing(ctx, parts) {
   /** In: none (parts are complete by now).
    * Out: no return value; adds pointerdown on the canvas and pointermove/up/cancel/blur on window.
    * Why: called from stage.js's wireControls at the old spot in wireEvents; keeps the
-   *   original listener order (drag end before sprite release). */
+   *   original listener order (drag end before sprite release). In edit mode a locked
+   *   sprite (sprite.locked) is selected but no drag starts. */
   function wirePointerEditing() {
     const { canvasSize, pinSprite, updateEditOverlays } = parts;
 
@@ -40,6 +42,8 @@ export function createPointerEditing(ctx, parts) {
       scene.activateSprite(sprite.id);
 
       if (state.editMode) {
+        // A locked sprite is selected (above) but never dragged or pinned.
+        if (sprite.locked) return;
         // Drag the sprite. Pin it first so it keeps its size (and gains an
         // explicit position) rather than shrinking when sprites are added.
         pinSprite(sprite);
