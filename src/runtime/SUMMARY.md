@@ -16,6 +16,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 - SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)`, `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
+- `companion-format.js` (no DOM): `decodeCompanion(raw) -> { companion|null, issues: [{path, code}] }`, `COMPANION_VERSION`, `COMPANION_LIMITS`; `.spinal.json` v1 schema, limits and codes in its NOTES
 
 ## Files
 | File | Holds |
@@ -29,8 +30,9 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `live2d.js` / `asset-source.js` | Live2D/Cubism integration (user-supplied runtime) / map asset paths to URLs or local files |
 | `audio.js` | Voice-line catalog and uploaded audio storage |
 | `speech-bubble.js`, `bubble-config.js` | Speech-bubble drawing and its DOM-free settings |
+| `companion-format.js` | Pure `.spinal.json` v1 decoder (untrusted input, normalised frozen copy) |
 
-Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
+Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (`normaliseShape` for hitbox shapes), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
 
 ## Performance-critical
 - `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
@@ -47,4 +49,4 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), vendored 
 - Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested (no Cubism runtime in tests). Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
-Tests: `tests/e2e/playback.spec.js`, `stage.spec.js`, `bubbles.spec.js`, `elements.spec.js` (lock/hide flags), `editor-controls.spec.js` (mirror in place, old mirrored scene files, B-025)
+Tests: `tests/e2e/playback.spec.js`, `stage.spec.js`, `bubbles.spec.js`, `elements.spec.js` (lock/hide flags), `editor-controls.spec.js` (mirror in place, old mirrored scene files, B-025), `companion-format.spec.js` (decoder, Node)
