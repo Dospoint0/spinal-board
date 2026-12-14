@@ -1,6 +1,6 @@
 # Spinal Board
 What it is: A browser and Electron editor for assembling animated scenes and exporting interactive live wallpapers.
-How it runs: esbuild bundles `src/editor/main.js`, `src/wallpaper/wallpaper.js` and `src/wallpaper/export-wallpaper.js`; Electron starts the same local server used during development.
+How it runs: esbuild bundles the editor, the standalone browser viewer (`viewer.html`), and the live and exported wallpaper runtimes. Electron starts the same local server used during development.
 Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc blocks with In / Out / Why for changed functions. Editor sub-modules use `createX(deps)` factories and never import `main.js`.
 
 ## Commands
@@ -27,12 +27,14 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 | `src/export/` | Browser-side wallpaper ZIP packaging | `src/runtime/`, `src/library/` |
 | `src/wallpaper/` | Wallpaper entries (live page and exported package) | `src/runtime/`, `src/library/` |
 | `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, view-zoom, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
+| `src/viewer/` | Standalone browser viewer: open and preview one local asset | `src/runtime/`, `src/library/` |
 | `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/` (bubble config, companion decoder), Node APIs |
 | `electron/` | Desktop process, local server lifecycle, native folder bridge | `scripts/serve.mjs`, Electron |
 | `tests/` | Browser, desktop and pure-function regression coverage | Built editor, local server and public sample fixtures |
 
 ## Common tasks -> where to start
 - Any editor control -> `src/editor/SUMMARY.md`, then the sub-module's `SUMMARY.md` (e.g. `src/editor/layers/`)
+- Standalone asset preview -> `src/viewer/SUMMARY.md`; open `/viewer.html` on the local server or built Pages site
 - Stage view zoom or pointer → stage coordinates -> `src/editor/view-zoom/SUMMARY.md`
 - Playback, rendering, click animations or bubbles -> `src/runtime/SUMMARY.md`
 - Hitbox shapes and hit-testing -> `src/drawing/SUMMARY.md`
@@ -50,7 +52,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Backdrop: the scene background; an image can have its own default guide set.
 
 ## Conventions (decided by the owner; see DECISIONS.md)
-- `src/` modules: `runtime/`, `library/`, `guides/`, `drawing/`, `pixel-editing/`, `export/`, `wallpaper/`, `editor/` (later `viewer/`); see DECISIONS 2026-12-14.
+- `src/` modules: `runtime/`, `library/`, `guides/`, `drawing/`, `pixel-editing/`, `export/`, `wallpaper/`, `editor/`, `viewer/`; see DECISIONS 2026-12-14.
 - UI keeps the existing pixel-art design language and its two colour themes (more may come later).
 - Assets and audio: code-generated or royalty-free only; no AI-generated assets.
 - Animation authoring writes into model assets. Layer/element lock and visibility are saved in scenes but not applied on export.

@@ -54,6 +54,7 @@
       "src/runtime/companion-format.js",
       "src/drawing/shapes.js",
       "dist/**/*",
+      "!dist/viewer/**",
       "vendor/spine-3.7.94/**/*",
       "vendor/spine-3.8.95/**/*",
       "vendor/spine-4.0.31/**/*",

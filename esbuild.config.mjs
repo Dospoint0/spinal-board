@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * esbuild configuration for the three bundled targets:
+ * esbuild configuration for the four bundled targets:
  *
  *   editor            — the generator UI (entry: src/editor/main.js, loaded by index.html)
+ *   viewer            — the standalone asset configurer (entry:
+ *                       src/viewer/viewer-page.js, loaded by viewer.html; browser only)
  *   template          — the DEV/live wallpaper runtime (wallpaper.html in the
  *                       repo; URL-override / saved-scene modes)
  *   template-static   — the STATIC runtime shipped inside every exported
@@ -13,7 +15,7 @@
  *   - platform "browser", format "esm", target es2022 (top-level await)
  *   - the vendored Spine runtimes (vendor/spine-*) are intentionally NOT
  *     imported by these entries; they load as classic scripts before the
- *     module (see index.html / wallpaper.html). Cubism is NEVER bundled.
+ *     module (see index.html / viewer.html / wallpaper.html). Cubism is NEVER bundled.
  *
  * Usage:
  *   node esbuild.config.mjs            # build all targets once into dist/
@@ -26,6 +28,12 @@ const TARGETS = {
   editor: {
     entryPoints: ["src/editor/main.js"],
     outfile: "dist/editor/editor.js",
+  },
+  viewer: {
+    // Standalone asset configurer page (viewer.html). Browser only: not in
+    // the Electron package "files".
+    entryPoints: ["src/viewer/viewer-page.js"],
+    outfile: "dist/viewer/viewer.js",
   },
   template: {
     // Dev/live wallpaper runtime (wallpaper.html in the repo): URL-override /

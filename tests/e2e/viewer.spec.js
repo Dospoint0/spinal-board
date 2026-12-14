@@ -1,0 +1,221 @@
+/**
+ * Standalone viewer page (viewer.html, B-010 plumbing): opens without the
+ * scene editor and shows one asset opened by drop or by the open buttons.
+ * Runs against a simulated static site (no local server API), like the
+ * browser-only editor tests in browser.spec.js.
+ *
+ * INDEX
+ *   openViewer      serve the static site and open viewer.html
+ *   copyHero40      copy the hero40 Spine folder into the test output
+ *   dropFiles       drop files on the configurer with a synthetic DataTransfer
+ *   waitLoaded      wait until the shown asset reports "loaded"
+ *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls
+ */
+import { test, expect } from "playwright/test";
+import { mkdir, copyFile, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { serveStatic } from "./helpers.js";
+
+const SITE = "https://example.test/spinal-board/";
+// The static Pages artifact (scripts/build-pages.mjs), including the viewer page.
+const artifact = /^(?:index\.html|viewer\.html|wallpaper\.html|style\.css|dist\/(?:editor\/editor|viewer\/viewer|template(?:-static)?\/wallpaper)\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE)|assets\/(?:[\w-]+\/)*[\w.-]+)$/;
+const HERO40 = ".fixtures/library/characters/hero40";
+const HERO40_FILES = ["hero40_00.skel", "hero40_00.atlas", "hero40_cover_00.skel", "hero40_cover_00.atlas", "spineboy.png"];
+
+/** In: page, { folderAccess } (false removes showDirectoryPicker).
+ *  Out: { requests, errors } recorded while the page runs.
+ *  Why: every test starts from the static site with no server behind it. */
+async function openViewer(page, { folderAccess = false } = {}) {
+  const requests = [];
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  if (!folderAccess) await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
+  const staticRoot = process.env.LWPG_VIEWER_STATIC_ROOT || process.cwd();
+  await serveStatic(page, SITE, staticRoot, (path) => artifact.test(path), requests);
+  await page.goto(`${SITE}viewer.html`);
+  await page.waitForFunction(() => window.__spinalViewer?.ready === true);
+  return { requests, errors };
+}
+
+/** In: testInfo. Out: path of a folder holding the hero40 Spine files.
+ *  Why: a real folder for the folder chooser. */
+async function copyHero40(testInfo) {
+  const dir = testInfo.outputPath("hero40");
+  await mkdir(dir, { recursive: true });
+  for (const file of HERO40_FILES) await copyFile(resolve(HERO40, file), resolve(dir, file));
+  return dir;
+}
+
+/** In: page, files [{ name, path, type }].
+ *  Out: none; dispatches dragover + drop on the configurer root.
+ *  Why: Playwright cannot drag OS files; a synthetic DataTransfer carries the
+ *    same File items (webkitGetAsEntry is null for them, as for loose files). */
+async function dropFiles(page, files) {
+  const payload = await Promise.all(files.map(async (f) => ({ ...f, b64: (await readFile(f.path)).toString("base64") })));
+  await page.evaluate((list) => {
+    const dt = new DataTransfer();
+    for (const { name, type, b64 } of list) {
+      dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name, { type }));
+    }
+    const target = document.querySelector("[data-viewer]");
+    target.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer: dt }));
+    target.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, payload);
+}
+
+/** In: page, kind ("spine" | "image" | "gif" | "video").
+ *  Out: the inspect() snapshot once loaded.
+ *  Why: loading is asynchronous; status codes come from the runtime. */
+async function waitLoaded(page, kind) {
+  await page.waitForFunction((k) => {
+    const s = window.__spinalViewer.inspect();
+    return s.kind === k && s.status === "loaded";
+  }, kind);
+  return page.evaluate(() => window.__spinalViewer.inspect());
+}
+
+test("viewer.html opens without the scene editor or the server", async ({ page }) => {
+  const { requests, errors } = await openViewer(page);
+  expect(await page.evaluate(() => window.__spineViewer)).toBeUndefined();
+  expect(requests.map(([, path]) => path)).not.toContain("dist/editor/editor.js");
+  expect(requests.every(([method, path]) => method === "GET" && !path.startsWith("api/") && !path.startsWith("library/"))).toBe(true);
+  await expect(page.getByRole("button", { name: "Open file" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open folder" })).toBeVisible();
+  // The right-hand tool area exists and is still empty.
+  await expect(page.locator("[data-viewer-tools]")).toBeEmpty();
+  expect(await page.evaluate(() => window.__spinalViewer.inspect())).toMatchObject({ characterId: null, status: null });
+  expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("the local viewer opens files without loading the editor or saving its state", async ({ page }) => {
+  const requests = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  expect((await page.goto("/viewer.html")).ok()).toBe(true);
+  await page.waitForFunction(() => window.__spinalViewer?.ready);
+  const storage = await page.evaluate(() => JSON.stringify(localStorage));
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Open file" }).click();
+  await (await chooser).setFiles(resolve("tests/fixtures/media/sample.png"));
+  await waitLoaded(page, "image");
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(storage);
+  expect(requests).not.toContain("/dist/editor/editor.js");
+  expect(requests.some((path) => path.startsWith("/api/"))).toBe(false);
+});
+
+test("Open folder shows a Spine model and its animation select switches animations", async ({ page }, testInfo) => {
+  const { errors } = await openViewer(page);
+  const dir = await copyHero40(testInfo);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Open folder" }).click();
+  await (await chooser).setFiles(dir);
+  const shown = await waitLoaded(page, "spine");
+  expect(shown.characterId).toBe("hero40");
+  expect(shown.animations.length).toBeGreaterThan(1);
+  expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
+
+  const select = page.locator("[data-viewer-animation]");
+  await expect(select).toBeVisible();
+  await expect(select).toHaveValue(shown.animation);
+  const other = shown.animations.find((name) => name !== shown.animation);
+  await select.selectOption(other);
+  expect(await page.evaluate(() => window.__spinalViewer.inspect().animation)).toBe(other);
+  expect(errors).toEqual([]);
+});
+
+test("Open folder uses the File System Access API where supported", async ({ page }) => {
+  test.skip(test.info().project.use.browserName !== "chromium", "File System Access API is Chromium-only");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgentData", { value: { brands: [{ brand: "Chromium", version: "999" }] }, configurable: true });
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("hero40");
+  });
+  const { errors } = await openViewer(page, { folderAccess: true });
+  const files = await Promise.all(HERO40_FILES.map(async (name) => [name, (await readFile(resolve(HERO40, name))).toString("base64")]));
+  await page.evaluate(async (list) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("hero40", { create: true });
+    for (const [name, b64] of list) {
+      const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      await writable.close();
+    }
+  }, files);
+  await page.getByRole("button", { name: "Open folder" }).click();
+  expect((await waitLoaded(page, "spine")).characterId).toBe("hero40");
+  expect(errors).toEqual([]);
+});
+
+test("a dropped Spine folder shows the model", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  // A real folder drop hands over a directory handle (Chromium); give the
+  // dropped item one from the browser's private file system.
+  const files = await Promise.all(HERO40_FILES.map(async (name) => [name, (await readFile(resolve(HERO40, name))).toString("base64")]));
+  await page.evaluate(async (list) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("hero40", { create: true });
+    for (const [name, b64] of list) {
+      const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+      await writable.close();
+    }
+    DataTransferItem.prototype.webkitGetAsEntry = () => ({ isDirectory: true, isFile: false, name: "hero40" });
+    DataTransferItem.prototype.getAsFileSystemHandle = () => navigator.storage.getDirectory().then((root) => root.getDirectoryHandle("hero40"));
+  }, files);
+  await dropFiles(page, [{ name: "hero40", path: resolve(HERO40, "hero40_00.atlas"), type: "" }]);
+  const shown = await waitLoaded(page, "spine");
+  expect(shown.characterId).toBe("hero40");
+  expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
+  expect(errors).toEqual([]);
+});
+
+test("dropped Spine files (skeleton, atlas, texture) show the model", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
+  expect(errors).toEqual([]);
+});
+
+test("Open file and drop both show a single PNG", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Open file" }).click();
+  await (await chooser).setFiles(resolve("tests/fixtures/media/sample.png"));
+  let shown = await waitLoaded(page, "image");
+  expect(shown.animations).toEqual([]);
+  await expect(page.locator("[data-viewer-animation]")).toBeHidden();
+  expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
+
+  // Opening a Spine model and then dropping a PNG replaces the model.
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  await dropFiles(page, [{ name: "sample.png", path: resolve("tests/fixtures/media/sample.png"), type: "image/png" }]);
+  shown = await waitLoaded(page, "image");
+  expect(shown.animations).toEqual([]);
+  expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
+  expect(errors).toEqual([]);
+});
+
+test("Open file shows a GIF and a video", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  for (const [file, kind] of [["sample.gif", "gif"], ["sample.webm", "video"]]) {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Open file" }).click();
+    await (await chooser).setFiles(resolve("tests/fixtures/media", file));
+    expect((await waitLoaded(page, kind)).characterId).toContain(file);
+  }
+  expect(errors).toEqual([]);
+});
+
+test("background switches between a colour and transparent", async ({ page }) => {
+  await openViewer(page);
+  const stage = page.locator("[data-viewer-stage]");
+  const transparent = page.locator("[data-viewer-bg-transparent]");
+  await expect(transparent).toBeChecked();
+  expect(await page.evaluate(() => window.__spinalViewer.inspect().background.mode)).toBe("transparent");
+  await page.locator("[data-viewer-bg-color]").evaluate((el) => { el.value = "#ff00ff"; el.dispatchEvent(new Event("input")); });
+  await expect(transparent).not.toBeChecked();
+  expect(await page.evaluate(() => window.__spinalViewer.inspect().background)).toEqual({ mode: "custom", color: "#ff00ff" });
+  await expect(stage).toHaveCSS("background-color", "rgb(255, 0, 255)");
+  await transparent.check();
+  expect(await page.evaluate(() => window.__spinalViewer.inspect().background.mode)).toBe("transparent");
+  await expect(stage).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});

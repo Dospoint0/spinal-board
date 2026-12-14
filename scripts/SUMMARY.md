@@ -17,7 +17,7 @@ resolves scene sprites, copies the referenced assets, and writes a static wallpa
 | `scan-assets.mjs` | Node filesystem adapter for the library scanner |
 | `export-package.mjs` | Offline wallpaper folder, metadata, and ZIP |
 | `generate-manifest.mjs` | Bundled fallback manifest generation |
-| `build-pages.mjs` | GitHub Pages artifact staging |
+| `build-pages.mjs` | GitHub Pages artifact staging (editor, standalone viewer and wallpaper bundles) |
 | `build-cubism.mjs` | Local Cubism SDK compilation; does not ship the SDK |
 | `vendor-runtimes.mjs` | Spine runtime downloading and namespacing |
 | `fetch-fixtures.mjs` | Test library preparation |

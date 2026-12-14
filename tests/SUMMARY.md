@@ -19,6 +19,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
 | `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js`, `e2e/png-resize.spec.js` | DOM-free edit-list tests (including resize hook); PNG replay across scene import, reload, fallback and Character swaps; native resize alpha edges, legacy methods, work budget and offline server export |
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |
+| `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: file/folder open and drop, playback, background and no scene writes |
 | `e2e/*.spec.js` | Remaining tests named by feature, including perspective, scene persistence and desktop startup |
 
 ## Depends on
