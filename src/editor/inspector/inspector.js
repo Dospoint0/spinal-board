@@ -24,6 +24,7 @@ import { createBubbleControls } from "./bubble-controls.js";
  *     getPerspective(): the perspective tool or null; getActiveSprite(), getActivePlayer();
  *     setSpriteScale(scale), updateEditOverlays(): stage editing (../stage/);
  *     populateLayerSelect(): layers (../layers/); setPreview(on): editor chrome (../chrome/);
+ *     statusText(status): runtime status object -> status line text (../status-text.js);
  *     elements: inspector nodes keyed by their main.js names (see main.js) }
  * Out: { syncControlsToActive, onActiveAnimationsChanged, populateBubbleBones,
  *   rebuildAudioPanel, stopBubblePlacement, populateSpeedSelect, wireControls }
@@ -39,7 +40,7 @@ export function createInspector(deps) {
     createSnippetControls(ctx),
     createBubbleControls(ctx)
   );
-  const { scene, charactersById, getActiveSprite, populateLayerSelect } = deps;
+  const { scene, charactersById, getActiveSprite, populateLayerSelect, statusText } = deps;
   const {
     panelEmpty, panelContent, characterLabel, variantSelect, animationSelect, clickSelect, playPauseBtn,
     mirrorCheck, layerSelect, statusEl, speedSelect, loopCheck, audioVolumeRange,
@@ -97,7 +98,7 @@ export function createInspector(deps) {
     parts.syncBubbleControls(sprite);
     parts.rebuildAudioPanel();
     parts.updatePlayPauseLabel();
-    statusEl.textContent = sprite.statusText;
+    statusEl.textContent = statusText(sprite.status);
   }
 
   /** In: none (uses deps.elements).

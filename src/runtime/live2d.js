@@ -174,14 +174,26 @@ export class Live2DModel {
     for (let i = 0; i < idx.length; i++) parts.opacities[idx[i]] = 0;
   }
 
-  _setStatus(msg) {
-    if (this.onStatus) this.onStatus(msg);
+  /**
+   * In:   status ({ code, ...data }; codes in src/runtime/SUMMARY.md).
+   * Out:  none; forwards it to `onStatus` when set (SpineModel relays it).
+   * Why:  load progress is data; the editor owns the words.
+   */
+  _setStatus(status) {
+    if (this.onStatus) this.onStatus(status);
   }
 
-  /** Load a .model3.json model and prepare its offscreen renderer. */
+  /**
+   * In:   url of a .model3.json.
+   * Out:  Promise resolved once ready (or superseded by a newer load).
+   * Why:  builds the offscreen Cubism renderer the stage composites; reports
+   *       progress as status objects (loading live2dModel, preparing
+   *       live2dRenderer, loaded live2d, error).
+   * Side effects / errors: rejects without the Cubism runtime or on fetch/parse errors.
+   */
   async load(url) {
     const token = ++this._token;
-    this._setStatus("Loading Live2D model…");
+    this._setStatus({ code: "loading", kind: "live2dModel" });
     try {
       const F = await ensureCubismRuntime();
       if (token !== this._token) return;
@@ -277,7 +289,7 @@ export class Live2DModel {
       this.canvas = canvas;
       this.gl = gl;
 
-      this._setStatus("Preparing Live2D renderer…");
+      this._setStatus({ code: "preparing", kind: "live2dRenderer" });
       user.createRenderer(this.canvasW, this.canvasH);
       const renderer = user.getRenderer();
       renderer.startUp(gl);
@@ -302,12 +314,12 @@ export class Live2DModel {
       this._mvp = mvp;
 
       this.ready = true;
-      this._setStatus(`Loaded Live2D ${url}`);
+      this._setStatus({ code: "loaded", kind: "live2d", url });
       this.loadId++;
     } catch (err) {
       if (token === this._token) {
         console.error("[Live2DModel] load failed:", err);
-        this._setStatus(`Error: ${err.message}`);
+        this._setStatus({ code: "error", message: err.message });
         this.ready = false;
         this.loadId++;
         throw err;

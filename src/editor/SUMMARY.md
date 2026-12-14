@@ -17,17 +17,18 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
 | `layers/` | Layer select, layers panel (add, rename, reorder, delete) |
 | `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize, active-sprite keys, scale edits |
-| `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size and depth-order wiring) |
+| `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size, depth-order wiring, empty-backdrop presets) |
 | `scene-settings/` | Background menu (colours, file, bundled backdrops) and master volume |
 | `export-controls/` | Export and Open folder buttons (server export or browser download) |
 | `chrome/` | Layouts and panel tabs, preview, popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `name-entry.js` | `requestName`: prompt-free in-page form to enter a new name (scene and layer rename) |
 | `blob-data-url.js` | `blobToDataUrl`: Blob to data: URL (scene files, export) |
+| `status-text.js` | `statusText`: runtime load status `{ code, ...data }` to status-line text ("" for null or unknown codes) |
 | `sfx.js` | Editor UI sounds (played on sprite add/remove and by the perspective tool) |
 
 ## Depends on
-`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`.
+`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`; and the B-018 status objects (the `status` event and `sprite.status`), worded by `status-text.js`.
 
 ## Libraries used
 - `wavesurfer.js`: audio trimming (`inspector/audio-snippet-editor.js`).
@@ -41,4 +42,4 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export, elements specs); the guide maths it calls: `guides-math`, `perspective-math`
+`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export, elements specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)

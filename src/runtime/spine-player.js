@@ -3,6 +3,9 @@
  *
  * INDEX (by concern)
  *   SpineModel   load and render one Spine, Live2D or media sprite
+ *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
+ *                  load paths; report progress as status objects via onStatus
+ *     _setStatus   internal: forward one status object to onStatus
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
@@ -198,14 +201,15 @@ export class SpineModel {
 
   /**
    * In:   entry { skel, atlas } asset paths; this.gl must be set.
-   * Out:  Promise resolved once the skeleton is ready (or superseded).
+   * Out:  Promise resolved once the skeleton is ready (or superseded); status
+   *       objects: loading/parsingSkeleton/loaded (kind "spine") or error.
    * Why:  one SpineModel is reused across variant/character changes, so a
    *       reload re-resolves the kept hidden parts against the new skeleton.
    * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
    */
   async load(entry) {
     const token = ++this._loadToken;
-    this._setStatus("Loading…");
+    this._setStatus({ code: "loading", kind: "spine" });
     try {
       const [skelRes, atlasRes] = await Promise.all([fetch(assetUrl(entry.skel)), fetch(assetUrl(entry.atlas))]);
       if (!skelRes.ok) throw new Error(`Cannot fetch ${entry.skel} (HTTP ${skelRes.status})`);
@@ -227,7 +231,7 @@ export class SpineModel {
       this._disposeModel();
       this.runtime = runtime;
       this.runtimeName = runtimeLabelFor(version) || version || "?";
-      this._setStatus(`Parsing skeleton (Spine ${version}, runtime ${this.runtimeName})…`);
+      this._setStatus({ code: "parsingSkeleton", version, runtime: this.runtimeName });
 
       const atlas = new runtime.TextureAtlas(atlasText, legacyAtlasTextureLoader(runtime));
       this._pmaFallback =
@@ -266,14 +270,17 @@ export class SpineModel {
       this.paused = false;
 
       this.onAnimationsChanged?.(this.animationNames, wanted);
-      this._setStatus(
-        `Loaded ${this.skeleton.data.name || "character"} — ${this.animationNames.length} animation(s)`
-      );
+      this._setStatus({
+        code: "loaded",
+        kind: "spine",
+        name: this.skeleton.data.name || "",
+        animations: this.animationNames.length,
+      });
       this.loadId++;
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] load failed:", err);
-        this._setStatus(`Error: ${err.message}`);
+        this._setStatus({ code: "error", message: err.message });
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -286,14 +293,16 @@ export class SpineModel {
   }
 
   /**
-   * Load a plain image (png/jpg/webp/gif) as a single-region skeleton
-   * (kind "image"). The whole SpineModel pipeline — camera fit, hit-testing,
-   * mirror, tint, opacity, layers — then works unchanged.
-   * @param {string} url image URL
+   * In:   url of a plain image (png/jpg/webp/gif).
+   * Out:  Promise resolved once loaded as kind "image" (or superseded); status
+   *       objects: loading/preparing/loaded (kind "image", loaded has url) or error.
+   * Why:  a single-region skeleton lets camera fit, hit-testing, mirror, tint,
+   *       opacity and layers work unchanged.
+   * Side effects / errors: replaces the current model; rejects on load errors.
    */
   async loadImageAsset(url) {
     const token = ++this._loadToken;
-    this._setStatus("Loading image…");
+    this._setStatus({ code: "loading", kind: "image" });
     try {
       const img = await loadImageElement(url);
       if (token !== this._loadToken) return;
@@ -302,16 +311,16 @@ export class SpineModel {
       this.runtime = pickRuntime("4.1");
       this.runtimeName = "4.1.56";
       this.kind = "image";
-      this._setStatus("Preparing image…");
+      this._setStatus({ code: "preparing", kind: "image" });
       this._initFromImageLike(img, img.naturalWidth, img.naturalHeight);
       this._uploadTexturePremultiplied(this.texture, img);
-      this._setStatus(`Loaded image ${url}`);
+      this._setStatus({ code: "loaded", kind: "image", url });
       this.onAnimationsChanged?.(this.animationNames, null);
       this.loadId++;
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] image load failed:", err);
-        this._setStatus(`Error: ${err.message}`);
+        this._setStatus({ code: "error", message: err.message });
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -323,14 +332,16 @@ export class SpineModel {
   }
 
   /**
-   * Load a webm video as a looping animated sprite (kind "video"). The video
-   * element plays muted in the background; every frame the StageRenderer
-   * re-uploads its current frame as the texture.
-   * @param {string} url video URL
+   * In:   url of a webm video.
+   * Out:  Promise resolved once loaded as kind "video" (or superseded); status
+   *       objects: loading/preparing/loaded (kind "video", loaded has url) or error.
+   * Why:  the muted looping element plays in the background and the
+   *       StageRenderer re-uploads its current frame as the texture each frame.
+   * Side effects / errors: adds an off-screen <video> to the DOM; rejects on load errors.
    */
   async loadVideoAsset(url) {
     const token = ++this._loadToken;
-    this._setStatus("Loading video…");
+    this._setStatus({ code: "loading", kind: "video" });
     try {
       const video = await loadVideoElement(url);
       if (token !== this._loadToken) return;
@@ -340,16 +351,16 @@ export class SpineModel {
       this.runtimeName = "4.1.56";
       this.kind = "video";
       this.videoEl = video;
-      this._setStatus("Preparing video…");
+      this._setStatus({ code: "preparing", kind: "video" });
       this._initFromImageLike(video, video.videoWidth, video.videoHeight);
       video.play().catch(() => {});
-      this._setStatus(`Loaded video ${url}`);
+      this._setStatus({ code: "loaded", kind: "video", url });
       this.onAnimationsChanged?.(this.animationNames, null);
       this.loadId++;
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] video load failed:", err);
-        this._setStatus(`Error: ${err.message}`);
+        this._setStatus({ code: "error", message: err.message });
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -361,17 +372,17 @@ export class SpineModel {
   }
 
   /**
-   * Load an animated GIF as a looping animated sprite (kind "gif"). The GIF
-   * is decoded with gifuct-js into per-frame patches that are painted onto an
-   * offscreen canvas; every frame the StageRenderer re-uploads that canvas as
-   * the texture (the same mechanism as video). Frame patches are composited by
-   * overlay — full-frame GIFs reproduce exactly; exotic GIFs that rely on
-   * partial-frame disposal may keep stale pixels until the loop wraps (the
-   * canvas is cleared on wrap). @param {string} url GIF URL
+   * In:   url of an animated GIF.
+   * Out:  Promise resolved once loaded as kind "gif" (or superseded); status
+   *       objects: loading/preparing/loaded (kind "gif", url, frames = count) or error.
+   * Why:  gifuct-js patches are painted onto an offscreen canvas the stage
+   *       re-uploads like video. Patches composite by overlay, so GIFs relying
+   *       on partial-frame disposal may keep stale pixels until the loop wraps.
+   * Side effects / errors: replaces the current model; rejects on fetch/decode errors.
    */
   async loadGifAsset(url) {
     const token = ++this._loadToken;
-    this._setStatus("Loading GIF…");
+    this._setStatus({ code: "loading", kind: "gif" });
     try {
       const res = await fetch(assetUrl(url));
       if (!res.ok) throw new Error(`Cannot fetch ${url} (HTTP ${res.status})`);
@@ -400,7 +411,7 @@ export class SpineModel {
       this.gifIndex = 0;
       this.gifTotal = frames.reduce((sum, f) => sum + ((f.delay || 100) / 1000), 0);
 
-      this._setStatus("Preparing GIF…");
+      this._setStatus({ code: "preparing", kind: "gif" });
       // Frame 0 must be on the canvas before the texture is created/uploaded.
       this._paintGifFrame(frames[0], true);
       this._initFromImageLike(canvas, canvas.width, canvas.height);
@@ -412,13 +423,13 @@ export class SpineModel {
       this.paused = false;
       this.gifLastTick = 0;
 
-      this._setStatus(`Loaded GIF ${url} — ${frames.length} frame(s)`);
+      this._setStatus({ code: "loaded", kind: "gif", url, frames: frames.length });
       this.onAnimationsChanged?.(this.animationNames, null);
       this.loadId++;
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] GIF load failed:", err);
-        this._setStatus(`Error: ${err.message}`);
+        this._setStatus({ code: "error", message: err.message });
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -431,7 +442,8 @@ export class SpineModel {
 
   /**
    * In:   url of a Live2D/Cubism .model3.json.
-   * Out:  Promise resolved once loaded as kind "live2d" (or superseded).
+   * Out:  Promise resolved once loaded as kind "live2d" (or superseded); status
+   *       objects: loading (live2d), then Live2DModel's own, loaded (live2d) or error.
    * Why:  the model renders into its own offscreen canvas, composited through
    *       the single-region texture path (like video/GIF) so layout, mirror,
    *       tint and hit-testing reuse the spine pipeline; kept hidden parts are
@@ -440,14 +452,14 @@ export class SpineModel {
    */
   async loadLive2DAsset(url) {
     const token = ++this._loadToken;
-    this._setStatus("Loading Live2D…");
+    this._setStatus({ code: "loading", kind: "live2d" });
     try {
       this._disposeModel();
       this.runtime = pickRuntime("4.1");
       this.runtimeName = "4.1.56";
       this.kind = "live2d";
       const lm = new Live2DModel();
-      lm.onStatus = (msg) => this._setStatus(msg);
+      lm.onStatus = (status) => this._setStatus(status);
       this.live2d = lm;
       await lm.load(url);
       if (token !== this._loadToken) return;
@@ -465,13 +477,13 @@ export class SpineModel {
       // click/hold behaviour work identically for Live2D sprites.
       this.animationNames = lm.animNames.slice();
       this.currentAnimation = lm.currentAnimation;
-      this._setStatus(`Loaded Live2D ${url}`);
+      this._setStatus({ code: "loaded", kind: "live2d", url });
       this.onAnimationsChanged?.(this.animationNames, this.currentAnimation);
       this.loadId++;
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] Live2D load failed:", err);
-        this._setStatus(`Error: ${err.message}`);
+        this._setStatus({ code: "error", message: err.message });
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -1145,8 +1157,14 @@ export class SpineModel {
     this._disposeModel();
   }
 
-  _setStatus(message) {
-    if (this.onStatus) this.onStatus(message);
+  /**
+   * In:   status ({ code, ...data }; codes in src/runtime/SUMMARY.md).
+   * Out:  none; forwards it to `onStatus` when set.
+   * Why:  the runtime reports load progress as data; the editor turns it
+   *       into words (no user-facing text in the runtime).
+   */
+  _setStatus(status) {
+    if (this.onStatus) this.onStatus(status);
   }
 }
 
@@ -1163,9 +1181,7 @@ export class SpinePlayer {
     this._raf = 0;
     this._lastTime = 0;
     this._disposed = false;
-    this.onStatus = null;
     this.onAnimationsChanged = null;
-    this.model.onStatus = (msg) => this.onStatus && this.onStatus(msg);
     this.model.onAnimationsChanged = (names, sel) =>
       this.onAnimationsChanged && this.onAnimationsChanged(names, sel);
   }

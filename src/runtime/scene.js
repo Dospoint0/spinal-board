@@ -22,6 +22,7 @@ import { assetUrl } from "./asset-source.js";
  * Events emitted (subscribe with `on`): status, animationsChanged,
  * settingsApplied, spriteAdded, spriteRemoved, activeChanged, audioReady,
  * editsReset, bgChanged, layersChanged, bubbleMoved, elementFlagsChanged.
+ * `status` passes (sprite, status object { code, ...data }), never text.
  *
  * INDEX
  *   MAX_SPRITES, CLICK_DEFAULTS   sprite cap; per-variant click animation names
@@ -319,7 +320,9 @@ export class SceneController {
       hidden: !!settings?.hidden,
       hiddenParts: partNameList(settings?.hiddenParts),
       lockedParts: partNameList(settings?.lockedParts),
-      statusText: "",
+      /** Last load status object ({ code, ...data }, see SUMMARY.md), or
+       *  null before the first one; the editor turns it into words. */
+      status: null,
       settings,
     };
     // Edit layout (position is a fraction of the canvas). Every sprite ends
@@ -342,9 +345,9 @@ export class SceneController {
     // never draw above a sprite in a higher layer).
     this.stageRenderer.applyLayerOrder(this.layers.map((l) => l.id));
 
-    model.onStatus = (msg) => {
-      sprite.statusText = msg;
-      this.emit("status", sprite, msg);
+    model.onStatus = (status) => {
+      sprite.status = status;
+      this.emit("status", sprite, status);
     };
     model.onAnimationsChanged = (names, selected) => {
       this.emit("animationsChanged", sprite, names, selected);
@@ -422,6 +425,13 @@ export class SceneController {
     this.emit("activeChanged", this.getActiveSprite());
   }
 
+  /**
+   * In:   sprite record (model already created by addSprite).
+   * Out:  Promise resolved when loading ends; never rejects.
+   * Why:  media kinds load through their adapter, Spine through the variant
+   *       entry; a missing variant reports status { code: "variantMissing" }.
+   * Side effects: emits "status" / "animationsChanged" via the model callbacks.
+   */
   async loadSprite(sprite) {
     // Media custom assets load through their kind's adapter; spine sprites
     // load a skeleton via the character's variant entry.
@@ -440,7 +450,7 @@ export class SceneController {
     const character = this.charactersById.get(sprite.characterId);
     const entry = character?.variants?.[sprite.variant];
     if (!entry) {
-      sprite.model.onStatus(`Variant "${sprite.variant}" is not available for ${sprite.characterId}.`);
+      sprite.model.onStatus({ code: "variantMissing", variant: sprite.variant, characterId: sprite.characterId });
       sprite.model.onAnimationsChanged([], null);
       return;
     }

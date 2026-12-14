@@ -9,7 +9,8 @@
  *                                      (applyHidden: hidden sprites/parts are not drawn or hit)
  *   getActiveSprite, getActivePlayer   shared accessors handed to sub-modules
  *   shared state                       scene records and flags several sub-modules read or set
- *   scene subscriptions                fan scene events out to the sub-modules
+ *   scene subscriptions                fan scene events out to the sub-modules (status objects
+ *                                      become status-line text via ./status-text.js)
  *   factories                          sceneSettings, stageInteraction, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
  *                                      exportControls, chrome
@@ -36,6 +37,7 @@ import {
 import { initSound, play as playSound } from "./sfx.js";
 import { createScaleControl } from "./scale-control.js";
 import { blobToDataUrl } from "./blob-data-url.js";
+import { statusText } from "./status-text.js";
 import { createSceneSettings } from "./scene-settings/scene-settings.js";
 import { createStageInteraction } from "./stage/stage.js";
 import { createGuideTools } from "./guide-tools/guide-tools.js";
@@ -136,8 +138,8 @@ scene.on("activeChanged", () => {
   if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
 });
 
-scene.on("status", (sprite, msg) => {
-  if (sprite.id === scene.activeSpriteId) statusEl.textContent = msg;
+scene.on("status", (sprite, status) => {
+  if (sprite.id === scene.activeSpriteId) statusEl.textContent = statusText(status);
 });
 
 scene.on("animationsChanged", (sprite, names, selected) => {
@@ -256,6 +258,7 @@ const inspector = createInspector({
   updateEditOverlays: stageInteraction.updateEditOverlays,
   populateLayerSelect: layers.populateLayerSelect,
   setPreview: (on) => chrome.setPreview(on),
+  statusText,
   elements: {
     panelEmpty: $("panel-empty"),
     panelContent: $("panel-content"),
