@@ -25,7 +25,7 @@ Nothing here runs per frame. A zoom change only sets a CSS transform (the canvas
 - View only: not saved in scene files or localStorage; it resets to Fit whenever a scene loads (boot, switch, new, import). Preview (F) shows 100% and restores the zoom and scroll when it ends. Exports never see it.
 - Page zoom is blocked for Ctrl/Cmd + wheel anywhere in the editor (capturing, non-passive window listener) and for the zoom keys even while typing in a field; in preview or while the picker is open they only block the page zoom. Untested in Electron: whether the default app menu's zoom accelerators still act after the page prevents the key.
 - Order: `wireControls` must run before `../chrome/`'s `wireStageResize`, so this ResizeObserver resizes `#stage-content` before the chrome's observer re-lays out the sprites.
-- Everything in stage px must live in `#stage-content` and convert pointers with `clientToStage`; client-px deltas are wrong while zoomed. The runtime's speech-bubble layer is not transform-aware yet (see `../SUMMARY.md`).
+- Put stage-px overlays in `#stage-content`. Editor overlays use `clientToStage`; the shared speech-bubble layer uses its own screen-to-stage conversion (B-042). Raw client-px deltas are wrong while zoomed.
 - Overlay handles, labels and edit buttons scale with the zoom (they are inside the zoomed box).
 - PLACEHOLDER: not designed: the "Zoom" field (`#zoom-input`) and "Fit" button (`#zoom-fit`) in the bottom bar after Guides.
 

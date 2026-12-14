@@ -15,7 +15,7 @@ All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). De
 
 ## Ready
 
-Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2). Phase 2: B-040, B-041, B-042, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
+Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
 ### B-040: PNG resize uses the browser's built-in high-quality resize
 From: owner, 2026-12-14 (replaces pica from B-029; baked smooth resize is in `LONG_TERM_GOALS.md`).
@@ -32,14 +32,6 @@ Modules: `src/runtime/` (status code when `model.companion` is set), `src/editor
 What: emit a load-status code when a companion is decoded or rejected; both exporters decode companions, leave broken ones out and report which (codes; editor words).
 Done when: status code pinned by tests; exports omit a broken companion and the editor reports it; full suite passes.
 Needs: nothing | Depends on: B-030
-
-### B-042: Speech bubbles while the view is zoomed
-From: found by agent (B-038).
-Type: bug | Status: ready | Size: S
-Modules: `src/runtime/speech-bubble.js`
-What: bubbles shown while zoomed measure text in screen px (box zoom× too wide or narrow) and the "Position on stage" drag uses screen-px deltas (moves zoom× too fast).
-Done when: at 200 % `bubbleBox(id).hx` equals the 100 % value and a 40 px screen drag moves the bubble 20 stage px; tests added.
-Needs: nothing | Depends on: B-038
 
 ### B-031: Sprite rotation
 From: owner D2 answers 2026-12-14.
@@ -179,6 +171,12 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-042: Speech bubbles while the view is zoomed
+From: found by agent (B-038).
+Type: bug | Status: done 2026-12-14 | Size: S
+Modules: `src/runtime/speech-bubble.js`
+Done: measure text and drag in stage px independent of view zoom. Reproduced the oversize bubble before the fix; all 11 focused bubble/zoom tests passed after it, including stable bubble size at 200% and 40 screen px of drag moving the bubble 20 stage px.
 
 ### B-038: Overall stage zoom (view only)
 From: owner layout direction (D1) 2026-12-14.

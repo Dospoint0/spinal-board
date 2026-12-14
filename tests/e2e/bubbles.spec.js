@@ -141,6 +141,62 @@ test("a bubble is dragged into place relative to its sprite and follows it", asy
   expect(await page.evaluate(() => window.__spineViewer.sprites()[0].bubble.place)).toBeNull();
 });
 
+/** In: page, zoom percentage.
+ * Out: promise resolved once the zoom field's change event has been handled.
+ * Why: B-042 checks bubbles under the editor's CSS view zoom (src/editor/view-zoom/). */
+async function setZoom(page, percent) {
+  await page.evaluate((p) => {
+    const field = document.getElementById("zoom-input");
+    field.value = String(p);
+    field.dispatchEvent(new Event("change"));
+  }, percent);
+}
+
+/** In: page, sprite id.
+ * Out: the bubble box after "Position on stage" is switched on (handles shown).
+ * Why: placing mode re-shows the bubble, so it is measured at the current zoom. */
+async function placedBox(page, id) {
+  await page.click("#bubble-place");
+  await expect(page.locator(".sb-handle-body")).toBeVisible();
+  return page.evaluate((key) => window.__spineViewer.bubbleBox(key), id);
+}
+
+test("bubbles keep their size and drag in stage px while the view is zoomed (B-042)", async ({ page }) => {
+  await bootEditor(page);
+  await page.selectOption("#bubble-shape", "speech");
+  await page.fill("#bubble-lines", "A line long enough to wrap inside the bubble at least once");
+  const id = await page.evaluate(() => window.__spineViewer.activeId);
+  const atFit = await placedBox(page, id);
+  await page.click("#bubble-place");
+  await expect(page.locator(".sb-handle-body")).toHaveCount(0);
+
+  await setZoom(page, 200);
+  await expect.poll(() => page.evaluate(() => {
+    const c = document.getElementById("stage-canvas");
+    return c.getBoundingClientRect().width / c.clientWidth;
+  })).toBeCloseTo(2, 2);
+  const zoomed = await placedBox(page, id);
+  expect(Math.abs(zoomed.hx - atFit.hx)).toBeLessThanOrEqual(1);
+  expect(Math.abs(zoomed.hy - atFit.hy)).toBeLessThanOrEqual(1);
+
+  // 40 screen px at 200% are 20 stage px; drag towards the middle so nothing clamps.
+  const body = page.locator(".sb-handle-body");
+  await body.scrollIntoViewIfNeeded();
+  const W = await page.evaluate(() => document.getElementById("stage-canvas").clientWidth);
+  const dx = zoomed.x < W / 2 ? 40 : -40;
+  const b = await body.boundingBox();
+  const x = b.x + b.width / 2;
+  const y = b.y + b.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx / 2, y);
+  await page.mouse.move(x + dx, y);
+  await page.mouse.up();
+  const moved = async () => (await page.evaluate((key) => window.__spineViewer.bubbleBox(key), id)).x - zoomed.x;
+  await expect.poll(moved).not.toBe(0);
+  expect(Math.abs((await moved()) - dx / 2)).toBeLessThanOrEqual(1);
+});
+
 test("exported wallpapers package bubble fonts and show the bubble on click", async ({ page, request }, testInfo) => {
   const manifest = await (await request.get("/api/manifest")).json();
   const hero = manifest.characters.find((c) => c.id === "hero40");

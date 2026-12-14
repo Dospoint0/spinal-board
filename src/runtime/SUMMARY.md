@@ -47,6 +47,7 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Variant/character changes reuse the sprite record and its `SpineModel`; the model keeps `hidden`/`hiddenParts` and re-resolves them on every load.
 - Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested (no Cubism runtime in tests). Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks.
 - Companions (B-030): a variant entry's `companion` is fetched in parallel and set on `model.companion` just after `loaded` (null before, for thumbnails, and on any failure, which only logs `[companion] <code>`). Names are not checked against the skeleton and nothing applies the data yet (B-009).
+- Speech bubbles work in layout (stage) px even when an ancestor of the stage element is CSS-scaled (the editor's view zoom): text is measured as screen rect ÷ the layer's screen scale and "Position on stage" drag deltas are divided by it (B-042). Keep new bubble measurements and pointer maths on that path.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
 Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025) under `tests/e2e/`
