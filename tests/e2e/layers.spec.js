@@ -13,7 +13,6 @@ test("layer rename works without a native prompt and persists across reload", as
   const field = page.getByRole("dialog").getByRole("textbox", { name: "Layer name" });
 
   // Rename: surrounding spaces are trimmed.
-  await page.locator("#layers-btn").click();
   await firstName.click();
   await field.fill("  Backdrop row  ", { timeout: 2000 });
   await field.press("Enter");
@@ -23,7 +22,6 @@ test("layer rename works without a native prompt and persists across reload", as
   await page.reload();
   await page.waitForFunction(() => !!window.__spineViewer?.player?.skeleton);
   expect(await evalIn(page, `window.__spineViewer.layers.list()[0].name`)).toBe("Backdrop row");
-  await page.locator("#layers-btn").click();
   await expect(firstName).toHaveText("Backdrop row");
 
   // Escape cancels and keeps the old name.

@@ -69,7 +69,7 @@ test("reset clears all scene characters across reloads but keeps the background"
   });
   await page.reload();
   await waitTruthy(page, `window.__spineViewer?.sprites().length === 2`);
-  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
   await expect(page.locator("#stage-empty")).toBeVisible();
   expect(await page.evaluate(() => {
     const scenes = JSON.parse(localStorage.getItem("spineViewer.scenes"));

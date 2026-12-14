@@ -15,13 +15,15 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `scenes/` | Named scenes, scene files, examples, scene list |
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
-| `layers/` | Layer select, layers panel (add, rename, reorder, delete) |
+| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) |
+| `panel-modes/` | Which right-panel parts show: appearance panel in asset or background mode, the empty message (B-039) |
+| `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
 | `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
 | `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize, active-sprite keys, scale edits |
 | `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size, depth-order wiring, empty-backdrop presets) |
 | `scene-settings/` | Background menu (colours, file, bundled backdrops) and master volume |
 | `export-controls/` | Export and Open folder buttons (server export or browser download) |
-| `chrome/` | Layouts and panel tabs, preview, popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
+| `chrome/` | Layouts and panel tabs, preview, scenes-popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `name-entry.js` | `requestName`: prompt-free in-page form to enter a new name (scene and layer rename) |
 | `blob-data-url.js` | `blobToDataUrl`: Blob to data: URL (scene files, export) |
@@ -35,7 +37,9 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - `wavesurfer.js`: audio trimming (`inspector/audio-snippet-editor.js`).
 
 ## Gotchas
-- Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
+- Editor HTML is duplicated in `index.html` and `editor.html`; keep them byte-identical (edit one, copy to the other).
+- Layout (B-039, owner D1/D2): top bar = brand, Scenes, Add, Edit, Reset edits, Clear | Preview, Export, Open folder, Theme, Sound, Credits; bottom strip = Guides button (`#guides-slot`), zoom, read-outs, status; right panel = appearance switch, background mode (`#background-panel`: Background, Vol), empty message, asset settings (`#panel-content`, Quick edit first), docked layers (`#layers-dock`). With an asset selected, background controls are hidden until the Background switch is pressed.
+- At 1280 px wide the top bar wraps into two rows (design not specified; flagged to the owner).
 - Stage markup: `#stage` (the view area; the stage's own UI: panel tabs, empty-stage card, perspective panel) > `#stage-scroll` > `#stage-content` (everything in stage px: canvas, aspect frame, and at run time the background, bg video, speech bubbles, edit overlays, perspective overlay). `main.js` hands `#stage-content` to the `SceneController` as its stage element. `#stage-content` is isolated (its own paint layer under the stage UI) and is what `view-zoom/` scales; convert pointer positions with `clientToStage`, never with raw client deltas.
 - Speech bubbles live in `#stage-content` too. The runtime converts text measurements and placement drags back to stage px; see `src/runtime/SUMMARY.md` (B-042).
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
@@ -45,4 +49,4 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
+`tests/e2e/` (editing, editor-controls, editor-layout, scenes, layers, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)

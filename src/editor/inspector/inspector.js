@@ -42,18 +42,17 @@ export function createInspector(deps) {
   );
   const { scene, charactersById, getActiveSprite, populateLayerSelect, statusText } = deps;
   const {
-    panelEmpty, panelContent, characterLabel, variantSelect, animationSelect, clickSelect, playPauseBtn,
+    characterLabel, variantSelect, animationSelect, clickSelect, playPauseBtn,
     mirrorCheck, layerSelect, statusEl, speedSelect, loopCheck, audioVolumeRange,
   } = deps.elements;
 
   /** In: none (reads the active sprite and the scene).
-   * Out: no return value; refreshes every inspector section, or shows the empty panel.
-   * Why: each selection has its own playback, transform and appearance settings. */
+   * Out: no return value; refreshes every inspector section (or clears them with no selection).
+   * Why: each selection has its own playback, transform and appearance settings; which
+   *   part of the panel shows is ../panel-modes/ (B-039). */
   function syncControlsToActive() {
     const sprite = getActiveSprite();
     if (!sprite) {
-      panelEmpty.classList.remove("hidden");
-      panelContent.classList.add("hidden");
       characterLabel.textContent = "—";
       variantSelect.innerHTML = "";
       variantSelect.disabled = true;
@@ -69,8 +68,6 @@ export function createInspector(deps) {
       statusEl.textContent = "";
       return;
     }
-    panelEmpty.classList.add("hidden");
-    panelContent.classList.remove("hidden");
     const character = charactersById.get(sprite.characterId);
     characterLabel.textContent = character?.name ?? "—";
     parts.populateVariantSelectFor(sprite);

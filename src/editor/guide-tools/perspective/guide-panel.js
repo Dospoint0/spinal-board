@@ -43,7 +43,7 @@ function backdropLabel(key) {
   return key.slice(5).split("|")[0];
 }
 
-/** In: deps { stage, scene, statusEl, footerAnchor, charactersById, getActiveSprite,
+/** In: deps { stage, scene, statusEl, footerAnchor, aspectControl (optional), charactersById, getActiveSprite,
  *   state, model, sizing (auto-sizing.js), presets, setEnabled(enabled), recompute(), guidesChanged(),
  *   renderOverlay(), syncSpritePanel(), and late-bound calibration-interaction.js
  *   functions startPlacing, cancelPlacing, startEyeTest, endEyeTest, finishEyeTest, endCalibration }.
@@ -60,8 +60,8 @@ export function createGuidePanel(deps) {
     id: "perspective-btn",
     type: "button",
     class: "toggle-btn",
-    title: "Perspective guides: mark the ground and heights so characters size themselves by where they stand [P]",
-    text: "Perspective",
+    title: "Guides: aspect-ratio frame and perspective guides that size characters by where they stand [P]",
+    text: "Guides",
     onclick: (ev) => {
       ev.stopPropagation();
       setPanelOpen(!state.panelOpen);
@@ -71,6 +71,9 @@ export function createGuidePanel(deps) {
 
   const panel = h("div", { id: "perspective-panel", class: "persp-panel hidden", role: "dialog", "aria-label": "Perspective guides" });
   stage.appendChild(panel);
+  // B-039 (D1): the aspect-ratio field moves into this panel (kept across re-renders).
+  const aspectControl = deps.aspectControl ?? null;
+  if (aspectControl) panel.append(aspectControl);
   for (const type of ["pointerdown", "click", "wheel"]) panel.addEventListener(type, (ev) => ev.stopPropagation());
 
   /** In: pointerdown on the panel header.
@@ -168,7 +171,9 @@ export function createGuidePanel(deps) {
         panel.querySelector("#persp-enabled")?.focus();
       },
     });
-    panel.append(header, enableButton);
+    panel.append(header);
+    if (aspectControl) panel.append(aspectControl);
+    panel.append(enableButton);
     panel.append(h("div", { class: `persp-status ${st.cls}`, role: "status", id: "persp-status" }, st.text));
     if (solved && solved.needs && (solved.status === "absolute" || solved.status === "relative")) {
       panel.append(h("div", { class: "persp-hint", text: needsText(solved) }));

@@ -1,5 +1,5 @@
 # src/editor/layers/
-Responsible for: the layer controls of the editor: the per-sprite layer select (options and its change listener), the Layers button, and the layers panel rows (rename, move up/down, delete) plus the add-layer field.
+Responsible for: the layer controls of the editor: the per-sprite layer select (options and its change listener), the Layers button (collapses or expands the docked list, `aria-expanded`), and the layers list rows (rename, move up/down, delete) plus the add-layer field.
 Not responsible for: layer data and ordering rules (`SceneController` in `src/runtime/`), choosing the select's value for the active sprite (`../inspector/`), closing the panel on an outside click or in preview (`../chrome/`), depth order within a layer (`../guide-tools/perspective/auto-sizing.js`, using `src/guides/depth-order.js`).
 How it works: `main.js` calls `createLayers(deps)` once, before `createInspector` (which fills the select through `populateLayerSelect`) and before the scene emits events. `main.js` calls `populateLayerSelect` and `rebuildLayersPanel` on `layersChanged` and after a scene loads. Every edit goes through public `SceneController` layer methods. Nothing here imports `main.js`.
 
@@ -20,7 +20,7 @@ How it works: `main.js` calls `createLayers(deps)` once, before `createInspector
 - The rename form opens inside the panel row (`trigger.after`), so clicks in it count as inside the panel and do not close it. Renaming to the same name commits nothing.
 - The add-layer input's placeholder is also "Layer name"; tests must scope the rename field to the dialog.
 - Panel rows capture their layer index when built; `rebuildLayersPanel` must run after every layer change (main.js does this on `layersChanged`).
-- The Layers button stops click propagation, so the document "click outside closes the panel" listener in `../chrome/` does not close it right away.
+- The layers list is docked in the right panel below the settings (B-039); it is no longer a popover, so outside clicks do not close it.
 - `wireControls` runs at the old "Layer controls" spot in `wireEvents`; it adds listeners only to layer nodes.
 
 ## Tests

@@ -89,17 +89,20 @@ export function createLayers(deps) {
   /** In: none (uses deps.elements).
    * Out: no return value; adds the layer select, Layers button and add-layer listeners.
    * Why: called from main.js's wireEvents at the old "Layer controls" spot; all
-   *   listeners target layer nodes (closing on an outside click is in ../chrome/). */
+   *   listeners target layer nodes. The list is docked in the right panel (B-039),
+   *   so the Layers button collapses or expands it instead of opening a popover. */
   function wireControls() {
     layerSelect.addEventListener("change", () => {
       const sprite = getActiveSprite();
       if (!sprite) return;
       scene.setSpriteLayer(sprite.id, layerSelect.value);
     });
+    layersBtn.setAttribute("aria-expanded", String(!layersPanel.classList.contains("hidden")));
     layersBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
       rebuildLayersPanel();
-      layersPanel.classList.toggle("hidden");
+      const hidden = layersPanel.classList.toggle("hidden");
+      layersBtn.setAttribute("aria-expanded", String(!hidden));
     });
     layersAddBtn.addEventListener("click", () => {
       const name = layersNewName.value.trim();

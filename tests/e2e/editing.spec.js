@@ -5,7 +5,7 @@
  * delete, thumbnails, and legacy-save migration.
  */
 import { test, expect } from "playwright/test";
-import { bootEditor, evalIn, waitTruthy, spriteCount } from "./helpers.js";
+import { bootEditor, evalIn, waitTruthy, spriteCount, showBackgroundPanel } from "./helpers.js";
 
 test("edit mode: drag, resize, mirror, opacity/tint and reset-edits", async ({ page }) => {
   await bootEditor(page);
@@ -90,6 +90,7 @@ test("backgrounds: colour, image file, video; guides; preview; delete key", asyn
     return true;
   })()`);
   await waitTruthy(page, `!!document.querySelector("video.bg-video")`);
+  await showBackgroundPanel(page);
   await page.selectOption("#background-select", "transparent");
   await expect(page.locator("video.bg-video")).toHaveCount(0);
 

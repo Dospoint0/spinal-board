@@ -17,7 +17,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { test, expect } from "playwright/test";
-import { bootEditor } from "./helpers.js";
+import { bootEditor, selectBackground } from "./helpers.js";
 
 /** In: page.
  * Out: { zoom, canvas, stage, scroll: { left, top, scrollW, clientW, rect }, cw, ch, field }.
@@ -272,7 +272,7 @@ test("a drag at 200 % moves the sprite by the same scene amount as the half-size
 
 test("the perspective overlay, its handles and the aspect frame stay aligned at 50 % and 200 %", async ({ page }) => {
   await bootEditor(page);
-  await page.locator("#background-select").selectOption("anime:bg-street.jpg");
+  await selectBackground(page, "anime:bg-street.jpg");
   await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "image");
   await page.locator("#perspective-btn").click();
   await page.evaluate(() => window.__spineViewer.perspective.setGuides({ elements: [

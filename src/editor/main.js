@@ -13,7 +13,7 @@
  *                                      become status-line text via ./status-text.js)
  *   factories                          sceneSettings, viewZoom, stageInteraction, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
- *                                      exportControls, chrome
+ *                                      exportControls, panelModes, statusStrip, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
@@ -43,6 +43,8 @@ import { createViewZoom } from "./view-zoom/view-zoom.js";
 import { createStageInteraction } from "./stage/stage.js";
 import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
+import { createPanelModes } from "./panel-modes/panel-modes.js";
+import { createStatusStrip } from "./status-strip/status-strip.js";
 import { createInspector } from "./inspector/inspector.js";
 import { createPicker } from "./picker/picker.js";
 import { createScenes } from "./scenes/scenes.js";
@@ -127,6 +129,7 @@ let loadingScene = false;
 scene.on("spriteAdded", () => {
   playSound("add");
   sprites.updateSpriteCounter();
+  statusStrip.update();
   libraryPicker.refreshPickerCells();
 });
 
@@ -134,11 +137,14 @@ scene.on("spriteRemoved", (sprite) => {
   playSound("remove");
   stageInteraction.removeOverlay(sprite);
   sprites.updateSpriteCounter();
+  statusStrip.update();
   libraryPicker.refreshPickerCells();
 });
 
 scene.on("activeChanged", () => {
   inspector.syncControlsToActive();
+  panelModes.sync();
+  statusStrip.update();
   if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
 });
 
@@ -183,6 +189,7 @@ scene.on("layersChanged", () => {
   layers.populateLayerSelect();
   layers.rebuildLayersPanel();
   if (scene.getActiveSprite()) inspector.syncControlsToActive();
+  statusStrip.update();
 });
 
 /* ------------------------------------------------------------------ *
@@ -246,7 +253,7 @@ const guideTools = createGuideTools({
   playSound,
   backdropPresets: sceneSettings.backdrops.presetNames,
   clientToStage: viewZoom.clientToStage,
-  elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange },
+  elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange, guidesSlot: $("guides-slot") },
 });
 
 // Layers (./layers/): the per-sprite layer select and the layers panel.
@@ -281,8 +288,6 @@ const inspector = createInspector({
   setPreview: (on) => chrome.setPreview(on),
   statusText,
   elements: {
-    panelEmpty: $("panel-empty"),
-    panelContent: $("panel-content"),
     characterLabel: $("character-label"),
     variantSelect: $("variant-select"),
     animationSelect: $("animation-select"),
@@ -471,6 +476,30 @@ const exportControls = createExportControls({
   elements: { exportBtn: $("export-btn"), openFolderBtn: $("open-folder-btn"), statusEl },
 });
 
+// Right panel parts (./panel-modes/): appearance panel in asset or background
+// mode, the empty message (B-039).
+const panelModes = createPanelModes({
+  getActiveSprite,
+  elements: {
+    modeSwitch: $("appearance-mode"),
+    modeAssetBtn: $("mode-asset"),
+    modeBackgroundBtn: $("mode-background"),
+    backgroundPanel: $("background-panel"),
+    panelEmpty: $("panel-empty"),
+    panelContent: $("panel-content"),
+  },
+});
+
+// Bottom-strip read-outs (./status-strip/, B-039).
+const statusStrip = createStatusStrip({
+  scene,
+  charactersById,
+  getActiveSprite,
+  isEditMode: () => stageInteraction.isEditMode(),
+  guidesSelect,
+  elements: { selected: $("strip-selected"), layer: $("strip-layer"), aspect: $("strip-aspect"), hints: $("strip-hints") },
+});
+
 // Editor chrome (./chrome/): layouts and panel tabs, preview, popover
 // closing, the stage refit on resize, status toast and site controls.
 // Last, because it calls into most of the others.
@@ -487,7 +516,6 @@ const chrome = createChrome({
     statusEl,
     previewBtn: $("preview-btn"),
     previewHint: $("preview-hint"),
-    layersPanel,
     scenesPanel,
     panelToggle: $("panel-toggle"),
     panelOpen: $("panel-open"),
@@ -526,6 +554,8 @@ function wireEvents() {
   sceneSettings.wireBackgroundControls();
   // View zoom: zoom field, Fit, Ctrl + wheel, and sizing the stage box on resize.
   viewZoom.wireControls();
+  panelModes.wireControls();
+  statusStrip.wireControls();
   // Responsive: refit every sprite + guides on window/stage resize.
   chrome.wireStageResize();
 }
@@ -620,6 +650,8 @@ chrome.initSiteControls();
 guideTools.restoreGuides();
 chrome.restorePanelState();
 guideTools.initPerspectiveTool();
+panelModes.sync();
+statusStrip.update();
 namedScenes.initScenes().then(async () => {
   await namedScenes.loadExamples();
   requestAnimationFrame(() => {

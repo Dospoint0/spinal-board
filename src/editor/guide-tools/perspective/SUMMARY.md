@@ -13,7 +13,7 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 | `tool-state.js` | Shared state object, localStorage keys, `readJson`/`writeJson`/`clone` |
 | `perspective-model.js` | Frame, backdrop key, effective guides and solve, character profiles, markers, heights |
 | `auto-sizing.js` | Sizing sprites at their feet, depth re-stacking, haze depth (B-036), `applyAll`, Transform › Scale sync |
-| `guide-panel.js` | Footer panel opener and floating panel (master switch, status, settings, presets, guides and actions) |
+| `guide-panel.js` | Bottom-strip Guides button and floating panel (aspect-ratio field right under the header, then master switch, status, settings, presets, guides and actions) |
 | `preset-guides.js` | Empty-backdrop presets: seed on explicit activation, switch presets, detect exact matches |
 | `preset-text.js` | Preset option labels and the select's accessible label (PLACEHOLDER wording) |
 | `guide-id.js` | `guideId`: ids for new guide elements (placed and preset) |

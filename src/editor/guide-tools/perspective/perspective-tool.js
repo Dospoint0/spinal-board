@@ -60,6 +60,7 @@ import { needsText } from "./solver-text.js";
  *   scene: SceneController; stage (hosts the panel), stageContent (hosts the overlay,
  *   zoomed with the canvas), stageCanvas, statusEl: elements;
  *   footerAnchor: element the footer button goes before;
+ *   aspectControl: aspect-ratio field shown at the top of the guides panel (B-039);
  *   panelAnchor: settings-panel section the sprite section goes after;
  *   renderScale(scale, options?); getActiveSprite(); pinSprite(sprite);
  *   updateEditOverlays(); charactersById: Map; playSound(name)?; backdropPresets()?;
@@ -94,6 +95,7 @@ export function initPerspective(ctx) {
     scene,
     statusEl,
     footerAnchor: ctx.footerAnchor,
+    aspectControl: ctx.aspectControl,
     charactersById,
     getActiveSprite,
     state,
