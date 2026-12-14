@@ -9,74 +9,17 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
 ### Open for confirmation
+- Phase 3 interaction details (see the Phase 3 entry under Done): backdrop drag rule, auto-match and the lock, rotate-zone size.
+- At 1280 px wide the top bar wraps into two rows (design input needed: the owner-specified top bar is about 1,500 px wide at the current button sizes).
 - Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
 
 All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). Deferred ideas live in `LONG_TERM_GOALS.md`.
 
 ## Ready
 
+Phase 3 done 2026-12-15 (B-031–B-037, see Done). Next: Phase 4.
+
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
-
-### B-031: Sprite rotation
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: B-031a done / B-031b ready | Size: M
-Modules: (a) `src/runtime/` (layout, drawing, hit-testing, serialisation); (b) `src/editor/` (quick-edit slider + number, rotate handle on the selection box, lock)
-What: per-sprite `rotation` in degrees around the asset centre, saved only when nonzero, drawn in the editor and wallpapers, composes with mirror. Lock blocks rotation; perspective auto-size ignores it. (b) slider + number in quick edit; on stage, Photoshop style: hover just outside a corner, then drag.
-B-031a done 2026-12-14: rotate the camera around the fitted model centre; hit-testing inverts rotation, mirroring composes first, and saved scenes and offline exports retain the angle. Fit geometry is unchanged for perspective sizing. 181/181 tests including Electron and the built Pages artifact passed.
-B-031b done when: the slider/number and on-stage handle work, including lock and stage zoom. Needs: nothing | Depends on: B-039
-
-### B-032: Sprite blend modes (Normal, Multiply, Screen, Additive)
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: B-032a done / B-032b ready | Size: L
-Modules: (a) `src/runtime/` (StageRenderer, backdrop); (b) `src/editor/` (selector)
-B-032a done 2026-12-14: `blendMode` saved/exported; non-Normal sprites drawn whole offscreen then blended in one premultiplied shader pass; backdrop colour/image/video drawn in WebGL only while a visible non-Normal sprite exists, CSS restored after. Pixel tests pin each mode, translucent Multiply, Normal above a blend, CSS↔GL cover match for image and video, switch-back, offline export. 30 Normal sprites: 0.110 → 0.104 ms/frame. 190/190 incl. Electron.
-What: per-sprite blend mode, saved and exported. Owner decision 2026-12-14: the backdrop stays a CSS background/video by default; while at least one sprite uses a non-Normal mode, the runtime draws the backdrop (image or video, same cover framing) inside the WebGL canvas so the modes blend with it, and switches back when none do.
-Done when: (a) each mode blends with the backdrop and sprites behind it in the editor and wallpapers; the CSS and WebGL backdrop paths match pixel-for-pixel within tolerance; Normal-only scenes keep today's frame cost; (b) selector in quick edit.
-Needs: nothing | Depends on: (b) B-039
-
-### B-033: Backdrop adjustments
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: B-033a done / B-033b ready | Size: L
-Modules: `src/runtime/` (backdrop drawing and saving), `src/guides/` + `src/editor/guide-tools/` (guides follow the backdrop transform), `src/editor/` (appearance panel in background mode)
-B-033a done 2026-12-15: `bg.adjust` { tint, brightness, rgb, scale, x, y, rotation } saved/imported/exported; adjusted images draw into one stage-sized canvas (colour baked once) shown on the CSS path and uploaded on the WebGL path, so both match; guides use the same placement via `imageFrame(..., place)`. Tests: normaliser, colours, surround colour, guides on image features under scale+move+turn, CSS↔GL ≤3/255, reload/reset, offline export. 194/194 incl. Electron. B-033b: background-mode panel controls + stage dragging.
-What: tint, brightness, RGB channels, scale/position and rotation for backdrop IMAGES (videos: long-term), saved in the scene and exported. Default framing stays cover (largest crop that fills the scene); scaling down shows the scene background colour around it. Perspective guides follow the backdrop. Edited from the appearance panel in background mode (panel controls plus dragging on the stage in that mode); with no selection the panel shows the background.
-Done when: each adjustment shows in the editor and an exported wallpaper; guides stay on the same image features after scale/move/rotate; full suite passes.
-Needs: nothing; adjustments must render identically on the CSS path and the WebGL path (B-032) | Depends on: B-032a; B-039 for controls
-
-### B-034: Per-sprite light / colour grade
-From: owner D2 answers 2026-12-14 (scene-fit effects, per sprite, "Scene look" section).
-Type: feature | Status: ready | Size: M
-Modules: (a) `src/runtime/`; (b) `src/editor/` Scene look section
-What: a per-sprite light colour and strength (colour grade) applied on top of tint/brightness/RGB, saved and exported.
-B-034a done 2026-12-15: `grade { color, strength }` folds into the model colour (× (1 − s + s × light)); saved, reloaded, reset by Reset edits; pixel-tested. 196/196 incl. Electron.
-Done when: grade changes pixels as specified in editor and wallpaper, round-trips; controls in Scene look; full suite passes.
-Needs: nothing | Depends on: (b) B-039
-
-### B-035: Per-sprite contact shadow
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready | Size: M
-Modules: (a) `src/runtime/` (shadow drawn under the feet, before the sprite); (b) editor Scene look section
-What: optional soft shadow under a sprite's floor anchor with size, softness, darkness and offset/direction (off by default), following mirror, scale, rotation and perspective size; saved and exported.
-B-035a done 2026-12-15: `shadow { size, softness, darkness, offset, direction }`; one small premultiplied quad per shadow before its sprite, flat on the ground under the rotated feet, mirrored offset. Pixel + geometry tests, offline export. 30 shadowed sprites: 0.148 ms/frame median, same as without. 202/202 incl. Electron.
-Done when: shadow draws under the feet in editor and wallpaper, follows movement, round-trips; frame cost measured with 30 sprites.
-Needs: nothing | Depends on: (b) B-039
-
-### B-036: Per-sprite depth haze
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready | Size: M
-Modules: (a) `src/runtime/` (fade toward a haze colour), `src/guides/` (depth amount from the solved perspective); (b) editor Scene look section
-What: optional per-sprite haze colour and strength, scaled by the sprite's perspective depth; without solved perspective the haze uses its strength alone.
-B-036a done 2026-12-15: `haze { color, strength }` + saved `hazeDepth` (0 near .. 1 far, `hazeDepth(ppm, nearPpm)` in src/guides, fed by the perspective tool; null without a solve). Hazed sprites composite offscreen without moving the backdrop into WebGL. Tests: maths, pixels, farther sprite deeper, offline export. 200/200 incl. Electron.
-Done when: farther sprites get more haze with perspective on; round-trips and exports; full suite passes.
-Needs: nothing | Depends on: (b) B-039
-
-### B-037: One-shot auto-match colour
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready after B-039 | Size: S
-Modules: `src/editor/` (button in Scene look), DOM-free sampling helper in the module that owns it
-What: a button samples the backdrop around the selected sprite and sets that sprite's tint and light/colour grade; the user can adjust afterwards. Nothing stays live.
-Done when: on a known-colour backdrop the button sets a predictable tint; manual edits afterwards persist; full suite passes.
-Needs: nothing | Depends on: B-039
 
 ## In progress
 
@@ -160,6 +103,19 @@ Done when: both hosts open the shared configurer, with the approved tools and dr
 Needs: nothing further for approved D4 scope | Depends on: B-008 and B-007 for embedded integration
 
 ## Done
+
+### B-031–B-037 (Phase 3): rotation, blend modes, backdrop adjustments, Scene look, auto-match
+From: owner D2 answers 2026-12-14. Runtime parts (a) done in Phase 2 (details in git history and module summaries).
+Type: feature | Status: done 2026-12-15 | Size: L
+Done:
+- B-031b: Quick edit rotation slider + number (lock refuses; inputs show the real angle); on stage in edit mode, drag just outside a corner of the selection box (cursor changes; Shift snaps to 15°; works zoomed; locked sprites never rotate); the edit box turns with the sprite.
+- B-032b: Quick edit blend select (Normal, Multiply, Screen, Additive).
+- B-033b: background mode shows "Backdrop image" adjustments for image backdrops (tint, brightness, RGB, scale, X, Y, rotation); in edit mode a stage drag in background mode moves the backdrop (PROVISIONAL rule, see below).
+- B-034b/B-035b/B-036b: "Scene look" section last in the asset panel: light colour + strength, haze colour + strength, shadow on/off with size, softness, darkness, offset, direction.
+- B-037: "Auto-match colour" button: samples the backdrop around the sprite (box grown 25 % per side; colour, image, adjusted image or video frame) and sets tint + light once. Constants PROVISIONAL (tint mix 0.25, light strength 0.35; near-black/grey gives no light colour).
+Checked 2026-12-15: new specs `phase3-controls` (5), `rotate-handle` (5), `auto-match` (6); full suite incl. Electron and the Pages artifact 224/224. Screenshots (both themes, 1600×900 and 1280×800, with and without selection): `.scratch/phase3-shots/` (local).
+Placeholders: every new control and label, the rotate cursor (`alias`), the auto-match "nothing to match" status text.
+Open for confirmation: backdrop drag rule (edit mode only; with an asset selected and Background on, any drag moves the backdrop; with nothing selected, drags that start off every sprite); auto-match ignores the sprite lock like tint does; the rotate zone sizes (6–24 stage px outside a corner) scale with view zoom.
 
 ### B-039: Editor layout per D1/D2
 From: owner layout direction and D1/D2 answers 2026-12-14.
