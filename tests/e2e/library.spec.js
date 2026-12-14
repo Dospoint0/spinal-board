@@ -68,6 +68,29 @@ test("scanner: Unity-style .skel.bytes + .atlas.txt are recognised", () => {
   });
 });
 
+test("scanner: companion files do not change picker items or variants", () => {
+  const dir = join(TMP, "with-companions");
+  const hero = join(dir, "hero");
+  spine(hero, "hero");
+  spine(join(hero, "aim"), "hero_aim", { skelExt: "skel.bytes", atlasExt: "atlas.txt" });
+  const mage = join(dir, "mage");
+  mkdirSync(mage, { recursive: true });
+  writeFileSync(join(mage, "mage.json"), '{"skeleton":{"spine":"4.1.00"}}');
+  writeFileSync(join(mage, "mage.atlas"), "mage.png\n");
+  const before = summary(dir);
+  expect(before).toEqual([
+    { id: "hero", tab: "with-companions", subtab: null, variants: ["normal", "aim"] },
+    { id: "mage", tab: "with-companions", subtab: null, variants: ["normal"] },
+  ]);
+
+  // The payload is deliberately arbitrary: this only pins scanner compatibility.
+  writeFileSync(join(hero, "hero.spinal.json"), "{}");
+  writeFileSync(join(hero, "aim", "hero_aim.spinal.json"), "{}");
+  writeFileSync(join(dir, "mage", "mage.spinal.json"), "malformed");
+  expect(summary(dir)).toEqual(before);
+  expect(scanContentRoot(dir).warnings).toEqual([]);
+});
+
 test("scanner: the fixture library keeps tab-relative ids and variant names", () => {
   const byId = Object.fromEntries(summary(FIXTURE_LIBRARY).map((c) => [c.id, c]));
   expect(byId.hero40).toMatchObject({ tab: "characters", variants: ["normal", "aim", "cover"] });

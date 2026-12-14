@@ -11,30 +11,51 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 ### Design input still needed (layout direction given 2026-12-14; details per section)
 Direction: Photoshop locations first, Blender where Photoshop has no default; scenes and library picker top left; guides and overall zoom in a bottom-left strip whose button pops out the guides panel; asset configurer mode swaps the right-side tools and shows only the asset. Still needed when each section is built: which controls each section shows and their order (D1 guides panel, D2 quick-edit/properties, D3 layers/elements rows with visibility, lock and edit buttons, D4 asset configurer tools, D5 animation authoring). B-021 libraries are approved; PNG tool placement and interaction still need D4. Hitbox smoothing is optional while Alt is held, with that shortcut shown in a tooltip.
 
+### Decision needed: How should `.spinal.json` represent animation actions?
+Context: The companion filename, contents and bone-local hitbox shape formats are approved. B-022 still needs the on-disk contract that B-009 will author and runtime will read; committing a schema would make that contract durable.
+Constraints: versioned JSON next to each skeleton; do not change the skeleton. It must hold sequences, part toggles and bone-following hitboxes; clicking outside those hitboxes plays the default action.
+
+| | Option A: Named sequences and references | Option B: Sequences inline with triggers |
+|---|---|---|
+| What it is | Default and hitbox triggers reference sequence IDs; each sequence is defined once. | The default trigger and each hitbox store their own ordered steps. |
+| How common | Common when several regions reuse one action. | Common for independent actions in small asset configs. |
+| Effort to implement | Medium: reference resolution and validation. | Low: validate each trigger directly. |
+| Agent token cost, now | Medium: schema, references, tests. | Low–medium: schema, steps, tests. |
+| Agent token cost, ongoing | Read the trigger and sequence definitions. | Read the trigger; equivalent actions can appear in several places. |
+| Maintenance and readability | Edit shared sequences once; editors must preserve references. | Actions are self-contained; shared changes must be repeated. |
+| Reversibility | Costly after release; migration must preserve sharing semantics. | Costly after release; migration must decide whether to deduplicate. |
+| Main risk | Renamed or missing IDs can leave dangling triggers. | Duplicated sequences can drift apart. |
+
+Work done meanwhile: a scanner compatibility test covers companions beside JSON, binary and Unity-style variants without assuming a payload schema. No filesystem write routes were enabled.
+
 ## Ready
 
-### B-023: Runtime-thrown error messages are English text
-From: found by agent (B-018).
-Type: refactor | Status: ready | Size: S
-Modules: `src/runtime/` (thrown `Error`s in `spine-player.js`, `live2d.js`, `runtime-loader.js`), `src/editor/status-text.js`
-What: the `error` status carries `message`, often an English sentence the runtime throws itself ("Cannot fetch {path} (HTTP {n})", "No frames found in {url}", "Cubism runtime is not installed (see vendor/cubism/README.md)"). Give runtime-thrown errors a code plus data; keep browser messages as data.
-Done when: runtime throws no user-facing sentences; editor shows identical text (pinned); full suite passes.
-Needs: nothing | Depends on: none
-
-### B-022: Save edited assets (companion file, folders, backups)
-From: owner answers 2026-12-14.
-Type: feature | Status: ready (schema/read path); server writes parked | Size: L
-Modules: `scripts/` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor controls
-What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (skeleton unchanged; Spine JSON rewrite later). Save to a separate remembered folder or in place with per-save undo until server shutdown. On the website, use folder access where supported and browser-private backups swept on next start; otherwise offer ZIP download.
-Done when: versioned data round-trips, the loader reads it, and both save destinations work without unintended overwrite or loss of undo history.
-Next: define the companion schema and read path independently of server writes. The unshipped server draft is in local Git stash `c0fc41a877e0770b29b5490db1faa91df6c38cc3` (not on `origin/test`; carries unrelated copy-plumbing changes too). Do not restore its routes directly: first enforce trusted editor authorization and user-granted destination, canonical path containment and exact dependencies, conflict-safe writes/undo, and private backup cleanup on shutdown. No companion write endpoints are enabled in the shipped branch.
-Depends on: B-020b (hitbox shapes).
+None.
 
 ## In progress
 
-No implementation work left in this phase; see Ready for the next phase.
+None.
 
 ## Parked
+
+### B-026: Verify the Windows installer on a Windows runner
+From: found by agent (follow-up to B-001 and B-001.4–B-001.9).
+Type: improvement | Status: parked | Size: S
+Modules: Electron packaging (`package.json`, `electron/`).
+What: run `pnpm run dist:win --publish never` on a Windows runner and verify install, launch and uninstall. Do not release the verification artifact.
+Done when: the build completes successfully and the installed editor opens and uninstalls on Windows.
+Checked 2026-12-14: Windows x64 unpacked app was produced, but electron-builder failed when running its NSIS executable through Wine 11.23 (`ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`), both on Wayland and under Xvfb after moving the download cache into the workspace. The installer is not verified.
+Needs: Windows runner access. | Depends on: none.
+
+### B-022: Save edited assets (companion file, folders, backups)
+From: owner answers 2026-12-14.
+Type: feature | Status: needs-decision | Size: L
+Modules: `scripts/` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor controls
+What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (skeleton unchanged; Spine JSON rewrite later). Save to a separate remembered folder or in place with per-save undo until server shutdown. On the website, use folder access where supported and browser-private backups swept on next start; otherwise offer ZIP download.
+Done when: versioned data round-trips, the loader reads it, and both save destinations work without unintended overwrite or loss of undo history. Missing or unusable optional metadata must leave the base model loadable; companions must not add picker cards or variants.
+Needs: choose the sequence representation above before fixing the schema. The scanner compatibility test is in place; no provisional schema or code stubs. | Depends on: B-020b (done).
+Next after the decision: pin the versioned decoder with tests, associate companions with the corresponding skeleton variant, and load optional metadata without changing the skeleton. Verify server, browser-folder and offline wallpaper read paths before adding writer routes.
+Writes remain parked: the unshipped server draft is in local Git stash `c0fc41a877e0770b29b5490db1faa91df6c38cc3` (not on `origin/test`; carries unrelated copy-plumbing changes too). Do not restore its routes directly: first enforce trusted editor authorization and user-granted destination, canonical path containment and exact dependencies, conflict-safe writes/undo, and private backup cleanup on shutdown. No companion write endpoints are enabled in the shipped branch.
 
 ### B-021: PNG image-editing toolset
 From: owner answer 2026-12-14.
@@ -84,6 +105,12 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Needs: D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-023: Move runtime load error wording to the editor
+From: found by agent (B-018).
+Type: refactor | Status: done | Size: S
+Changed: runtime-owned load failures now emit `errorCode` and associated data; browser/vendor messages pass through as native diagnostics. `status-text.js` reconstructs the existing editor wording. Console diagnostics for runtime-owned failures use the code.
+Checked 2026-12-14: formatter tests pin the complete wording table and fallback, browser tests pin the Cubism script and GIF HTTP failure paths, and all 132 Chromium + Electron tests passed. Static Pages build passed.
 
 ### B-011b: Perspective master switch
 From: owner follow-up to B-011.

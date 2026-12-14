@@ -1,0 +1,31 @@
+# tests/
+Responsible for: Chromium and Electron regressions, scanner and packager checks, and Node-side tests of pure functions.
+Not responsible for: production code or packaging releases.
+How it works: Playwright's global setup prepares a fixture library from public Spine samples and checked-in media. Browser specs exercise the built editor or wallpapers; Node-side specs check formats, maths and wording without opening a page.
+
+## Public interface (other modules may call only these)
+- None; this module is run through `pnpm test` or an individual spec per `MAP.md`.
+
+## Files
+| File | Holds |
+|---|---|
+| `global-setup.mjs` | Prepare the fixture library before the suite |
+| `fixtures/media/` | Small image, GIF and video samples |
+| `e2e/helpers.js` | Editor boot, stage diagnostics and interaction helpers shared by browser specs |
+| `e2e/library.spec.js`, `e2e/browser.spec.js`, `e2e/content-folder.spec.js` | Scanner, picker, browser folder access and local-server library behavior |
+| `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
+| `e2e/*.spec.js` | Remaining tests named by feature, including perspective, scene persistence, export and desktop startup |
+
+## Depends on
+Built editor and wallpaper bundles, the local server, `scripts/fetch-fixtures.mjs`, and the public interfaces tested by individual specs.
+
+## Libraries used
+- Playwright: runs the suite and drives browser and Electron pages.
+
+## Gotchas
+- Build first; browser specs run against the generated bundles, not unbundled source files.
+- Electron tests are opt-in. See `MAP.md` for the headless Linux command.
+- Use real controls for interaction regressions; use automation hooks for setup and diagnostics.
+
+## Tests
+`pnpm test`; see `MAP.md` for focused and Electron runs.

@@ -122,7 +122,9 @@ The bubbles are drawn in code, so they stay sharp at any resolution. The only bu
 
 ### Perspective and character height
 
-Open **Perspective** (`P`) to mark a flat ground plane. Drag the panel by its header if it covers a spot you need to click. You can mix guide types:
+Open **Perspective** (`P`) to mark a flat ground plane. Drag the panel by its header if it covers a spot you need to click. The panel’s **Enable perspective** switch hides the guides and pauses automatic sizing and depth ordering when off, without clearing the guides or changing those settings. New scenes start with perspective enabled. If you switch it off and back on over a transparent or solid-colour backdrop with no guides, the Eye level preset is applied. You can choose another preset while the guides still match a preset, or edit the guides directly.
+
+You can mix guide types:
 
 - **Left / right side lines:** for each side, click twice along a receding ground edge, then twice along the same boundary at a known height (6 ft by default).
 - **Two 6 ft posts** or **Height post:** mark feet and tops at different depths. A single post needs another guide to establish the horizon.

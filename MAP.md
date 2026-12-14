@@ -8,6 +8,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Build: `pnpm run build`
 - Run: `pnpm run serve` (local editor) or `pnpm run electron` (desktop), after building
 - Build static site: `node scripts/build-pages.mjs`
+- Build Windows installer: `pnpm run dist:win` (Windows, or a host with Wine and electron-builder’s Windows build tools)
 - Test all: `pnpm test` | one spec: `pnpm exec playwright test tests/e2e/scenes.spec.js`; build first and install Chromium with `PLAYWRIGHT_BROWSERS_PATH=.pw-browsers pnpm exec playwright install chromium` if missing
 - Include Electron tests (headless Linux): `RUN_ELECTRON=1 LWPG_ELECTRON_NO_SANDBOX=1 xvfb-run -a pnpm test` with Electron and Xvfb installed
 - Lint / format: not configured; whitespace check: `git diff --check`
@@ -37,7 +38,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Perspective maths, auto-sizing, depth order, presets -> `src/guides/SUMMARY.md`; library scanning -> `src/library/SUMMARY.md`
 - Exported wallpaper behavior -> `src/wallpaper/SUMMARY.md`, `src/export/SUMMARY.md`
 - Local API or desktop startup -> `scripts/serve.mjs` or `electron/main.cjs`
-- Verify editor behavior -> `tests/e2e/` (specs named by feature)
+- Verify editor behavior -> `tests/SUMMARY.md`, then `tests/e2e/` (specs named by feature)
 - Review migration and TODO status -> `BACKLOG.md`
 
 ## Glossary
