@@ -4,7 +4,7 @@ Original notes are preserved below from `TODO.MD`; items marked done include the
 
 ## Questions for the owner
 
-Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Option B; copy/paste and apply-to-all are editor actions); smooth resize uses pica; D1/D2 layout details, rotation, blend modes, backdrop adjustments, per-sprite scene-fit effects and overall zoom are specified (see the local `DECISIONS.md`, 2026-12-14 entries). Work reaches `main` through a test→main PR at milestones.
+Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Option B; copy/paste and apply-to-all are editor actions); smooth resize originally used pica (superseded by B-040); D1/D2 layout details, rotation, blend modes, backdrop adjustments, per-sprite scene-fit effects and overall zoom are specified (see the local `DECISIONS.md`, 2026-12-14 entries). Work reaches `main` through a test→main PR at milestones.
 
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
@@ -16,14 +16,6 @@ All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). De
 ## Ready
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
-
-### B-040: PNG resize uses the browser's built-in high-quality resize
-From: owner, 2026-12-14 (replaces pica from B-029; baked smooth resize is in `LONG_TERM_GOALS.md`).
-Type: improvement | Status: ready | Size: S
-Modules: `src/pixel-editing/` (resize hook), `src/runtime/png-replay.js` (canvas resize), package files (remove pica)
-What: `resize` method `smooth` runs the browser's high-quality canvas resize, supplied to `applyEdits` by the runtime so the core stays DOM-free (Node skips it). Older pica method names (`lanczos3`, `lanczos2`, `hamming`, `box`) map to `smooth`. Remove pica and `smooth-resize.js`.
-Done when: editor and offline export show a smooth-resized PNG; Node tests cover the hook and skip path; pica gone from bundles and lockfiles; full suite passes.
-Needs: nothing | Depends on: none
 
 ### B-041: Companion arrival status and export checks
 From: owner answers 2026-12-14 (B-030 follow-ups).
@@ -171,6 +163,12 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-040: PNG resize uses the browser's built-in high-quality resize
+From: owner, 2026-12-14 (replaces B-029; baked resize remains in `LONG_TERM_GOALS.md`).
+Type: improvement | Status: done 2026-12-14 | Size: S
+Modules: `src/pixel-editing/`, `src/runtime/png-replay.js`, package manifests and lockfiles
+Done: browser-native `smooth` via an injected hook; existing pica filter names normalise to `smooth`, and the core still runs without a DOM. Removed pica from both lockfiles and the bundles. Verified fractional alpha edges, work budget, both offline export paths, 163/163 full tests including Electron, and the Pages build.
 
 ### B-042: Speech bubbles while the view is zoomed
 From: found by agent (B-038).
