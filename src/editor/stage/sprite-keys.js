@@ -51,9 +51,8 @@ export function createSpriteKeys(ctx, parts) {
           return;
         }
       }
-      const dirX = sprite.model.mirror ? -1 : 1;
       sprite.groundAnchor = null;
-      cfg.x = (cfg.x ?? 0.5) + (dx / w) * dirX;
+      cfg.x = (cfg.x ?? 0.5) + dx / w;
       cfg.y = (cfg.y ?? 0.5) + dy / h;
       scene.relayout();
       persp?.applyDepthOrder();

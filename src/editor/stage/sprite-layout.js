@@ -29,7 +29,8 @@ export function createSpriteLayout(ctx, parts) {
   }
 
   /** In: sprite with a rendered model and mutable layout configuration.
-   * Out: no return value; stores position and unscaled bounds as canvas fractions.
+   * Out: no return value; stores position (x, y = on-screen box centre, mirrored or not)
+   *   and unscaled bounds as canvas fractions.
    * Why: drag/resize must keep the rendered footprint without consuming the scale
    *   multiplier (pinned fw/fh exclude `scale`, see src/runtime/SUMMARY.md). */
   function pinSprite(sprite) {
@@ -37,10 +38,7 @@ export function createSpriteLayout(ctx, parts) {
     const r = sprite.model.modelRect(w, h);
     if (!r) return;
     const cfg = sprite.model.layoutConfig;
-    // cfg.x is the CAMERA centre fraction. A mirrored sprite renders at
-    // (canvas − camera centre), so the stored fraction is the reflection.
-    const cx = (r.left + r.right) / (2 * w);
-    cfg.x = sprite.model.mirror ? 1 - cx : cx;
+    cfg.x = (r.left + r.right) / (2 * w); // on-screen centre, mirrored or not
     cfg.y = (r.top + r.bottom) / (2 * h);
     const scale = cfg.scale || 1;
     cfg.fw = (r.right - r.left) / (w * scale);

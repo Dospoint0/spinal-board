@@ -50,7 +50,8 @@ export function createAppearanceControls(ctx) {
 
   /** In: none (uses ctx.elements).
    * Out: no return value; adds the opacity, scale, tint, brightness, RGB and mirror listeners.
-   * Why: each change recolours or refits the active sprite and is persisted with the stage. */
+   * Why: each change recolours, refits or mirrors the active sprite and is persisted with the
+   *   stage; mirroring keeps the box in place and the ground anchor (B-025), locked or not. */
   function wireAppearanceControls() {
     opacityRange.addEventListener("input", () => {
       const sprite = getActiveSprite();
@@ -96,12 +97,12 @@ export function createAppearanceControls(ctx) {
     wireChannel(colorGRange, colorGValue, "g");
     wireChannel(colorBRange, colorBValue, "b");
 
+    // Mirror flips the sprite about its own centre (B-025): its box, size and
+    // perspective floor anchor stay as they are, so nothing is re-sized here.
     mirrorCheck.addEventListener("change", () => {
       const sprite = getActiveSprite();
       if (!sprite) return;
       sprite.model.setMirror(mirrorCheck.checked);
-      sprite.groundAnchor = null;
-      getPerspective()?.applyAll({ only: sprite, persist: false });
       updateEditOverlays();
       scene.persistStage();
     });

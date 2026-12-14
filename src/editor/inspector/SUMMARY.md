@@ -30,4 +30,4 @@ How it works: `main.js` calls `createInspector(deps)` once, after the scene-sett
 - The snippet waveform is created on first use (`snippetEditor`), not at factory time.
 
 ## Tests
-`tests/e2e/bubbles.spec.js`, `editing.spec.js`, `playback.spec.js`, `basics.spec.js`, `browser.spec.js` (audio uploads and snippets in the last two).
+`tests/e2e/bubbles.spec.js`, `editing.spec.js`, `playback.spec.js`, `basics.spec.js`, `browser.spec.js` (audio uploads and snippets in the last two), `editor-controls.spec.js` (Mirror keeps the box and the ground anchor, B-025).

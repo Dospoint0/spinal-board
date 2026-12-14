@@ -98,6 +98,164 @@ test("only the selected sprite has an edit box", async ({ page }) => {
   await expect(boxes).toBeVisible();
 });
 
+/** In: editor page with a loaded active sprite.
+ * Out: the active sprite's on-screen rect { left, right, top, bottom } in canvas CSS px.
+ * Why: mirroring must leave the sprite's box where it is (B-025). */
+function activeRect(page) {
+  return page.evaluate(() => {
+    const c = document.querySelector("#stage-canvas");
+    return window.__spineViewer.player.modelRect(c.clientWidth, c.clientHeight);
+  });
+}
+
+/** In: two rects from activeRect.
+ * Out: no return value; fails unless centre and size match within 1 px.
+ * Why: B-025: Mirror flips the sprite about its own centre, so the box is unchanged. */
+function expectSameBox(actual, expected) {
+  const cx = (r) => (r.left + r.right) / 2;
+  const cy = (r) => (r.top + r.bottom) / 2;
+  expect(Math.abs(cx(actual) - cx(expected))).toBeLessThanOrEqual(1);
+  expect(Math.abs(cy(actual) - cy(expected))).toBeLessThanOrEqual(1);
+  expect(Math.abs((actual.right - actual.left) - (expected.right - expected.left))).toBeLessThanOrEqual(1);
+  expect(Math.abs((actual.bottom - actual.top) - (expected.bottom - expected.top))).toBeLessThanOrEqual(1);
+}
+
+/** In: page, dx/dy in CSS px.
+ * Out: promise resolving after a real mouse drag of the active sprite from its centre.
+ * Why: drag tests use real pointer input on the shared canvas. */
+async function dragActiveBy(page, dx, dy) {
+  const { x, y } = await activeCenterOnPage(page);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + dy, { steps: 4 });
+  await page.mouse.up();
+}
+
+/** In: page.
+ * Out: the active sprite's saved ground anchor ({ u, v, key }) or null.
+ * Why: the anchor is read from the scene file, the same data a reload restores. */
+async function savedGroundAnchor(page) {
+  const file = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+  return file.state.sprites[0].groundAnchor ?? null;
+}
+
+test("B-025: Mirror flips an auto-sized sprite in place and keeps its floor anchor, also after reload", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#background-select").selectOption("anime:bg-street.jpg");
+  await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "image");
+  await page.evaluate(() => {
+    const p = window.__spineViewer.perspective;
+    p.setGuides({ elements: [
+      { id: "near", type: "post", foot: { u: .4, v: .8 }, head: { u: .4, v: .5 }, heightCm: 182.88 },
+      { id: "far", type: "post", foot: { u: .6, v: .58 }, head: { u: .6, v: .46 }, heightCm: 182.88 },
+    ] });
+    p.setAuto(true);
+  });
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.perspective.solved?.status)).toBe("absolute");
+
+  // Drag the sprite (by its feet) into the left third of the stage.
+  await page.locator("#edit-btn").click();
+  const width = await page.evaluate(() => document.querySelector("#stage-canvas").clientWidth);
+  const start = await page.evaluate(() => window.__spineViewer.activeCenter.x);
+  await dragActiveBy(page, width / 4 - start, 0);
+  const placed = await activeRect(page);
+  expect((placed.left + placed.right) / 2).toBeLessThan(width / 3);
+  const anchor = await savedGroundAnchor(page);
+  expect(anchor).not.toBeNull();
+
+  const mirror = page.locator("#mirror-check");
+  await mirror.check();
+  expect(await page.evaluate(() => window.__spineViewer.player.mirror)).toBe(true);
+  expectSameBox(await activeRect(page), placed);
+  expect(await savedGroundAnchor(page)).toEqual(anchor);
+
+  await mirror.uncheck();
+  expect(await page.evaluate(() => window.__spineViewer.player.mirror)).toBe(false);
+  expectSameBox(await activeRect(page), placed);
+  expect(await savedGroundAnchor(page)).toEqual(anchor);
+
+  // A locked sprite is never re-anchored by auto-sizing, so a dropped anchor would stay lost.
+  const id = await page.evaluate(() => window.__spineViewer.activeId);
+  await page.evaluate((id) => window.__spineViewer.elements.setLocked(id, true), id);
+  await mirror.check();
+  expectSameBox(await activeRect(page), placed);
+  expect(await savedGroundAnchor(page)).toEqual(anchor);
+  await page.evaluate((id) => window.__spineViewer.elements.setLocked(id, false), id);
+
+  await page.reload();
+  await page.waitForFunction(() => window.__spineViewer?.player?.skeleton && window.__spineViewer.perspective?.solved?.status === "absolute");
+  await expect(mirror).toBeChecked();
+  await expect.poll(async () => {
+    const r = await activeRect(page);
+    return Math.abs((r.left + r.right) / 2 - (placed.left + placed.right) / 2);
+  }).toBeLessThanOrEqual(1);
+  expectSameBox(await activeRect(page), placed);
+  const reloaded = await savedGroundAnchor(page);
+  expect(reloaded.key).toBe(anchor.key);
+  expect(reloaded.u).toBeCloseTo(anchor.u, 6);
+  expect(reloaded.v).toBeCloseTo(anchor.v, 6);
+});
+
+test("B-025: a mirrored sprite follows drags and nudges, and unmirroring or mirroring a locked sprite does not move it", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#edit-btn").click();
+  const width = await page.evaluate(() => document.querySelector("#stage-canvas").clientWidth);
+  const start = await page.evaluate(() => window.__spineViewer.activeCenter.x);
+  await dragActiveBy(page, width / 4 - start, 0);
+  const placed = await activeRect(page);
+
+  const mirror = page.locator("#mirror-check");
+  await mirror.check();
+  expectSameBox(await activeRect(page), placed);
+
+  // Drag right: the mirrored sprite follows the pointer.
+  await dragActiveBy(page, 80, 0);
+  const dragged = await activeRect(page);
+  expect(dragged.left - placed.left).toBeCloseTo(80, 0);
+  // Shift+ArrowLeft nudges it 10 px left (keys are ignored while the checkbox has focus).
+  await mirror.blur();
+  await page.keyboard.press("Shift+ArrowLeft");
+  const nudged = await activeRect(page);
+  expect(nudged.left - dragged.left).toBeCloseTo(-10, 0);
+
+  await mirror.uncheck();
+  expectSameBox(await activeRect(page), nudged);
+  await dragActiveBy(page, -40, 0);
+  const unmirrored = await activeRect(page);
+  expect(unmirrored.left - nudged.left).toBeCloseTo(-40, 0);
+
+  // Owner decision: a locked sprite may be mirrored, but mirroring must not move it.
+  const id = await page.evaluate(() => window.__spineViewer.activeId);
+  await page.evaluate((id) => window.__spineViewer.elements.setLocked(id, true), id);
+  await mirror.check();
+  expectSameBox(await activeRect(page), unmirrored);
+  await mirror.uncheck();
+  expectSameBox(await activeRect(page), unmirrored);
+});
+
+test("B-025: a saved mirrored sprite from an older scene file shows where it did before", async ({ page }) => {
+  await bootEditor(page);
+  const file = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+  // Older files store a mirrored sprite's x as the reflected fraction (0.7 shows at 0.3).
+  Object.assign(file.state.sprites[0], { mirror: true, x: 0.7, y: 0.5, fw: 0.2, fh: 0.4, scale: 1 });
+  file.name = "Legacy mirror";
+  const before = await page.evaluate(() => window.__spineViewer.scenes.current());
+  await page.locator("#scenes-import-file").setInputFiles({
+    name: "legacy.spinal-scene.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(file)),
+  });
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.scenes.current())).not.toBe(before);
+  await page.waitForFunction(() => window.__spineViewer.player?.skeleton && window.__spineViewer.player.mirror);
+  const width = await page.evaluate(() => document.querySelector("#stage-canvas").clientWidth);
+  await expect.poll(async () => {
+    const r = await activeRect(page);
+    return (r.left + r.right) / 2 / width;
+  }).toBeCloseTo(0.3, 3);
+  // Saving keeps the stored form, so older builds still read the file the same way.
+  const saved = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+  expect(saved.state.sprites[0].x).toBeCloseTo(0.7, 6);
+  expect(saved.state.sprites[0].mirror).toBe(true);
+});
+
 test("scene rename works without a native prompt and persists across reload", async ({ page }) => {
   await page.addInitScript(() => { window.prompt = undefined; });
   await bootEditor(page);

@@ -59,7 +59,8 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
    * Out: whether the sprite's layout or relative calibration changed; false for a
    *   locked sprite, which is left untouched.
    * Why: depth-based resizing uses the ground anchor without discarding manual scale;
-   *   B-007 lock rule: a locked sprite keeps its layout and scale.
+   *   B-007 lock rule: a locked sprite keeps its layout and scale. The anchor sits under
+   *   the box centre, so mirroring (about that centre, B-025) leaves it valid.
    * Side effects / errors: writes sprite.groundAnchor, perspInvalid, layoutConfig; may set settings.relK. */
   function applyAuto(sprite) {
     if (sprite.locked) return false;
@@ -101,8 +102,7 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
     sprite.perspInvalid = sized.invalid;
     if (sized.anchored) settings.relK = sized.relK; // first character on relative guides sets the scale
     const newBoxH = sized.boxH;
-    const cx = footX / w;
-    const x = sprite.model.mirror ? 1 - cx : cx;
+    const x = footX / w; // layoutConfig.x is the on-screen centre, mirrored or not
     const y = (footY + (0.5 - foot) * newBoxH) / h;
     const k = newBoxH / boxH;
     const moved = Math.abs(x - cfg.x) > 1e-6 || Math.abs(y - cfg.y) > 1e-6;

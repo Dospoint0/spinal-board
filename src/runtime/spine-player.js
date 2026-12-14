@@ -7,6 +7,8 @@
  *                  load paths; report progress as status objects via onStatus
  *     _setStatus   internal: forward one status object to onStatus
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
+ *     layout / layoutPinned / _placeCamera / setMirror   place the body on screen;
+ *                  mirror flips it about its own centre (layoutConfig.x = on-screen centre)
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
  *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
@@ -795,23 +797,11 @@ export class SpineModel {
    */
   layout(viewportW, viewportH, portionW, portionH, portionCenterX, portionCenterY, scale = 1) {
     if (!this.camera || !this.skeleton) return;
-    const { x, y, w, h } = this.bounds;
+    const { w, h } = this.bounds;
     if (w <= 0 || h <= 0 || viewportW <= 0 || viewportH <= 0) return;
-    const cam = this.camera;
     const zoom =
       Math.max(w / (FIT_MARGIN * portionW), h / (FIT_MARGIN * portionH)) / scale;
-    // A negative viewport width flips the projection (mirrored rendering);
-    // the renderer recomputes the camera every frame so this stays applied.
-    cam.viewportWidth = this.mirror ? -viewportW : viewportW;
-    cam.viewportHeight = viewportH;
-    cam.zoom = zoom;
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-    // Shift the camera so the body centre maps to the portion centre.
-    const camX = cx - (portionCenterX / viewportW - 0.5) * (zoom * viewportW);
-    const camY = cy - (0.5 - portionCenterY / viewportH) * (zoom * viewportH);
-    cam.position.set(camX, camY, 0);
-    cam.update();
+    this._placeCamera(viewportW, viewportH, portionCenterX, portionCenterY, zoom);
   }
 
   /**
@@ -823,30 +813,52 @@ export class SpineModel {
    */
   layoutPinned(viewportW, viewportH, centerX, centerY, widthPx, heightPx, scale = 1) {
     if (!this.camera || !this.skeleton) return;
-    const { x, y, w, h } = this.bounds;
+    const { w, h } = this.bounds;
     if (w <= 0 || h <= 0 || viewportW <= 0 || viewportH <= 0) return;
-    const cam = this.camera;
     const zoom = Math.max(w / Math.max(widthPx * scale, 1), h / Math.max(heightPx * scale, 1));
+    this._placeCamera(viewportW, viewportH, centerX, centerY, zoom);
+  }
+
+  /**
+   * In:   viewport size, on-screen centre (centerX, centerY) for the body
+   *       centre, all in CSS px; zoom (world units per px / viewport width).
+   * Out:  none; sets the camera viewport, zoom and position.
+   * Why:  shared by layout/layoutPinned. A mirrored camera has a negative
+   *       viewport width, which reflects the image about the canvas centre;
+   *       aiming at the reflected screen x (viewportW - centerX) puts the body
+   *       centre at centerX either way, so mirroring flips the sprite about
+   *       its own centre and layoutConfig.x is the on-screen centre (B-025).
+   */
+  _placeCamera(viewportW, viewportH, centerX, centerY, zoom) {
+    const { x, y, w, h } = this.bounds;
+    const cam = this.camera;
+    // The renderer recomputes the camera every frame, so the sign stays applied.
     cam.viewportWidth = this.mirror ? -viewportW : viewportW;
     cam.viewportHeight = viewportH;
     cam.zoom = zoom;
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-    const camX = cx - (centerX / viewportW - 0.5) * (zoom * viewportW);
-    const camY = cy - (0.5 - centerY / viewportH) * (zoom * viewportH);
+    const sx = this.mirror ? viewportW - centerX : centerX;
+    const camX = x + w / 2 - (sx / viewportW - 0.5) * (zoom * viewportW);
+    const camY = y + h / 2 - (0.5 - centerY / viewportH) * (zoom * viewportH);
     cam.position.set(camX, camY, 0);
     cam.update();
   }
 
-  /** Mirror the sprite horizontally (flips the rendered image left-right). */
+  /**
+   * In:   mirror (truthy = flipped left-right).
+   * Out:  none; flips the rendered image (and hit-testing) horizontally.
+   * Why:  B-025: the flip is about the body's own centre, so the on-screen box
+   *       stays where it is (same size) without a relayout; layout/layoutPinned
+   *       keep it there afterwards.
+   */
   setMirror(mirror) {
     mirror = !!mirror;
     if (this.mirror === mirror) return;
     this.mirror = mirror;
     if (this.camera) {
-      // Toggle the sign of the viewport width — the projection is rebuilt by
-      // camera.update() (called every frame by the renderer), so the flip
-      // persists.
+      // The negative viewport width reflects about the canvas centre; also
+      // reflect the camera about the body centre so the body stays in place.
+      const b = this.bounds;
+      if (b && b.w > 0) this.camera.position.x = 2 * (b.x + b.w / 2) - this.camera.position.x;
       this.camera.viewportWidth = -this.camera.viewportWidth;
       this.camera.update();
     }
@@ -1521,8 +1533,7 @@ export class StageRenderer {
       m.layout(w, h, w, h, x * w, y * h, scale);
       const r = m.modelRect(w, h);
       if (r) {
-        const cx = (r.left + r.right) / (2 * w);
-        cfg.x = m.mirror ? 1 - cx : cx;
+        cfg.x = (r.left + r.right) / (2 * w); // on-screen centre, mirrored or not
         cfg.y = (r.top + r.bottom) / (2 * h);
         cfg.fw = (r.right - r.left) / (w * scale);
         cfg.fh = (r.bottom - r.top) / (h * scale);

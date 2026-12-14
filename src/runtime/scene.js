@@ -29,6 +29,7 @@ import { assetUrl } from "./asset-source.js";
  *   defaultClickAnimation         variant-aware default click animation
  *   defaultVariant                default variant of a character
  *   partNameList, withPartName    internal: clean / edit saved part-name lists
+ *   savedMirrorX                  internal: saved <-> live layout x of a mirrored sprite
  *   SceneController               the scene runtime (sections below)
  *     on / off / emit                         events
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
@@ -102,6 +103,19 @@ function partNameList(value) {
 function withPartName(list, name, on) {
   const rest = list.filter((n) => n !== name);
   return on ? [...rest, name] : rest;
+}
+
+/**
+ * In:   x (layout x fraction or null), mirror (bool).
+ * Out:  x converted between the saved form and the live form (null stays null).
+ * Why:  B-025: live layoutConfig.x is the on-screen centre, but scene files keep
+ *       the old form, in which a mirrored sprite stores the reflected fraction
+ *       (1 - centre). Converting on load and save keeps every saved scene, and
+ *       older builds reading new files, showing sprites where they were.
+ *       The conversion is its own inverse, so both directions use it.
+ */
+function savedMirrorX(x, mirror) {
+  return x != null && mirror ? 1 - x : x;
 }
 
 const STAGE_KEY = "spineViewer.stage";
@@ -236,7 +250,8 @@ export class SceneController {
    *       settings is a serialised sprite (see serializeSprite) to restore.
    * Out:  the new sprite record, or null (unknown id or MAX_SPRITES reached).
    * Why:  single entry point for adding and restoring sprites, so every saved
-   *       field (layout, colour, audio, flags...) is read in one place.
+   *       field (layout, colour, audio, flags...) is read in one place; a
+   *       mirrored sprite's saved x is converted to the on-screen centre here.
    * Side effects: starts loading the model and audio; emits spriteAdded; persists.
    */
   addSprite(characterId, opts = {}) {
@@ -330,7 +345,7 @@ export class SceneController {
     // into fractions the first time it is laid out); sprites never auto
     // re-flow into an equal-width row.
     model.layoutConfig = {
-      x: settings && settings.x != null ? settings.x : null,
+      x: settings && settings.x != null ? savedMirrorX(settings.x, !!settings.mirror) : null,
       y: settings && settings.y != null ? settings.y : null,
       scale: settings && typeof settings.scale === "number" ? settings.scale : 1,
       fw: settings && typeof settings.fw === "number" ? settings.fw : null,
@@ -943,7 +958,8 @@ export class SceneController {
    * Out:  plain JSON-safe settings object that addSprite can restore.
    * Why:  one format for localStorage, scenes and exports; optional fields
    *       (audioSnippet, bubble, flags...) are undefined when unset so older
-   *       files serialise exactly as before.
+   *       files serialise exactly as before. A mirrored sprite's x is written
+   *       in the saved form (reflected fraction, see savedMirrorX).
    */
   serializeSprite(s) {
     return {
@@ -955,7 +971,7 @@ export class SceneController {
       speed: s.model.speed,
       loop: s.model.loop,
       paused: s.model.paused,
-      x: s.model.layoutConfig ? s.model.layoutConfig.x ?? null : null,
+      x: s.model.layoutConfig ? savedMirrorX(s.model.layoutConfig.x ?? null, !!s.model.mirror) : null,
       y: s.model.layoutConfig ? s.model.layoutConfig.y ?? null : null,
       scale: s.model.layoutConfig ? s.model.layoutConfig.scale ?? 1 : 1,
       fw: s.model.layoutConfig ? s.model.layoutConfig.fw ?? null : null,

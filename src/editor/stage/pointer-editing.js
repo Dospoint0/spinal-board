@@ -76,11 +76,8 @@ export function createPointerEditing(ctx, parts) {
           updateEditOverlays();
           return;
         }
-        // A mirrored sprite renders at (canvas - camera centre), so its camera
-        // must move opposite the mouse for the sprite to follow the pointer.
-        const dirX = dragState.sprite.model.mirror ? -1 : 1;
         dragState.sprite.groundAnchor = null;
-        const dx = ((ev.clientX - dragState.sx) / w) * dirX;
+        const dx = (ev.clientX - dragState.sx) / w;
         const dy = (ev.clientY - dragState.sy) / h;
         dragState.sprite.model.layoutConfig.x = dragState.startX + dx;
         dragState.sprite.model.layoutConfig.y = dragState.startY + dy;
