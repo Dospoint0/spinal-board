@@ -9,7 +9,8 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - `findSpriteByModel(model) -> sprite|null`, `relayout()`, `playAudioUrl(sprite, url)` (stops the sprite's audio; plays even when muted or at volume 0)
   - z-order by sprite id, bottom→top: `spriteDrawOrder() -> ids`, `setSpriteDrawOrder(ids) -> bool` (unknown ids dropped; unless the rest names every sprite once, no change and false; no persist), `bringSpriteToFront(spriteId)`
   - tests and diagnostics: `renderOnce()`, `canvasPixels() -> {w,h,drawn,total}`, `pixelSignature() -> number`, `bubbleKeys() -> ids`, `bubbleBox(spriteId) -> {x,y,hx,hy,tip}|null`
-  - load status: event `status(sprite, status)`, field `sprite.status` (null until the first). `status = { code, ...data }`: `loading {kind}`, `parsingSkeleton {version, runtime}`, `preparing {kind}`, `loaded {kind, url}` (gif adds `frames`; spine has `name`, `animations` instead of url), `error {message}`, `variantMissing {variant, characterId}`. Kinds: spine, image, video, gif, live2d, live2dModel (loading), live2dRenderer (preparing).
+  - load status: event `status(sprite, status)`, field `sprite.status` (null until the first). `status = { code, ...data }`: `loading {kind}`, `parsingSkeleton {version, runtime}`, `preparing {kind}`, `loaded {kind, url}` (gif adds `frames`; spine has `name`, `animations` instead of url), `error {errorCode, ...data}`, `variantMissing {variant, characterId}`. Kinds: spine, image, video, gif, live2d, live2dModel (loading), live2dRenderer (preparing).
+  - error data: see `RuntimeLoadFailure` in `load-error.js`; `errorCode: "native"` instead carries the original browser/vendor `message`. `webglUnavailable` (stage/thumbnail setup) and `live2dMotionFetchFailed` (optional motions) are not emitted as sprite statuses.
 - `spine-player.js`: `SpinePlayer` (`load(entry)`, `renderFrame()`, `unload()`, `dispose()`), `SPEEDS`
 - SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)`, `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
@@ -22,6 +23,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `spine-player.js` | Model playback (incl. hidden parts) and the shared-canvas `StageRenderer` |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
 | `runtime-loader.js` | Detect skeleton version, choose the Spine runtime, attach 3.x atlas textures |
+| `load-error.js` | Internal error codes and data; convert thrown failures to load status objects |
 | `live2d.js` / `asset-source.js` | Live2D/Cubism integration (user-supplied runtime) / map asset paths to URLs or local files |
 | `audio.js` | Voice-line catalog and uploaded audio storage |
 | `speech-bubble.js`, `bubble-config.js` | Speech-bubble drawing and its DOM-free settings |
@@ -32,7 +34,7 @@ Depends on: vendored Spine runtimes (globals), optional Cubism runtime. Librarie
 - `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
 
 ## Gotchas
-- Status is codes; words live in the editor (B-018). Never put display text in a status object. `error.message` is the thrown Error's own text; spine `loaded.name` is "" for unnamed skeletons (the editor picks the fallback word).
+- Statuses carry codes and data; words live in the editor (B-018, B-023). Only native errors carry `message` as diagnostic data. Spine `loaded.name` is "" for unnamed skeletons (the editor picks the fallback word).
 - Pinned `fw`/`fh` exclude the multiplier in `scale`; store unscaled bounds when freezing rendered dimensions.
 - Mirror is a negative camera viewport width, which reflects about the canvas centre; `_placeCamera` and `setMirror` aim the camera so the flip is about the body's own centre and live `layoutConfig.x` is the on-screen centre (B-025). Scene files keep the old form (mirrored `x` = 1 − centre): `addSprite`/`serializeSprite` convert via `savedMirrorX`, so never read a saved `x` without it.
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.

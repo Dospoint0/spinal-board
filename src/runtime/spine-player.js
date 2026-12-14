@@ -2,17 +2,21 @@
  * spine-player.js: model playback and shared-canvas rendering.
  *
  * INDEX (by concern)
+ *   loadImageElement / loadVideoElement   decode media or reject with typed errors
  *   SpineModel   load and render one Spine, Live2D or media sprite
  *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
- *                  load paths; report progress as status objects via onStatus
+ *                  load paths; report progress and errors via onStatus
  *     _setStatus   internal: forward one status object to onStatus
+ *     _loadTextures   internal: load Spine atlas page textures
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     layout / layoutPinned / _placeCamera / setMirror   place the body on screen;
  *                  mirror flips it about its own centre (layoutConfig.x = on-screen centre)
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
+ *     _initGL   internal: initialize thumbnail WebGL or throw
  *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
  *                  skips models with `hidden` in _frame and hitTest
+ *     _ensureGL   internal: initialize shared WebGL before attaching models
  *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
@@ -36,6 +40,7 @@
  * and each runtime gets its own SceneRenderer on the shared WebGL context.
  */
 import { assetUrl } from "./asset-source.js";
+import { RuntimeLoadError, loadErrorStatus } from "./load-error.js";
 import {
   detectSkeleton,
   pickRuntime,
@@ -70,19 +75,26 @@ function pointInPolygon(x, y, vertices, vertexCount) {
   return inside;
 }
 
-/** Load an <img> element (resolves with the element once decoded). */
+/**
+ * In:   image URL or logical library path.
+ * Out:  Promise of the decoded image, or a rejection on failure.
+ * Why:  the texture needs the decoded source and its natural dimensions.
+ */
 function loadImageElement(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error(`Cannot load image: ${url}`));
+    img.onerror = () => reject(new RuntimeLoadError({ errorCode: "imageLoadFailed", url }));
     img.src = assetUrl(url);
   });
 }
 
-/** Create a muted looping <video> element; resolves once its dimensions are
- *  known (metadata loaded). The element is kept in the DOM (fixed, off-screen)
- *  because some browsers only deliver frames to a playing, laid-out element. */
+/**
+ * In:   video URL or logical library path.
+ * Out:  Promise of a muted, looping video with known dimensions; rejects on failure.
+ * Why:  some browsers only deliver frames to a playing, laid-out element.
+ * Side effects: adds the video to the DOM offscreen and starts muted playback.
+ */
 function loadVideoElement(url) {
   return new Promise((resolve, reject) => {
     const video = document.createElement("video");
@@ -95,7 +107,7 @@ function loadVideoElement(url) {
     video.style.left = "-9999px";
     video.style.width = "2px";
     video.style.height = "2px";
-    const fail = () => reject(new Error(`Cannot load video: ${url}`));
+    const fail = () => reject(new RuntimeLoadError({ errorCode: "videoLoadFailed", url }));
     video.addEventListener("error", fail);
     video.addEventListener(
       "loadedmetadata",
@@ -204,7 +216,7 @@ export class SpineModel {
   /**
    * In:   entry { skel, atlas } asset paths; this.gl must be set.
    * Out:  Promise resolved once the skeleton is ready (or superseded); status
-   *       objects: loading/parsingSkeleton/loaded (kind "spine") or error.
+   *       objects: loading/parsingSkeleton/loaded (kind "spine") or typed error.
    * Why:  one SpineModel is reused across variant/character changes, so a
    *       reload re-resolves the kept hidden parts against the new skeleton.
    * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
@@ -214,8 +226,12 @@ export class SpineModel {
     this._setStatus({ code: "loading", kind: "spine" });
     try {
       const [skelRes, atlasRes] = await Promise.all([fetch(assetUrl(entry.skel)), fetch(assetUrl(entry.atlas))]);
-      if (!skelRes.ok) throw new Error(`Cannot fetch ${entry.skel} (HTTP ${skelRes.status})`);
-      if (!atlasRes.ok) throw new Error(`Cannot fetch ${entry.atlas} (HTTP ${atlasRes.status})`);
+      if (!skelRes.ok) {
+        throw new RuntimeLoadError({ errorCode: "httpFetchFailed", path: entry.skel, httpStatus: skelRes.status });
+      }
+      if (!atlasRes.ok) {
+        throw new RuntimeLoadError({ errorCode: "httpFetchFailed", path: entry.atlas, httpStatus: atlasRes.status });
+      }
       if (token !== this._loadToken) return;
 
       const skeletonBytes = new Uint8Array(await skelRes.arrayBuffer());
@@ -228,7 +244,7 @@ export class SpineModel {
       const { kind, version } = detectSkeleton(skeletonBytes, jsonText ?? "");
       const runtime = pickRuntime(version);
       if (token !== this._loadToken) return;
-      if (!this.gl) throw new Error("SpineModel.gl must be set before load()");
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
 
       this._disposeModel();
       this.runtime = runtime;
@@ -282,7 +298,7 @@ export class SpineModel {
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] load failed:", err);
-        this._setStatus({ code: "error", message: err.message });
+        this._setStatus(loadErrorStatus(err));
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -297,7 +313,7 @@ export class SpineModel {
   /**
    * In:   url of a plain image (png/jpg/webp/gif).
    * Out:  Promise resolved once loaded as kind "image" (or superseded); status
-   *       objects: loading/preparing/loaded (kind "image", loaded has url) or error.
+   *       objects: loading/preparing/loaded (kind "image", loaded has url) or typed error.
    * Why:  a single-region skeleton lets camera fit, hit-testing, mirror, tint,
    *       opacity and layers work unchanged.
    * Side effects / errors: replaces the current model; rejects on load errors.
@@ -308,7 +324,7 @@ export class SpineModel {
     try {
       const img = await loadImageElement(url);
       if (token !== this._loadToken) return;
-      if (!this.gl) throw new Error("SpineModel.gl must be set before load()");
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
       this._disposeModel();
       this.runtime = pickRuntime("4.1");
       this.runtimeName = "4.1.56";
@@ -322,7 +338,7 @@ export class SpineModel {
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] image load failed:", err);
-        this._setStatus({ code: "error", message: err.message });
+        this._setStatus(loadErrorStatus(err));
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -336,7 +352,7 @@ export class SpineModel {
   /**
    * In:   url of a webm video.
    * Out:  Promise resolved once loaded as kind "video" (or superseded); status
-   *       objects: loading/preparing/loaded (kind "video", loaded has url) or error.
+   *       objects: loading/preparing/loaded (kind "video", loaded has url) or typed error.
    * Why:  the muted looping element plays in the background and the
    *       StageRenderer re-uploads its current frame as the texture each frame.
    * Side effects / errors: adds an off-screen <video> to the DOM; rejects on load errors.
@@ -347,7 +363,7 @@ export class SpineModel {
     try {
       const video = await loadVideoElement(url);
       if (token !== this._loadToken) return;
-      if (!this.gl) throw new Error("SpineModel.gl must be set before load()");
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
       this._disposeModel();
       this.runtime = pickRuntime("4.1");
       this.runtimeName = "4.1.56";
@@ -362,7 +378,7 @@ export class SpineModel {
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] video load failed:", err);
-        this._setStatus({ code: "error", message: err.message });
+        this._setStatus(loadErrorStatus(err));
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -376,7 +392,7 @@ export class SpineModel {
   /**
    * In:   url of an animated GIF.
    * Out:  Promise resolved once loaded as kind "gif" (or superseded); status
-   *       objects: loading/preparing/loaded (kind "gif", url, frames = count) or error.
+   *       objects: loading/preparing/loaded (kind "gif", url, frames = count) or typed error.
    * Why:  gifuct-js patches are painted onto an offscreen canvas the stage
    *       re-uploads like video. Patches composite by overlay, so GIFs relying
    *       on partial-frame disposal may keep stale pixels until the loop wraps.
@@ -387,14 +403,14 @@ export class SpineModel {
     this._setStatus({ code: "loading", kind: "gif" });
     try {
       const res = await fetch(assetUrl(url));
-      if (!res.ok) throw new Error(`Cannot fetch ${url} (HTTP ${res.status})`);
+      if (!res.ok) throw new RuntimeLoadError({ errorCode: "httpFetchFailed", path: url, httpStatus: res.status });
       const buffer = await res.arrayBuffer();
       if (token !== this._loadToken) return;
 
       const gif = parseGIF(buffer);
       const frames = decompressFrames(gif, true);
-      if (!frames || !frames.length) throw new Error(`No frames found in ${url}`);
-      if (!this.gl) throw new Error("SpineModel.gl must be set before load()");
+      if (!frames || !frames.length) throw new RuntimeLoadError({ errorCode: "gifNoFrames", url });
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
 
       this._disposeModel();
       this.runtime = pickRuntime("4.1");
@@ -431,7 +447,7 @@ export class SpineModel {
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] GIF load failed:", err);
-        this._setStatus({ code: "error", message: err.message });
+        this._setStatus(loadErrorStatus(err));
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -445,7 +461,7 @@ export class SpineModel {
   /**
    * In:   url of a Live2D/Cubism .model3.json.
    * Out:  Promise resolved once loaded as kind "live2d" (or superseded); status
-   *       objects: loading (live2d), then Live2DModel's own, loaded (live2d) or error.
+   *       objects: loading (live2d), then Live2DModel's own, loaded (live2d) or typed error.
    * Why:  the model renders into its own offscreen canvas, composited through
    *       the single-region texture path (like video/GIF) so layout, mirror,
    *       tint and hit-testing reuse the spine pipeline; kept hidden parts are
@@ -465,7 +481,7 @@ export class SpineModel {
       this.live2d = lm;
       await lm.load(url);
       if (token !== this._loadToken) return;
-      if (!lm.canvas) throw new Error("Live2D offscreen canvas unavailable");
+      if (!lm.canvas) throw new RuntimeLoadError({ errorCode: "live2dCanvasMissing" });
       // Build the single-region skeleton around the offscreen canvas: bounds,
       // layout, mirror, tint/opacity and hit-testing then come from the normal
       // image/video pipeline.
@@ -485,7 +501,7 @@ export class SpineModel {
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] Live2D load failed:", err);
-        this._setStatus({ code: "error", message: err.message });
+        this._setStatus(loadErrorStatus(err));
         this.animationNames = [];
         this.currentAnimation = null;
         this.playing = false;
@@ -588,6 +604,11 @@ export class SpineModel {
     }
   }
 
+  /**
+   * In:   parsed Spine atlas and its logical asset path.
+   * Out:  Promise that resolves once textures are attached, or rejects on failure.
+   * Why:  every atlas page needs a real texture before drawing its regions.
+   */
   async _loadTextures(atlas, atlasUrl) {
     const baseDir = atlasUrl.slice(0, atlasUrl.lastIndexOf("/") + 1);
     await Promise.all(
@@ -607,7 +628,7 @@ export class SpineModel {
               }
             };
             image.onerror = () =>
-              reject(new Error(`Failed to load texture image: ${baseDir}${page.name}`));
+              reject(new RuntimeLoadError({ errorCode: "spineTextureLoadFailed", path: baseDir + page.name }));
             try { image.src = assetUrl(baseDir + page.name); } catch (err) { reject(err); }
           })
       )
@@ -1198,6 +1219,11 @@ export class SpinePlayer {
       this.onAnimationsChanged && this.onAnimationsChanged(names, sel);
   }
 
+  /**
+   * In:   Spine variant entry ({ skel, atlas }).
+   * Out:  Promise that resolves once the player starts drawing, or rejects on load failure.
+   * Why:  thumbnails use their own renderer and can reuse it across assets.
+   */
   async load(entry) {
     this._initGL();
     this.model.gl = this.gl;
@@ -1206,12 +1232,17 @@ export class SpinePlayer {
     this._startLoop();
   }
 
+  /**
+   * In:   none; uses the thumbnail canvas.
+   * Out:  none; initializes and clears WebGL once, or throws if unsupported.
+   * Why:  subsequent thumbnails reuse this canvas's context.
+   */
   _initGL() {
     if (this.gl) return;
     const gl =
       this.canvas.getContext("webgl", WEBGL_OPTS) ||
       this.canvas.getContext("experimental-webgl", WEBGL_OPTS);
-    if (!gl) throw new Error("WebGL is not supported in this browser.");
+    if (!gl) throw new RuntimeLoadError({ errorCode: "webglUnavailable" });
     this.gl = gl;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1379,12 +1410,17 @@ export class StageRenderer {
     this._disposed = false;
   }
 
+  /**
+   * In:   none; uses the shared stage canvas.
+   * Out:  none; initializes and clears WebGL once, or throws if unsupported.
+   * Why:  all stage models draw into the same context.
+   */
   _ensureGL() {
     if (this.gl) return;
     const gl =
       this.canvas.getContext("webgl", WEBGL_OPTS) ||
       this.canvas.getContext("experimental-webgl", WEBGL_OPTS);
-    if (!gl) throw new Error("WebGL is not supported in this browser.");
+    if (!gl) throw new RuntimeLoadError({ errorCode: "webglUnavailable" });
     this.gl = gl;
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);

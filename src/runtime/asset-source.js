@@ -1,5 +1,13 @@
-// Desktop and exported wallpapers use normal URLs. The static editor supplies
-// selected local files at the same logical paths, without an HTTP request.
+/**
+ * asset-source.js: resolve desktop/export URLs and browser-selected local files.
+ *
+ * INDEX
+ *   setLocalAssetSource   replace the local file map and revoke cached URLs
+ *   assetUrl              resolve a path or throw for a missing local file
+ *   normalizeAssetPath    normalize separators and relative segments
+ */
+import { RuntimeLoadError } from "./load-error.js";
+
 let source = null;
 const urls = new Map();
 
@@ -9,12 +17,17 @@ export function setLocalAssetSource(assets) {
   source = assets;
 }
 
+/**
+ * In:   logical asset path or URL.
+ * Out:  original URL or a cached blob URL; throws a typed error for a missing local file.
+ * Why:  the static editor cannot fetch browser-selected library files by HTTP.
+ */
 export function assetUrl(path) {
   if (!source || !path?.startsWith("library/")) return path;
   const key = normalizeAssetPath(path.slice("library/".length));
   if (!urls.has(key)) {
     const blob = source.get(key);
-    if (!blob) throw new Error(`Missing library file: ${path}`);
+    if (!blob) throw new RuntimeLoadError({ errorCode: "libraryFileMissing", path });
     urls.set(key, URL.createObjectURL(blob));
   }
   return urls.get(key);

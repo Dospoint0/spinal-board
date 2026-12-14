@@ -22,7 +22,8 @@ import { assetUrl } from "./asset-source.js";
  * Events emitted (subscribe with `on`): status, animationsChanged,
  * settingsApplied, spriteAdded, spriteRemoved, activeChanged, audioReady,
  * editsReset, bgChanged, layersChanged, bubbleMoved, elementFlagsChanged.
- * `status` passes (sprite, status object { code, ...data }), never text.
+ * `status` passes (sprite, { code, ...data }); error statuses carry an
+ * `errorCode` with data, not an editor-formatted message.
  *
  * INDEX
  *   MAX_SPRITES, CLICK_DEFAULTS   sprite cap; per-variant click animation names
@@ -34,7 +35,7 @@ import { assetUrl } from "./asset-source.js";
  *     on / off / emit                         events
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
  *       spriteAtPoint                         sprite access
- *     addSprite, removeSprite, activateSprite, loadSprite   add / remove / load
+ *     addSprite, removeSprite, activateSprite, loadSprite   manage sprites and relay load statuses
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
  *     pressSprite, releaseSprite              click/hold behaviour
@@ -360,6 +361,11 @@ export class SceneController {
     // never draw above a sprite in a higher layer).
     this.stageRenderer.applyLayerOrder(this.layers.map((l) => l.id));
 
+    /**
+     * In:   model load status ({ code, ...data }; errors include errorCode).
+     * Out:  none; stores and emits the same status object unchanged.
+     * Why:  live subscribers and later reads of sprite.status need identical data.
+     */
     model.onStatus = (status) => {
       sprite.status = status;
       this.emit("status", sprite, status);
@@ -445,7 +451,7 @@ export class SceneController {
    * Out:  Promise resolved when loading ends; never rejects.
    * Why:  media kinds load through their adapter, Spine through the variant
    *       entry; a missing variant reports status { code: "variantMissing" }.
-   * Side effects: emits "status" / "animationsChanged" via the model callbacks.
+   * Side effects: emits progress/errors and "animationsChanged" via the model callbacks.
    */
   async loadSprite(sprite) {
     // Media custom assets load through their kind's adapter; spine sprites

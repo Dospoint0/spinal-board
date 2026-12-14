@@ -20,11 +20,12 @@
  *   jsonSkeletonVersion       internal: version from a JSON skeleton
  *   detectSkeleton            format (json/binary) and version of a payload
  *   runtimeLabelFor           runtime label for a version (status text)
- *   pickRuntime               runtime namespace that decodes a version
+ *   pickRuntime               select a Spine runtime or throw a typed load error
  *   isLegacyRuntime           true for the 3.7/3.8 runtimes
  *   legacyAtlasTextureLoader  parse-only stand-in textures for 3.x atlases
  *   attachPageTexture         attach a real texture to a page (fixes 3.x UVs)
  */
+import { RuntimeLoadError } from "./load-error.js";
 
 /**
  * Version/label tables keyed by the skeleton's major.minor prefix.
@@ -105,21 +106,19 @@ export function runtimeLabelFor(version) {
 }
 
 /**
- * Return the runtime namespace able to decode the given skeleton version.
- * @param {string|null} version
- * @returns {object} window.spine37 … window.spine42
+ * In:   skeleton version (string or null).
+ * Out:  matching runtime namespace; throws a typed error if unsupported or missing.
+ * Why:  the Spine runtime must decode skeletons with matching version semantics.
  */
 export function pickRuntime(version) {
   const key = majorMinor(version);
   const info = RUNTIMES_BY_MAJOR_MINOR[key];
   if (!info) {
-    throw new Error(
-      `Unsupported Spine skeleton version "${version || "unknown"}" — Spinal Board supports Spine 3.7, 3.8, 4.0, 4.1 and 4.2 exports.`
-    );
+    throw new RuntimeLoadError({ errorCode: "spineVersionUnsupported", version });
   }
   const rt = window[info.global];
   if (!rt) {
-    throw new Error(`Spine ${info.label} runtime failed to load (vendor/spine-${info.label}).`);
+    throw new RuntimeLoadError({ errorCode: "spineRuntimeMissing", runtime: info.label });
   }
   return rt;
 }

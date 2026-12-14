@@ -1,4 +1,5 @@
 import { assetUrl } from "./asset-source.js";
+import { RuntimeLoadError, loadErrorStatus } from "./load-error.js";
 /**
  * live2d.js — Live2D/Cubism runtime integration (user-provided, never shipped).
  *
@@ -18,7 +19,7 @@ import { assetUrl } from "./asset-source.js";
  *   ensureCubismRuntime   load Cubism Core + Framework once, verify globals
  *   startFramework        internal: start the Cubism framework once
  *   Live2DModel           one model rendered into its own offscreen canvas
- *     load / dispose / _disposeUserModel / _setStatus   load, release, status
+ *     load / dispose / _disposeUserModel / _setStatus   load, release, progress/error status
  *     _loadTextures / _measureBounds       load helpers (textures, bounds)
  *     _scanMotionCatalog / _getMotion / _startAmbientMotion   motion catalog
  *     setMainAnimation / startClickAnimation / stopClickAnimation / restartMain
@@ -27,17 +28,27 @@ import { assetUrl } from "./asset-source.js";
  */
 let runtimePromise = null;
 
+/**
+ * In:   Cubism script URL.
+ * Out:  Promise that resolves on load or rejects with the failed URL.
+ * Why:  Core and Framework are optional and loaded in order when needed.
+ * Side effects: appends a script element to the document head.
+ */
 function injectScript(src) {
   return new Promise((resolve, reject) => {
     const s = document.createElement("script");
     s.src = src;
     s.onload = () => resolve();
-    s.onerror = () => reject(new Error(`Failed to load Cubism script: ${src}`));
+    s.onerror = () => reject(new RuntimeLoadError({ errorCode: "cubismScriptLoadFailed", src }));
     document.head.appendChild(s);
   });
 }
 
-/** Inject Core + Framework and verify their globals (memoized). */
+/**
+ * In:   none; checks the browser's Cubism globals.
+ * Out:  Promise of the Framework namespace; rejects if either runtime is unavailable.
+ * Why:  load Core and Framework once, while allowing retry after installation.
+ */
 export function ensureCubismRuntime() {
   if (!runtimePromise) {
     runtimePromise = (async () => {
@@ -51,7 +62,7 @@ export function ensureCubismRuntime() {
         await injectScript("cubism/Framework/live2d.min.js");
       }
       if (!window.Live2DCubismCore || !window.Live2DCubismFramework) {
-        throw new Error("Cubism runtime is not installed (see vendor/cubism/README.md)");
+        throw new RuntimeLoadError({ errorCode: "cubismRuntimeMissing" });
       }
       return window.Live2DCubismFramework;
     })().catch((err) => {
@@ -188,7 +199,7 @@ export class Live2DModel {
    * Out:  Promise resolved once ready (or superseded by a newer load).
    * Why:  builds the offscreen Cubism renderer the stage composites; reports
    *       progress as status objects (loading live2dModel, preparing
-   *       live2dRenderer, loaded live2d, error).
+   *       live2dRenderer, loaded live2d, or typed error).
    * Side effects / errors: rejects without the Cubism runtime or on fetch/parse errors.
    */
   async load(url) {
@@ -202,16 +213,19 @@ export class Live2DModel {
       this._modelDir = url.slice(0, url.lastIndexOf("/") + 1);
 
       const settingRes = await fetch(assetUrl(url));
-      if (!settingRes.ok) throw new Error(`Cannot fetch ${url} (HTTP ${settingRes.status})`);
+      if (!settingRes.ok) {
+        throw new RuntimeLoadError({ errorCode: "httpFetchFailed", path: url, httpStatus: settingRes.status });
+      }
       const settingBuf = await settingRes.arrayBuffer();
       if (token !== this._token) return;
       const setting = new F.CubismModelSettingJson(settingBuf, settingBuf.byteLength);
       this.setting = setting;
 
       const mocName = setting.getModelFileName();
-      if (!mocName) throw new Error(`${url}: no model (.moc3) referenced`);
-      const mocRes = await fetch(assetUrl(this._modelDir + mocName));
-      if (!mocRes.ok) throw new Error(`Cannot fetch ${this._modelDir}${mocName}`);
+      if (!mocName) throw new RuntimeLoadError({ errorCode: "live2dMocUnreferenced", url });
+      const mocPath = this._modelDir + mocName;
+      const mocRes = await fetch(assetUrl(mocPath));
+      if (!mocRes.ok) throw new RuntimeLoadError({ errorCode: "live2dMocFetchFailed", path: mocPath });
       const mocBuf = await mocRes.arrayBuffer();
       if (token !== this._token) return;
 
@@ -220,7 +234,7 @@ export class Live2DModel {
       this.user = user;
       user.loadModel(mocBuf, mocBuf.byteLength, false);
       const model = user.getModel();
-      if (!model) throw new Error(`${mocName}: failed to load .moc3`);
+      if (!model) throw new RuntimeLoadError({ errorCode: "live2dMocLoadFailed", name: mocName });
 
       // Pose + physics (optional but required for correctness): models that
       // carry a .pose3.json keep mutually-exclusive part variants (e.g. arms
@@ -259,7 +273,7 @@ export class Live2DModel {
       }
 
       this._bounds = this._measureBounds(model);
-      if (!this._bounds) throw new Error(`${mocName}: could not measure model bounds`);
+      if (!this._bounds) throw new RuntimeLoadError({ errorCode: "live2dBoundsMissing", name: mocName });
 
       // Offscreen canvas: match the measured bounds ASPECT (the moc's vertex
       // unit magnitude is irrelevant — it may be normalized or pixel-sized),
@@ -285,7 +299,7 @@ export class Live2DModel {
         antialias: true,
         preserveDrawingBuffer: true,
       });
-      if (!gl) throw new Error("WebGL unavailable for Live2D offscreen canvas");
+      if (!gl) throw new RuntimeLoadError({ errorCode: "live2dWebglUnavailable" });
       this.canvas = canvas;
       this.gl = gl;
 
@@ -319,7 +333,7 @@ export class Live2DModel {
     } catch (err) {
       if (token === this._token) {
         console.error("[Live2DModel] load failed:", err);
-        this._setStatus({ code: "error", message: err.message });
+        this._setStatus(loadErrorStatus(err));
         this.ready = false;
         this.loadId++;
         throw err;
@@ -327,6 +341,11 @@ export class Live2DModel {
     }
   }
 
+  /**
+   * In:   Cubism model settings, user model, and renderer.
+   * Out:  Promise that resolves once textures are bound, or rejects on failure.
+   * Why:  the offscreen renderer needs every model texture before drawing.
+   */
   async _loadTextures(setting, user, renderer) {
     const gl = this.gl;
     const count = setting.getTextureCount();
@@ -336,7 +355,7 @@ export class Live2DModel {
       const img = await new Promise((resolve, reject) => {
         const im = new Image();
         im.onload = () => resolve(im);
-        im.onerror = () => reject(new Error(`Cannot load texture ${name}`));
+        im.onerror = () => reject(new RuntimeLoadError({ errorCode: "live2dTextureLoadFailed", name }));
         try { im.src = assetUrl(this._modelDir + name); } catch (error) { reject(error); }
       });
       const tex = gl.createTexture();
@@ -439,14 +458,20 @@ export class Live2DModel {
     return false;
   }
 
-  /** Load a motion by catalog name (memoized); resolves null on failure. */
+  /**
+   * In:   motion catalog name.
+   * Out:  memoized Promise of the loaded motion, or null on failure.
+   * Why:  missing optional motions should not block the model or trigger load status.
+   */
   _getMotion(name) {
     if (this._motionCache.has(name)) return this._motionCache.get(name);
     const entry = this.animCatalog.find((m) => m.name === name);
     const promise = (async () => {
       if (!entry || !this.user || !this.setting) return null;
       const res = await fetch(assetUrl(this._modelDir + entry.file));
-      if (!res.ok) throw new Error(`Cannot fetch motion ${entry.file} (HTTP ${res.status})`);
+      if (!res.ok) {
+        throw new RuntimeLoadError({ errorCode: "live2dMotionFetchFailed", file: entry.file, httpStatus: res.status });
+      }
       const buf = await res.arrayBuffer();
       const motion = this.user.loadMotion(
         buf,

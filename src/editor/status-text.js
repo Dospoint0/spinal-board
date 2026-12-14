@@ -6,11 +6,12 @@
  *   PREPARING_TEXT  preparing `kind` -> text
  *   statusText      text for one status object ("" for null or an unknown code/kind)
  *   loadedText      internal: text for a `loaded` status (per kind)
+ *   errorMessage    internal: wording for a runtime error code or its raw message
  *
  * NOTES
- *   src/runtime/ (spine-player.js, live2d.js, scene.js) emits `{ code, ...data }`;
- *   only the wording lives here, unchanged from the runtime's former English text.
- *   Unknown codes and kinds give "" (nothing shown), never a throw.
+ *   src/runtime/ emits `{ code, ...data }`; runtime-owned wording lives here.
+ *   Unknown status codes and media kinds give "" (nothing shown). Error statuses
+ *   without a wording match use the message as-is, including undefined.
  */
 
 export const LOADING_TEXT = {
@@ -43,9 +44,38 @@ function loadedText(status) {
   }
 }
 
+/** In: status ({ code: "error", errorCode, ...data }).
+ * Out: the previous runtime error wording, or the raw message (possibly undefined).
+ * Why: editor wording belongs here; native errors must keep their original text. */
+function errorMessage(status) {
+  switch (status.errorCode) {
+    case "httpFetchFailed": return `Cannot fetch ${status.path} (HTTP ${status.httpStatus})`;
+    case "imageLoadFailed": return `Cannot load image: ${status.url}`;
+    case "videoLoadFailed": return `Cannot load video: ${status.url}`;
+    case "spineContextMissing": return "SpineModel.gl must be set before load()";
+    case "gifNoFrames": return `No frames found in ${status.url}`;
+    case "live2dCanvasMissing": return "Live2D offscreen canvas unavailable";
+    case "spineTextureLoadFailed": return `Failed to load texture image: ${status.path}`;
+    case "spineVersionUnsupported":
+      return `Unsupported Spine skeleton version "${status.version || "unknown"}" — Spinal Board supports Spine 3.7, 3.8, 4.0, 4.1 and 4.2 exports.`;
+    case "spineRuntimeMissing":
+      return `Spine ${status.runtime} runtime failed to load (vendor/spine-${status.runtime}).`;
+    case "cubismScriptLoadFailed": return `Failed to load Cubism script: ${status.src}`;
+    case "cubismRuntimeMissing": return "Cubism runtime is not installed (see vendor/cubism/README.md)";
+    case "live2dMocUnreferenced": return `${status.url}: no model (.moc3) referenced`;
+    case "live2dMocFetchFailed": return `Cannot fetch ${status.path}`;
+    case "live2dMocLoadFailed": return `${status.name}: failed to load .moc3`;
+    case "live2dBoundsMissing": return `${status.name}: could not measure model bounds`;
+    case "live2dWebglUnavailable": return "WebGL unavailable for Live2D offscreen canvas";
+    case "live2dTextureLoadFailed": return `Cannot load texture ${status.name}`;
+    case "libraryFileMissing": return `Missing library file: ${status.path}`;
+    default: return status.message;
+  }
+}
+
 /** In: status ({ code, ...data } from the scene's "status" event or sprite.status, or null).
- * Out: the status line text; "" for null/undefined or an unknown code or kind.
- * Why: the runtime returns codes and data, not words; the editor shows these words. */
+ * Out: status-line text, including the "Error: " prefix for errors; "" for absent/unknown statuses.
+ * Why: editor text is independent of how the runtime loads sprites. */
 export function statusText(status) {
   if (!status) return "";
   switch (status.code) {
@@ -53,7 +83,7 @@ export function statusText(status) {
     case "parsingSkeleton": return `Parsing skeleton (Spine ${status.version}, runtime ${status.runtime})…`;
     case "preparing": return Object.hasOwn(PREPARING_TEXT, status.kind) ? PREPARING_TEXT[status.kind] : "";
     case "loaded": return loadedText(status);
-    case "error": return `Error: ${status.message}`;
+    case "error": return `Error: ${errorMessage(status)}`;
     case "variantMissing": return `Variant "${status.variant}" is not available for ${status.characterId}.`;
     default: return "";
   }
