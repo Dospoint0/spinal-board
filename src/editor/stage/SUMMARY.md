@@ -1,7 +1,7 @@
 # src/editor/stage/
-Responsible for: direct sprite editing on the stage: edit mode and the Edit button, edit overlays (remove button, resize handle, perspective warning box), pointer selection and click-animation press/release, edit-mode drag and resize, active-sprite keys (Delete/Backspace, arrow nudges, +/-), applying scale edits (`setSpriteScale`), and keeping locked sprites from being dragged, resized or nudged.
+Responsible for: direct sprite editing on the stage: edit mode and the Edit button, edit overlays (remove button, resize handle, perspective warning box), pointer selection and click-animation press/release, edit-mode drag, resize and corner-zone rotate (B-031b), active-sprite keys (Delete/Backspace, arrow nudges, +/-), applying scale edits (`setSpriteScale`), and keeping locked sprites from being dragged, resized, rotated or nudged.
 Not responsible for: the global shortcut router and its guards (`onKeyDown` in `../main.js`), preview and chrome (`../chrome/`), the perspective tool and aspect frame (`../guide-tools/`), the inspector's scale display (`../inspector/`), rendering (`src/runtime/`).
-How it works: `main.js` calls `createStageInteraction(deps)` once, before `createGuideTools`, `createLayers` and `createInspector`, and keeps the result as `stageInteraction`. `stage.js` builds four parts into one `parts` object (read at call or wire time) and owns the edit state (`editMode`, `dragState`, `resizeState`) in one `state` object. Nothing here imports `main.js`.
+How it works: `main.js` calls `createStageInteraction(deps)` once, before `createGuideTools`, `createLayers` and `createInspector`, and keeps the result as `stageInteraction`. `stage.js` builds four parts into one `parts` object (read at call or wire time) and owns the edit state (`editMode`, `dragState`, `resizeState`, `rotateState`) in one `state` object. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)
 - `createStageInteraction(deps)` in `stage.js` -> `{ pinSprite, updateEditOverlays, removeOverlay, setEditMode, isEditMode, setSpriteScale, handleSpriteKey, wireControls }`
@@ -13,15 +13,16 @@ How it works: `main.js` calls `createStageInteraction(deps)` once, before `creat
 |---|---|
 | `stage.js` | `createStageInteraction` factory, edit state, `setEditMode`, `isEditMode`, `wireControls` |
 | `sprite-layout.js` | `canvasSize`, `pinSprite`, `scaleActiveSprite` (keys), `setSpriteScale` (scale control) |
-| `edit-overlays.js` | Overlay boxes: create, place/hide, remove; the resize handle starts a resize |
-| `pointer-editing.js` | Canvas pointerdown (select, press, start drag), window pointermove/up/cancel/blur |
+| `edit-overlays.js` | Overlay boxes: create, place/turn/hide, remove; the resize handle starts a resize |
+| `pointer-editing.js` | Canvas pointerdown (rotate, select, press, start drag) and hover, window pointermove/up/cancel/blur |
+| `rotate-handle.js` | Rotate zones just outside the active box's corners: hit test, cursor, rotate drag (Shift: 15° steps) |
 | `sprite-keys.js` | `handleSpriteKey`: delete, arrow nudge, +/- resize of the active sprite |
 
 ## Depends on
-`src/runtime/` (`SceneController`: `spriteAtPoint`, `activateSprite`, `pressSprite`, `releaseSprite`, `removeSprite`, `persistStage`, `sprites`, `activeSpriteId`, `relayout`, `bringSpriteToFront`; the sprite record's `locked` flag (B-007a); `sprite.model.modelRect/layoutConfig/mirror` on `SpineModel`), the perspective tool through `getPerspective()`.
+`src/runtime/` (`SceneController`: `spriteAtPoint`, `setSpriteRotation`, `activateSprite`, `pressSprite`, `releaseSprite`, `removeSprite`, `persistStage`, `sprites`, `activeSpriteId`, `relayout`, `bringSpriteToFront`; the sprite record's `locked` flag (B-007a); `sprite.model.modelRect/layoutConfig/mirror/rotation` on `SpineModel`), the perspective tool through `getPerspective()`.
 
 ## Performance
-Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves during a drag, resizes and scene events; idle pointer moves return before any work.
+Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves during a drag, resizes and scene events; idle pointer moves return before any work, except over the canvas in edit mode, where one `modelRect` corner-zone test sets the rotate cursor.
 
 ## Gotchas
 - Pinned `fw`/`fh` exclude the multiplier in `scale` (see `src/runtime/SUMMARY.md`); `pinSprite` stores unscaled bounds, and keyboard resize clamps against `scale`.
@@ -30,7 +31,8 @@ Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves d
 - `wireControls` runs right after the window keydown listener in `wireEvents`; drag-end listeners come before the sprite-release ones (same order as before the split).
 - `handleSpriteKey` assumes `onKeyDown`'s guards already ran (no field focused, no preview, picker closed).
 - Warning-only boxes require active perspective auto-sizing; turning perspective off hides them without clearing sprite anchors.
-- Lock rule (B-007): a `sprite.locked` sprite can be selected, but the edit-mode drag (`pointer-editing.js`), the resize handle (`edit-overlays.js`), arrow / +/- keys (`sprite-keys.js`, and `scaleActiveSprite`) and the scale control (`setSpriteScale`: slider, numeric field, perspective character scale) change nothing; a refused scale edit re-renders the control with the sprite's real value. Perspective auto-size skips it too (`../guide-tools/perspective/`). Delete and other inspector edits are not blocked. Hidden sprites are never hit here because the editor's scene uses `applyHidden`.
+- Rotation (B-031b): the edit box is CSS-rotated around its centre with the sprite (`modelRect` stays the unrotated box), so the resize handle and remove button turn too; `rotate-handle.js` turns the pointer back by the rotation before testing the zone (6–24 stage px outside a corner, up to 12 px back along its edges). The handle and button are elements above the canvas, so they win where they overlap a zone. `setSpriteRotation` persists on every move (~0.3 ms with 10 sprites); drag and resize persist on pointerup.
+- Lock rule (B-007): a `sprite.locked` sprite can be selected, but the edit-mode drag (`pointer-editing.js`), the resize handle (`edit-overlays.js`), the rotate zones (no cursor, no rotation), arrow / +/- keys (`sprite-keys.js`, and `scaleActiveSprite`) and the scale control (`setSpriteScale`: slider, numeric field, perspective character scale) change nothing; a refused scale edit re-renders the control with the sprite's real value. Perspective auto-size skips it too (`../guide-tools/perspective/`). Delete and other inspector edits are not blocked. Hidden sprites are never hit here because the editor's scene uses `applyHidden`.
 
 ## Tests
-`tests/e2e/editing.spec.js` (edit mode, drag, Delete key), `zoom.spec.js` (drag at 200% vs 100%, edit box while zoomed), `editor-controls.spec.js` (Edit button, scaled drag keeps size, overlays, mirrored drag/nudge direction B-025), `basics.spec.js` and `playback.spec.js` (select and press), `perspective.spec.js` (warning boxes, Shift+Arrow, E key), `elements.spec.js` (locked sprite: real drag, resize handle, arrow and +/- keys, scale slider and numeric field blocked; unlocked: drag, handle, arrow and scale controls change it; hidden sprite not hit by a click).
+`tests/e2e/editing.spec.js` (edit mode, drag, Delete key), `zoom.spec.js` (drag at 200% vs 100%, edit box while zoomed), `editor-controls.spec.js` (Edit button, scaled drag keeps size, overlays, mirrored drag/nudge direction B-025), `basics.spec.js` and `playback.spec.js` (select and press), `perspective.spec.js` (warning boxes, Shift+Arrow, E key), `elements.spec.js` (locked sprite: real drag, resize handle, arrow and +/- keys, scale slider and numeric field blocked; unlocked: drag, handle, arrow and scale controls change it; hidden sprite not hit by a click), `rotate-handle.spec.js` (corner-zone cursor and rotate drag, Shift snap, locked, 200 % zoom, resize handle and remove button keep priority).
