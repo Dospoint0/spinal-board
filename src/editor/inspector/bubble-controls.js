@@ -12,7 +12,17 @@
  *   stopBubblePlacement     leave bubble positioning
  *   initBubbleControls      fill the menus and connect the bubble listeners
  */
-import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES, BUBBLE_SAMPLE_TEXT } from "../../runtime/bubble-config.js";
+import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES } from "../../runtime/bubble-config.js";
+
+/** Sample line offered in the editor when a shape is first picked. */
+const BUBBLE_SAMPLE_TEXT = Object.freeze({
+  speech: "Hey there!",
+  box: "Welcome back.",
+  thought: "Hmm…",
+  shout: "WHAT?!",
+  whisper: "psst… over here",
+  sfx: "BAM!",
+});
 
 /** In: ctx (inspector context: scene, getActiveSprite, setPreview, elements).
  * Out: { fillSelect, populateBubbleBones, syncBubbleControls, applyBubbleControls,

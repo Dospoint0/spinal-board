@@ -41,16 +41,6 @@ export const BUBBLE_SIZES = Object.freeze([
   ["l", "Large"],
 ]);
 
-/** Placeholder line offered when a shape is first picked. */
-export const BUBBLE_SAMPLE_TEXT = Object.freeze({
-  speech: "Hey there!",
-  box: "Welcome back.",
-  thought: "Hmm…",
-  shout: "WHAT?!",
-  whisper: "psst… over here",
-  sfx: "BAM!",
-});
-
 const MAX_LINES = 30;
 const MAX_LINE_LENGTH = 200;
 

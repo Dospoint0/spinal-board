@@ -16,10 +16,10 @@ How it works: `main.js` calls `createInspector(deps)` once, after the scene-sett
 | `audio-panel.js` | Audio section: custom audio list, uploads/removal, categories, mute |
 | `snippet-controls.js` | Snippet section: file choice, start/end inputs, preview, clear |
 | `audio-snippet-editor.js` | `SnippetWaveform`: waveform trim UI (wavesurfer.js) |
-| `bubble-controls.js` | Speech-bubble settings, anchor bone, on-stage positioning |
+| `bubble-controls.js` | Speech-bubble settings, editor sample lines, anchor bone and on-stage positioning |
 
 ## Depends on
-`src/runtime/` (`defaultClickAnimation`, `SPEEDS`, `saveAudioUpload`/`deleteAudioUpload`/`listAudioUploads`, `assetUrl`, `BUBBLE_SHAPES/THEMES/SIZES`, `BUBBLE_SAMPLE_TEXT`, `SceneController.playAudioUrl` for a custom audio line's play button), `../scale-control.js` (instance passed in), server endpoint `api/audio` (POST upload, DELETE file).
+`src/runtime/` (`defaultClickAnimation`, `SPEEDS`, `saveAudioUpload`/`deleteAudioUpload`/`listAudioUploads`, `assetUrl`, `BUBBLE_SHAPES/THEMES/SIZES`, `SceneController.playAudioUrl` for a custom audio line's play button), `../scale-control.js` (instance passed in), server endpoint `api/audio` (POST upload, DELETE file).
 
 ## Libraries used
 - `wavesurfer.js` (+ Regions plugin): waveform and draggable trim region, in `audio-snippet-editor.js` only.
