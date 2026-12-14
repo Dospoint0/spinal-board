@@ -18,7 +18,7 @@ import { initCredits, initDisclaimer, initSoundToggle, initTheme } from "./site-
 /** In: deps {
  *     scene: SceneController; other sub-modules' factory results: stageInteraction
  *     (../stage/), guideTools (../guide-tools/), inspector (../inspector/),
- *     picker (../picker/), sprites (../sprites/);
+ *     picker (../picker/), sprites (../sprites/), viewZoom (../view-zoom/: applyView on preview);
  *     elements: { stage, statusEl, previewBtn, previewHint, layersPanel, scenesPanel,
  *       panelToggle, panelOpen } }
  * Out: { setPreview, toggleAllUiParts, restorePanelState, initSiteControls,

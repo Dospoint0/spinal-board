@@ -11,7 +11,7 @@
  *   shared state                       scene records and flags several sub-modules read or set
  *   scene subscriptions                fan scene events out to the sub-modules (status objects
  *                                      become status-line text via ./status-text.js)
- *   factories                          sceneSettings, stageInteraction, guideTools, layers, inspector,
+ *   factories                          sceneSettings, viewZoom, stageInteraction, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
  *                                      exportControls, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
@@ -39,6 +39,7 @@ import { createScaleControl } from "./scale-control.js";
 import { blobToDataUrl } from "./blob-data-url.js";
 import { statusText } from "./status-text.js";
 import { createSceneSettings } from "./scene-settings/scene-settings.js";
+import { createViewZoom } from "./view-zoom/view-zoom.js";
 import { createStageInteraction } from "./stage/stage.js";
 import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
@@ -203,6 +204,21 @@ const sceneSettings = createSceneSettings({
   },
 });
 
+// View zoom (./view-zoom/): the view-only stage zoom (field, Fit, Ctrl + wheel,
+// Ctrl + "+" / "-" / "0") and clientToStage, the one pointer -> stage px
+// conversion, handed to the stage and the guide tools.
+const viewZoom = createViewZoom({
+  isPickerOpen: () => !picker.classList.contains("hidden"),
+  elements: {
+    stage,
+    stageScroll: $("stage-scroll"),
+    stageContent,
+    stageCanvas,
+    zoomInput: $("zoom-input"),
+    zoomFitBtn: $("zoom-fit"),
+  },
+});
+
 // Stage interaction (./stage/): edit mode, edit overlays, pointer
 // selection/drag/resize, active-sprite keys and scale edits. Created before
 // guide tools and the inspector, which receive its functions directly; it
@@ -214,6 +230,7 @@ const stageInteraction = createStageInteraction({
   getActiveSprite,
   getPerspective: () => guideTools.getPerspective(),
   syncControlsToActive: () => inspector.syncControlsToActive(),
+  clientToStage: viewZoom.clientToStage,
   elements: { stageContent, stageCanvas, editToggleBtn: $("edit-btn") },
 });
 
@@ -228,6 +245,7 @@ const guideTools = createGuideTools({
   updateEditOverlays: stageInteraction.updateEditOverlays,
   playSound,
   backdropPresets: sceneSettings.backdrops.presetNames,
+  clientToStage: viewZoom.clientToStage,
   elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange },
 });
 
@@ -376,10 +394,12 @@ const libraryPicker = createPicker({
 });
 
 /** In: none (reads the controller after a scene was applied).
- * Out: no return value; refreshes the volume, layer and inspector controls.
+ * Out: no return value; refreshes the volume, layer and inspector controls and
+ *   resets the view zoom to Fit (zoom is per scene view, never saved).
  * Why: the scenes sub-module calls this after loading a scene, so it does not
- *   need to know about the inspector, layers panel or volume slider. */
+ *   need to know about the inspector, layers panel, volume slider or view zoom. */
 function syncEditorToLoadedScene() {
+  viewZoom.fit();
   sceneSettings.syncVolumeControl();
   layers.populateLayerSelect();
   layers.rebuildLayersPanel();
@@ -461,6 +481,7 @@ const chrome = createChrome({
   inspector,
   picker: libraryPicker,
   sprites,
+  viewZoom,
   elements: {
     stage,
     statusEl,
@@ -481,7 +502,9 @@ const chrome = createChrome({
  * Out: no return value; installs every editor listener.
  * Why: the call order is the listener order on window and document (keydown
  *   router before the stage's pointer listeners and the inspector's Escape key;
- *   the popover-closing document click after layers; window resize last). */
+ *   the popover-closing document click after layers; the view zoom's stage resize
+ *   observer before the chrome's, so the stage box is sized before sprites refit;
+ *   window resize last). */
 function wireEvents() {
   // Add character / Character open the picker; Reset / Reset edits.
   sprites.wireControls();
@@ -501,6 +524,8 @@ function wireEvents() {
   guideTools.wireControls();
   exportControls.wireControls();
   sceneSettings.wireBackgroundControls();
+  // View zoom: zoom field, Fit, Ctrl + wheel, and sizing the stage box on resize.
+  viewZoom.wireControls();
   // Responsive: refit every sprite + guides on window/stage resize.
   chrome.wireStageResize();
 }
@@ -512,7 +537,10 @@ function wireEvents() {
  *  - A:   open the picker in add/remove mode.
  *  - G:   cycle aspect-ratio guides.
  *  - H:   hide all panels (top bar, bottom bar, settings), or show them again.
- *  Stage keys (delete / arrows / zoom) act on the active sprite; they are
+ *  - Ctrl/Cmd + "+" / "-" / "0": view zoom in / out / Fit (= 100%), handled by
+ *         ./view-zoom/ before the typing guard so the browser never page-zooms;
+ *         ignored (but still blocked) in preview and while the picker is open.
+ *  Stage keys (delete / arrows / plain +/- resize) act on the active sprite; they are
  *  handled last, by the stage sub-module (stageInteraction.handleSpriteKey).
  *  Guards: while the modal picker is open only Esc/F act; while in preview
  *  only Esc/F act; keys are ignored while typing in a field.
@@ -527,6 +555,7 @@ function onKeyDown(ev) {
     libraryPicker.closePicker();
     return;
   }
+  if (viewZoom.handleZoomKey(ev)) return;
   const tag = (ev.target.tagName || "").toLowerCase();
   const typing =
     tag === "input" || tag === "textarea" || tag === "select" || ev.target.isContentEditable;
@@ -575,7 +604,7 @@ function onKeyDown(ev) {
     chrome.toggleAllUiParts();
     return;
   }
-  // Stage keys (delete / arrows / zoom) for the active sprite come last.
+  // Stage keys (delete / arrows / plain +/- resize) for the active sprite come last.
   stageInteraction.handleSpriteKey(ev);
 }
 

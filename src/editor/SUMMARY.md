@@ -1,5 +1,5 @@
 # src/editor/
-Responsible for: the scene editor UI: library picker, named scenes, sprites on the stage, sprite inspector, layers, stage interaction, guide tools, scene settings (background, volume), export buttons and editor chrome.
+Responsible for: the scene editor UI: library picker, named scenes, sprites on the stage, sprite inspector, layers, stage interaction, view zoom, guide tools, scene settings (background, volume), export buttons and editor chrome.
 Not responsible for: playback (`src/runtime/`), library scanning (`src/library/`), guide maths (`src/guides/`), packaging (`src/export/`).
 How it works: `main.js` is the composition root: it boots the library, creates the `SceneController`, creates each sub-module (`createX(deps)` factories, in dependency order), subscribes to scene events and fans them out, calls each sub-module's `wireControls` in listener order (`wireEvents`), routes global shortcuts (`onKeyDown`), boots the scenes and exposes `window.__spineViewer`. It holds no feature logic. Each sub-module folder has its own `SUMMARY.md`.
 
@@ -16,6 +16,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
 | `layers/` | Layer select, layers panel (add, rename, reorder, delete) |
+| `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
 | `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize, active-sprite keys, scale edits |
 | `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size, depth-order wiring, empty-backdrop presets) |
 | `scene-settings/` | Background menu (colours, file, bundled backdrops) and master volume |
@@ -35,7 +36,8 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Gotchas
 - Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
-- Stage markup: `#stage` (the view area; the stage's own UI: panel tabs, empty-stage card, perspective panel) > `#stage-scroll` > `#stage-content` (everything in stage px: canvas, aspect frame, and at run time the background, bg video, speech bubbles, edit overlays, perspective overlay). `main.js` hands `#stage-content` to the `SceneController` as its stage element. `#stage-content` is isolated (its own paint layer under the stage UI).
+- Stage markup: `#stage` (the view area; the stage's own UI: panel tabs, empty-stage card, perspective panel) > `#stage-scroll` > `#stage-content` (everything in stage px: canvas, aspect frame, and at run time the background, bg video, speech bubbles, edit overlays, perspective overlay). `main.js` hands `#stage-content` to the `SceneController` as its stage element. `#stage-content` is isolated (its own paint layer under the stage UI) and is what `view-zoom/` scales; convert pointer positions with `clientToStage`, never with raw client deltas.
+- Known runtime limit while zoomed (≠100%), to be fixed in `src/runtime/speech-bubble.js`: a speech bubble shown while zoomed measures its text with `getBoundingClientRect` (zoom× too wide/narrow), and its "Position on stage" drag handles move zoom× as fast as the pointer (raw `clientX` deltas). Bubble placement on the sprite stays aligned.
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
 - Electron does not support `window.prompt`; use HTML forms (`name-entry.js` for names).
 - Sub-modules export a `createX(deps)` factory and never import `main.js` or each other; they get getters or `shared` get/set accessors for state `main.js` owns, and other sub-modules' factory results. When two need each other, the one created first gets late-bound wrappers (`() => other.fn()`). Library boot steps run before any factory and are plain exported functions.
@@ -43,4 +45,4 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export, elements specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
+`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)

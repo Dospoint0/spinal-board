@@ -22,6 +22,7 @@ import { createSpriteKeys } from "./sprite-keys.js";
  *     scene: SceneController; scaleControl: the shared scale slider (../scale-control.js);
  *     getActiveSprite(); getPerspective(): the perspective tool or null (../guide-tools/);
  *     syncControlsToActive(): refresh the inspector after a drag or resize (../inspector/);
+ *     clientToStage(clientX, clientY): pointer -> stage px at any view zoom (../view-zoom/);
  *     elements: { stageContent (#stage-content: overlays go here), stageCanvas, editToggleBtn } }
  * Out: { pinSprite, updateEditOverlays, removeOverlay, setEditMode, isEditMode,
  *   setSpriteScale, handleSpriteKey, wireControls }

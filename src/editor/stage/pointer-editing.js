@@ -10,21 +10,24 @@
  *   The resize itself starts on an overlay handle (edit-overlays.js); this
  *   file continues it on pointermove and ends it on pointerup.
  *   A locked sprite can be selected, but no drag starts on it.
+ *   Pointer positions become stage px through ctx.clientToStage (view zoom and
+ *   scroll included), so drags move sprites by the same stage amount at any zoom.
  */
 
 /** In: ctx (stage context: scene, state, getPerspective, syncControlsToActive,
- *   elements.stageCanvas); parts (filled by stage.js; read when wiring).
+ *   clientToStage, elements.stageCanvas); parts (filled by stage.js; read when wiring).
  * Out: { wirePointerEditing }
  * Why: selection, click animations and drag/resize share the same pointer stream. */
 export function createPointerEditing(ctx, parts) {
-  const { scene, state, getPerspective, syncControlsToActive } = ctx;
+  const { scene, state, getPerspective, syncControlsToActive, clientToStage } = ctx;
   const { stageCanvas } = ctx.elements;
 
   /** In: none (parts are complete by now).
    * Out: no return value; adds pointerdown on the canvas and pointermove/up/cancel/blur on window.
    * Why: called from stage.js's wireControls at the old spot in wireEvents; keeps the
    *   original listener order (drag end before sprite release). In edit mode a locked
-   *   sprite (sprite.locked) is selected but no drag starts. */
+   *   sprite (sprite.locked) is selected but no drag starts. Every position and drag
+   *   distance is in stage px (clientToStage), whatever the view zoom. */
   function wirePointerEditing() {
     const { canvasSize, pinSprite, updateEditOverlays } = parts;
 
@@ -34,10 +37,8 @@ export function createPointerEditing(ctx, parts) {
     // contain the point (topmost wins).
     stageCanvas.addEventListener("pointerdown", (ev) => {
       if (ev.button !== 0) return; // left button / primary touch only
-      const rect = stageCanvas.getBoundingClientRect();
-      const x = ev.clientX - rect.left;
-      const y = ev.clientY - rect.top;
-      const sprite = scene.spriteAtPoint(x, y);
+      const p = clientToStage(ev.clientX, ev.clientY);
+      const sprite = scene.spriteAtPoint(p.x, p.y);
       if (!sprite) return;
       scene.activateSprite(sprite.id);
 
@@ -48,7 +49,7 @@ export function createPointerEditing(ctx, parts) {
         // explicit position) rather than shrinking when sprites are added.
         pinSprite(sprite);
         const cfg = sprite.model.layoutConfig;
-        const dragState = { sprite, sx: ev.clientX, sy: ev.clientY, startX: cfg.x, startY: cfg.y };
+        const dragState = { sprite, start: p, startX: cfg.x, startY: cfg.y };
         state.dragState = dragState;
         // Auto-sized sprites are dragged by their feet (size follows depth).
         const persp = getPerspective();
@@ -63,6 +64,7 @@ export function createPointerEditing(ctx, parts) {
       const { dragState, resizeState } = state;
       if (!dragState && !resizeState) return; // idle moves do no work
       const persp = getPerspective();
+      const p = clientToStage(ev.clientX, ev.clientY);
       if (dragState) {
         // The first actual move lifts the sprite to the top of the draw order
         // (unless the perspective stacks sprites by depth instead).
@@ -72,20 +74,20 @@ export function createPointerEditing(ctx, parts) {
         }
         const { w, h } = canvasSize();
         if (dragState.foot && persp?.isAutoFor(dragState.sprite)) {
-          persp.placeFeet(dragState.sprite, dragState.foot.x + ev.clientX - dragState.sx, dragState.foot.y + ev.clientY - dragState.sy);
+          persp.placeFeet(dragState.sprite, dragState.foot.x + p.x - dragState.start.x, dragState.foot.y + p.y - dragState.start.y);
           updateEditOverlays();
           return;
         }
         dragState.sprite.groundAnchor = null;
-        const dx = (ev.clientX - dragState.sx) / w;
-        const dy = (ev.clientY - dragState.sy) / h;
+        const dx = (p.x - dragState.start.x) / w;
+        const dy = (p.y - dragState.start.y) / h;
         dragState.sprite.model.layoutConfig.x = dragState.startX + dx;
         dragState.sprite.model.layoutConfig.y = dragState.startY + dy;
         scene.relayout();
         persp?.applyDepthOrder();
         updateEditOverlays();
       } else if (resizeState?.auto) {
-        const dist = Math.hypot(ev.clientX - resizeState.cx, ev.clientY - resizeState.cy) || 1;
+        const dist = Math.hypot(p.x - resizeState.cx, p.y - resizeState.cy) || 1;
         persp.setCharScale(resizeState.sprite, resizeState.startCharScale * (dist / resizeState.startDist), { persist: false });
         updateEditOverlays();
       } else if (resizeState) {
@@ -94,7 +96,7 @@ export function createPointerEditing(ctx, parts) {
         if (r) {
           const cx = (r.left + r.right) / 2;
           const cy = (r.top + r.bottom) / 2;
-          const dist = Math.hypot(ev.clientX - cx, ev.clientY - cy) || 1;
+          const dist = Math.hypot(p.x - cx, p.y - cy) || 1;
           const ratio = Math.min(5, Math.max(0.1, dist / resizeState.startDist));
           resizeState.sprite.model.layoutConfig.fw = resizeState.startFw * ratio;
           resizeState.sprite.model.layoutConfig.fh = resizeState.startFh * ratio;
