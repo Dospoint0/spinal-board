@@ -14,9 +14,9 @@
  *       assets/…   all non-audio asset files (skeletons, atlases, textures,
  *                  media, whole Live2D model folders)
  *       audio/…    per-asset audio files
- *   - the wallpaper runtime is the esbuild template bundle (dist/template/
- *     wallpaper.js) with the Spine runtimes it needs (they are our vendored
- *     runtimes — copied, never linked from the repo);
+ *   - the wallpaper runtime is the esbuild template bundle (prefer
+ *     dist/template-static/wallpaper.js) with vendored Spine runtimes selected
+ *     from the packaged sprite registry;
  *   - cubism/ ships EMPTY with instructions (the licensed Cubism runtime is
  *     user-provided, never distributed) — Live2D sprites degrade gracefully;
  *   - one folder, the managers' metadata, all pointing at index.html:
@@ -26,6 +26,28 @@
  *
  * The dev server exposes this as POST /api/export (see serve.mjs); the module
  * is also usable standalone.
+ *
+ * INDEX
+ *   envDir                 resolve a path override or use a repo-relative fallback
+ *   exportRootDir          resolve the configured export root
+ *   isAudioPath            check an asset path's extension
+ *   sanitizeSceneName      make a scene name safe as a folder name
+ *   remapUrl               map a library URL into assets/ or audio/
+ *   isDir                  check if a filesystem path is a directory
+ *   atlasPages             read texture page names from a Spine atlas
+ *   copyTree               copy a directory tree, skipping hidden entries
+ *   selectSpineRuntimes    select runtime basenames from the packaged registry
+ *   buildPackage           build and archive an offline wallpaper folder
+ *     queueCopy            copy one file and deduplicate its destination
+ *     queueFolderFiles     copy top-level files beside a library asset
+ *     planCharacter       register a sprite's character and copy its assets
+ *     treeBytes            total the non-hidden files in a directory tree
+ *   createZipOfDir         archive a folder's contents with the platform tool
+ *     q                    quote a path for PowerShell
+ *   runTool                run an archive command and collect output
+ *   countFiles             count files recursively in the export
+ *   escapeHtml             escape HTML text for the title
+ *   openInFileManager      request a folder open with the host file manager
  */
 import {
   copyFileSync,
@@ -66,6 +88,14 @@ export function exportRootDir() {
 
 const AUDIO_EXTS = new Set([".wav", ".mp3", ".ogg", ".m4a"]);
 const URL_KINDS = new Set(["image", "video", "gif", "live2d"]);
+const MEDIA_SPINE_RUNTIME = "spine-4.1.56";
+const ALL_SPINE_RUNTIMES = [
+  "spine-3.7.94",
+  "spine-3.8.95",
+  "spine-4.0.31",
+  MEDIA_SPINE_RUNTIME,
+  "spine-4.2.120",
+];
 
 export const isAudioPath = (p) =>
   AUDIO_EXTS.has(extname(String(p).split("?")[0]).toLowerCase());
@@ -120,18 +150,20 @@ function copyTree(srcDir, destDir) {
 }
 
 /**
- * Build one exported package folder.
- * @param {object} opts
- * @param {string} opts.name scene name (folder is sanitized)
- * @param {object} opts.scene the editor scene state (sprites/layers/bg/…)
- * @param {{ext:string,data:Buffer,video:boolean}|null} opts.bgFile optional
- *        background image/video bytes (the editor holds these in a blob that
- *        the server cannot otherwise see)
- * @param {string} [opts.contentDir]
- * @param {string} [opts.exportDir]
- * @returns {Promise<{name:string, folderName:string, folder:string,
- *            path:string, zip:string, files:number, bytes:number,
- *            zipBytes:number, sprites:number}>}
+ * In: packaged character entries, after unresolvable sprites are dropped.
+ * Out: basenames shared by runtime copies and HTML tags, or [] for no sprites.
+ * Why: Spine loads by skeleton version; media and Live2D compositing use Spine 4.1.56.
+ */
+function selectSpineRuntimes(characters) {
+  if (characters.some(({ kind }) => kind === "spine")) return ALL_SPINE_RUNTIMES;
+  return characters.length ? [MEDIA_SPINE_RUNTIME] : [];
+}
+
+/**
+ * In: scene name, editor state, optional bgFile ({ ext, data: Buffer, video }), contentDir and exportDir.
+ * Out: promise of { ok, name, folder, path, zip, files, bytes, zipBytes, sprites }.
+ * Why: the server and Electron need one offline package that wallpaper managers can import.
+ * Side effects / errors: replaces the named folder and ZIP; rejects on invalid scene or packaging errors.
  */
 export async function buildPackage(opts) {
   const { name, scene, bgFile = null } = opts;
@@ -151,7 +183,6 @@ export async function buildPackage(opts) {
 
   const copied = new Map(); // absolute library source or fixed bundle path -> package dest path
   const registry = new Map(); // charId -> packaged entry
-  let spineUsed = false;
   let bytes = 0;
 
   const queueCopy = (absSrc, packagePath) => {
@@ -183,7 +214,12 @@ export async function buildPackage(opts) {
     return out;
   };
 
-  /** Registry + copy plan for ONE sprite's character. Returns entry or null. */
+  /**
+   * In: one scene sprite.
+   * Out: a packaged character entry or null if unresolved.
+   * Why: deduplicate shared assets and bake the URLs the exported viewer will use.
+   * Side effects / errors: copies assets and adds resolved entries to the registry.
+   */
   const planCharacter = (sprite) => {
     const id = sprite.characterId;
     if (registry.has(id)) return registry.get(id);
@@ -195,7 +231,6 @@ export async function buildPackage(opts) {
         }
       }
       const entry = { ...bundled.entry, audio: [] };
-      spineUsed = true;
       registry.set(id, entry);
       return entry;
     }
@@ -206,7 +241,6 @@ export async function buildPackage(opts) {
     let entry;
 
     if (kind === "spine") {
-      spineUsed = true;
       const variant =
         char.variants && sprite.variant && char.variants[sprite.variant]
           ? sprite.variant
@@ -309,34 +343,7 @@ export async function buildPackage(opts) {
     bgState.mode = "transparent";
   }
 
-  // ---- Runtime (Spine runtimes are ours; copy when the scene uses Spine) --
-  // Every supported runtime is copied (3.7.94/3.8.95/4.0.31/4.1.56/4.2.120) —
-  // the bundled wallpaper runtime picks the right one from each skeleton's
-  // version header at load time, mirroring the editor.
-  const spineScripts = [];
-  if (spineUsed) {
-    for (const file of [
-      "spine-3.7.94",
-      "spine-3.8.95",
-      "spine-4.0.31",
-      "spine-4.1.56",
-      "spine-4.2.120",
-    ]) {
-      const src = join(ROOT, "vendor", file, "spine-webgl.global.js");
-      const dest = join(folder, "runtime", `${file}.js`);
-      copyFileSync(src, dest);
-      bytes += statSync(src).size;
-      spineScripts.push(`${file}.js`);
-      const lic = join(ROOT, "vendor", file, "LICENSE");
-      if (existsSync(lic)) {
-        const ldest = join(folder, "runtime", `${file}.LICENSE.txt`);
-        copyFileSync(lic, ldest);
-        bytes += statSync(lic).size;
-      }
-    }
-  }
-
-  // ---- Packaged scene JSON ---------------------------------------------
+  // ---- Packaged scene --------------------------------------------------
   const baked = {
     name: folderName,
     characters: [...registry.values()],
@@ -347,8 +354,18 @@ export async function buildPackage(opts) {
     },
   };
 
-  const bakedJson = JSON.stringify(baked);
-  bytes += bakedJson.length;
+  // ---- Runtime --------------------------------------------------------
+  const spineRuntimes = selectSpineRuntimes(baked.characters);
+  for (const runtime of spineRuntimes) {
+    const src = join(ROOT, "vendor", runtime, "spine-webgl.global.js");
+    copyFileSync(src, join(folder, "runtime", `${runtime}.js`));
+    bytes += statSync(src).size;
+    const license = join(ROOT, "vendor", runtime, "LICENSE");
+    if (existsSync(license)) {
+      copyFileSync(license, join(folder, "runtime", `${runtime}.LICENSE.txt`));
+      bytes += statSync(license).size;
+    }
+  }
 
   // ---- index.html (canonical entry, scene baked inline) ------------------
   // index.html is the ONE entry the managers load (Wallpaper Engine via
@@ -356,9 +373,12 @@ export async function buildPackage(opts) {
   // detection; Lively auto-detects the same folder on import and writes its
   // own LivelyInfo.json, so this package ships no Lively metadata file).
   // Relative wallpaper.js / runtime/* script paths stay unchanged.
-  const scriptTags = spineScripts
-    .map((s) => `  <script src="runtime/${s}"></script>`)
+  const scriptTags = spineRuntimes
+    .map((runtime) => `  <script src="runtime/${runtime}.js"></script>`)
     .join("\n");
+  // Escape '<' for the HTML script context without changing the parsed scene.
+  const bakedJson = JSON.stringify(baked).replace(/</g, "\\u003c");
+  bytes += bakedJson.length;
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -366,9 +386,6 @@ export async function buildPackage(opts) {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${escapeHtml(folderName)}</title>
   <link rel="stylesheet" href="style.css" />
-  <!-- Vendored Spine runtimes (3.7.x + 3.8.x + 4.0.x + 4.1.x, namespaced
-       globals; the bundle dispatches by skeleton version header). Copied
-       only when the scene uses Spine. -->
 ${scriptTags}
 </head>
 <body class="wallpaper">

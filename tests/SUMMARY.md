@@ -14,7 +14,9 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/helpers.js` | Editor boot, stage diagnostics and interaction helpers shared by browser specs |
 | `e2e/library.spec.js`, `e2e/browser.spec.js`, `e2e/content-folder.spec.js` | Scanner, picker, browser folder access and local-server library behavior |
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
-| `e2e/*.spec.js` | Remaining tests named by feature, including perspective, scene persistence, export and desktop startup |
+| `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js` | Pixel edit-list unit tests and editor PNG replay across scene import, reload and fallback |
+| `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline replay of edited PNG-only scenes |
+| `e2e/*.spec.js` | Remaining tests named by feature, including perspective, scene persistence and desktop startup |
 
 ## Depends on
 Built editor and wallpaper bundles, the local server, `scripts/fetch-fixtures.mjs`, and the public interfaces tested by individual specs.

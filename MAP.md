@@ -18,7 +18,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 ## Modules
 | Folder | Responsible for | Depends on |
 |---|---|---|
-| `src/runtime/` | Scene playback, model rendering, voice audio, speech bubbles | Vendored Spine runtimes, optional Cubism |
+| `src/runtime/` | Scene playback, model rendering, saved PNG edit replay, voice audio, speech bubbles | `src/pixel-editing/`, vendored Spine runtimes, optional Cubism |
 | `src/library/` | Available models/media: folder scanning, bundled assets, manifest | `src/runtime/` |
 | `src/guides/` | DOM-free perspective solving, auto-sizing, depth order, guide settings, geometry and empty-backdrop presets | none |
 | `src/drawing/` | DOM-free hitbox polygons, thick strokes, simplification, smoothing, hit-testing and bone-space transforms | none |
@@ -37,7 +37,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Image edit-list format and replay -> `src/pixel-editing/SUMMARY.md`
 - Perspective maths, auto-sizing, depth order, presets -> `src/guides/SUMMARY.md`; library scanning -> `src/library/SUMMARY.md`
 - Exported wallpaper behavior -> `src/wallpaper/SUMMARY.md`, `src/export/SUMMARY.md`
-- Local API or desktop startup -> `scripts/serve.mjs` or `electron/main.cjs`
+- Local API, server export or build tooling -> `scripts/SUMMARY.md`; desktop startup -> `electron/main.cjs`
 - Verify editor behavior -> `tests/SUMMARY.md`, then `tests/e2e/` (specs named by feature)
 - Review migration and TODO status -> `BACKLOG.md`
 

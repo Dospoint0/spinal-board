@@ -5,7 +5,8 @@
  *   loadImageElement / loadVideoElement   decode media or reject with typed errors
  *   SpineModel   load and render one Spine, Live2D or media sprite
  *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
- *                  load paths; report progress and errors via onStatus
+ *                  load paths; still images may replay saved PNG edits before upload
+ *     _initStillImage   internal: initialise image texture and bounds, falling back to decoded source
  *     _setStatus   internal: forward one status object to onStatus
  *     _loadTextures   internal: load Spine atlas page textures
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
@@ -50,6 +51,7 @@ import {
 } from "./runtime-loader.js";
 import { parseGIF, decompressFrames } from "gifuct-js";
 import { Live2DModel } from "./live2d.js";
+import { isPngAsset, replayPngEdits } from "./png-replay.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -311,14 +313,14 @@ export class SpineModel {
   }
 
   /**
-   * In:   url of a plain image (png/jpg/webp/gif).
+   * In:   logical image URL and optional normalised PNG edit list.
    * Out:  Promise resolved once loaded as kind "image" (or superseded); status
    *       objects: loading/preparing/loaded (kind "image", loaded has url) or typed error.
-   * Why:  a single-region skeleton lets camera fit, hit-testing, mirror, tint,
-   *       opacity and layers work unchanged.
+   * Why:  edited pixels use the same skeleton as the original, so fit, mirror,
+   *       hit-testing, tint, opacity and layers work unchanged.
    * Side effects / errors: replaces the current model; rejects on load errors.
    */
-  async loadImageAsset(url) {
+  async loadImageAsset(url, imageEdits) {
     const token = ++this._loadToken;
     this._setStatus({ code: "loading", kind: "image" });
     try {
@@ -330,8 +332,10 @@ export class SpineModel {
       this.runtimeName = "4.1.56";
       this.kind = "image";
       this._setStatus({ code: "preparing", kind: "image" });
-      this._initFromImageLike(img, img.naturalWidth, img.naturalHeight);
-      this._uploadTexturePremultiplied(this.texture, img);
+      const edited = imageEdits?.ops?.length && isPngAsset(url)
+        ? replayPngEdits(img, imageEdits, this.gl)
+        : null;
+      this._initStillImage(img, edited);
       this._setStatus({ code: "loaded", kind: "image", url });
       this.onAnimationsChanged?.(this.animationNames, null);
       this.loadId++;
@@ -528,6 +532,28 @@ export class SpineModel {
     const img = ctx.createImageData(w, h);
     img.data.set(patch);
     ctx.putImageData(img, d.left || 0, d.top || 0);
+  }
+
+  /** In: decoded original image and an optional canvas with replayed pixels.
+   * Out: none; installs a still-image texture and skeleton at the chosen dimensions.
+   * Why: a browser upload failure on edited pixels must not block the original load. */
+  _initStillImage(original, edited) {
+    if (edited) {
+      try {
+        this._initFromImageLike(edited, edited.width, edited.height);
+        this._uploadTexturePremultiplied(this.texture, edited);
+        return;
+      } catch {
+        const { runtime, runtimeName } = this;
+        this._disposeModel();
+        this.runtime = runtime;
+        this.runtimeName = runtimeName;
+        this.kind = "image";
+        edited.width = 0;
+      }
+    }
+    this._initFromImageLike(original, original.naturalWidth, original.naturalHeight);
+    this._uploadTexturePremultiplied(this.texture, original);
   }
 
   /**

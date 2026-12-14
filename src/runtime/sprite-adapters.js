@@ -29,8 +29,11 @@ const URL_KINDS = new Set(["image", "video", "gif", "live2d"]);
 export const SpriteAdapters = {
   image: {
     kind: "image",
-    load(model, url) {
-      return model.loadImageAsset(url);
+    /** In: model, logical asset URL, optional normalised image edit list.
+     * Out: image loader's promise.
+     * Why: only still-image sprites can request PNG replay. */
+    load(model, url, imageEdits) {
+      return model.loadImageAsset(url, imageEdits);
     },
   },
   video: {
@@ -67,13 +70,13 @@ export function adapterForKind(kind) {
   return SpriteAdapters[kind] ?? null;
 }
 
-/** Load a media asset (image/gif/video) into a model through its adapter.
- *  Returns the adapter's promise; spine loading is handled by the caller
- *  (it needs the variant entry). */
-export function loadSpriteMedia(model, kind, url) {
+/** In: model, media kind, logical asset URL, optional normalised PNG edits.
+ * Out: adapter's promise, or a resolved promise for absent/unsupported media.
+ * Why: each media kind uses the same scene load path; Spine needs its variant entry instead. */
+export function loadSpriteMedia(model, kind, url, imageEdits) {
   const adapter = adapterForKind(kind);
   if (!adapter || !adapter.load || typeof url !== "string") {
     return Promise.resolve();
   }
-  return adapter.load(model, url);
+  return adapter.load(model, url, imageEdits);
 }

@@ -1,9 +1,39 @@
+/**
+ * browser-export.js: collect the scene and its dependencies into a wallpaper ZIP.
+ *
+ * INDEX
+ *   EMPTY_ASSETS.get                    return no file when no library is provided
+ *   EMPTY_ASSETS.paths                  list no paths when no library is provided
+ *   isAudio                             identify supported audio extensions
+ *   baseName                            extract a filename
+ *   directory                           extract the parent directory prefix
+ *   urlPath                             encode path segments for a URL
+ *   assetPath                           choose the audio or assets archive path
+ *   isVisible                           detect paths with no hidden segments
+ *   sceneName                           sanitize the package name
+ *   normalizedRelative                  resolve a safe relative asset path
+ *   decodedPath                         decode asset paths without changing their structure
+ *   relativePath                        compute an encoded path between archive files
+ *   fetchStatic                         fetch an export dependency from the current site
+ *   indexHtml                           bake scene data and runtime scripts into the entry page
+ *   exportBrowserWallpaper              package the scene, assets and runtimes
+ *     putText                           store a text file in the package
+ *     putJson                           serialize a JSON file into the package
+ *     lookup                            resolve a provider file path
+ *     fromLibrary                       resolve a manifest URL to a provider file
+ *     copy                              include a provider file and return its archive URL
+ *     prepareAtlas                      package a Spine atlas and its textures
+ *     prepareLive2D                     package a Live2D model and its dependencies
+ *       rewrite                         copy and rebase a model file reference
+ *     prepareAudio                      package audio for a character
+ */
 import { listAudioUploads } from "../runtime/audio.js";
 import { isSafeArchivePath, storedZip } from "./browser-export-zip.js";
 import { bundledWallpaperAsset } from "../library/bundled-library.js";
 import { bubbleFontFiles, EXPORT_FONT_DIR } from "../runtime/bubble-config.js";
 
-const SPINE_VERSIONS = ["3.7.94", "3.8.95", "4.0.31", "4.1.56", "4.2.120"];
+const COMPOSITOR_SPINE_VERSION = "4.1.56";
+const SPINE_VERSIONS = ["3.7.94", "3.8.95", "4.0.31", COMPOSITOR_SPINE_VERSION, "4.2.120"];
 const URL_KINDS = new Set(["image", "video", "gif", "live2d"]);
 const EMPTY_ASSETS = { get: () => undefined, paths: () => [] };
 const isAudio = (path) => /\.(wav|mp3|ogg|m4a)$/i.test(path);
@@ -63,13 +93,19 @@ function fetchStatic(path) {
   });
 }
 
-function indexHtml(template, baked, spine) {
+/**
+ * In: live wallpaper HTML template, baked package data, and packaged Spine versions.
+ * Out: standalone wallpaper entry page with embedded scene data and local scripts.
+ * Why: the package must load only the runtime files it ships.
+ * Side effects / errors: throws if the template lacks the expected live entry script.
+ */
+function indexHtml(template, baked, spineVersions) {
   const liveScript = /<script\s+type="module"\s+src="dist\/template\/wallpaper\.js"><\/script>/;
   if (!liveScript.test(template)) throw new Error("Wallpaper export template is incompatible");
   // Script raw text isn't HTML entity-decoded. A JSON escape keeps all input
   // intact (including a literal </script>) without letting it end the tag.
   const json = JSON.stringify(baked).replace(/</g, "\\u003c");
-  const scripts = spine ? SPINE_VERSIONS.map((v) => `<script src="runtime/spine-${v}.js"></script>`).join("\n  ") : "";
+  const scripts = spineVersions.map((v) => `<script src="runtime/spine-${v}.js"></script>`).join("\n  ");
   return template
     .replace(/<!--[^]*?-->/g, "") // Drop the live template's editor/storage instructions.
     .replace(/<title>[^<]*<\/title>/, () => `<title>${baked.name}</title>`)
@@ -91,9 +127,10 @@ Cubism 2 models (model.json/.moc) are not supported.
 `;
 
 /**
- * Build the browser library's equivalent of a desktop wallpaper package. The
- * provider stores unprefixed, unescaped filenames; manifest URLs begin with
- * library/. Returns a ZIP Blob + download metadata; does not start a download.
+ * In: package name, scene, optional backdrop, manifest (`library/` URLs), and provider (unprefixed, unescaped paths).
+ * Out: ZIP Blob and download metadata; does not start a download.
+ * Why: a standalone wallpaper needs the scene, its packaged assets, and their playback runtimes.
+ * Side effects / errors: reads static resources and available audio uploads; rejects on packaging failure.
  */
 export async function exportBrowserWallpaper({ name, scene, bgFile = null, characters = [], assets = EMPTY_ASSETS }) {
   if (!Array.isArray(scene?.sprites)) throw new Error("export needs a scene state with a sprites array");
@@ -304,18 +341,20 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
   const fonts = await Promise.all(fontFiles.map(async (file) => (await fetchStatic(`assets/fonts/${file}`)).blob()));
   fontFiles.forEach((file, i) => files.set(`${EXPORT_FONT_DIR}${file}`, fonts[i]));
 
-  const spine = [...registry.values()].some((entry) => entry.kind === "spine");
+  const baked = { name: folderName, characters: [...registry.values()], state: { ...scene, bg, sprites } };
+  // Media sprites use Spine's WebGL compositor even without a Spine model.
+  const spineVersions = baked.characters.some((entry) => entry.kind === "spine") ? SPINE_VERSIONS
+    : baked.characters.length ? [COMPOSITOR_SPINE_VERSION] : [];
   const [template, css, runtime, ...spineFiles] = await Promise.all([
     fetchStatic("wallpaper.html").then((res) => res.text()),
     fetchStatic("style.css").then((res) => res.blob()),
     fetchStatic("dist/template-static/wallpaper.js").then((res) => res.blob()),
-    ...(spine ? SPINE_VERSIONS.flatMap((version) => [
+    ...spineVersions.flatMap((version) => [
       [`runtime/spine-${version}.js`, `vendor/spine-${version}/spine-webgl.global.js`],
       [`runtime/spine-${version}.LICENSE.txt`, `vendor/spine-${version}/LICENSE`],
-    ]).map(async ([dest, src]) => [dest, await (await fetchStatic(src)).blob()]) : []),
+    ]).map(async ([dest, src]) => [dest, await (await fetchStatic(src)).blob()]),
   ]);
-  const baked = { name: folderName, characters: [...registry.values()], state: { ...scene, bg, sprites } };
-  putText("index.html", indexHtml(template, baked, spine));
+  putText("index.html", indexHtml(template, baked, spineVersions));
   files.set("style.css", new Blob([css, "\nbody.wallpaper #stage-canvas { touch-action: none; }\n"]));
   files.set("wallpaper.js", runtime);
   for (const [path, blob] of spineFiles) files.set(path, blob);

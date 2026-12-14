@@ -31,6 +31,7 @@ import { assetUrl } from "./asset-source.js";
  *   defaultVariant                default variant of a character
  *   partNameList, withPartName    internal: clean / edit saved part-name lists
  *   savedMirrorX                  internal: saved <-> live layout x of a mirrored sprite
+ *   normaliseSpriteImageEdits     internal: keep nonempty, valid edits in a detached copy
  *   SceneController               the scene runtime (sections below)
  *     on / off / emit                         events
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
@@ -60,6 +61,8 @@ import { assetUrl } from "./asset-source.js";
 import { SpineModel, StageRenderer } from "./spine-player.js";
 import { AudioCatalog } from "./audio.js";
 import { classifyCharacter, loadSpriteMedia } from "./sprite-adapters.js";
+import { isPngAsset } from "./png-replay.js";
+import { normaliseEdits } from "../pixel-editing/edit-list.js";
 import { normaliseBubble } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
 
@@ -119,11 +122,23 @@ function savedMirrorX(x, mirror) {
   return x != null && mirror ? 1 - x : x;
 }
 
+/** In: raw scene imageEdits for a PNG sprite.
+ * Out: a fresh nonempty edit list, or undefined to omit the field.
+ * Why: persisted edits belong to the sprite even when its pixels cannot be replayed. */
+function normaliseSpriteImageEdits(raw) {
+  if (raw == null) return undefined;
+  const edits = normaliseEdits(raw);
+  return edits.ops.length ? edits : undefined;
+}
+
 const STAGE_KEY = "spineViewer.stage";
 const BG_KEY = "spineViewer.bg";
 const BG_DB = "spine-viewer-bg";
 const BG_DB_STORE = "images";
 const BG_DB_KEY = "current";
+
+// An in-place character swap keeps the sprite record, but its pixels use a different source.
+const imageEditsOwners = new WeakMap();
 
 export class SceneController {
   /**
@@ -251,8 +266,8 @@ export class SceneController {
    *       settings is a serialised sprite (see serializeSprite) to restore.
    * Out:  the new sprite record, or null (unknown id or MAX_SPRITES reached).
    * Why:  single entry point for adding and restoring sprites, so every saved
-   *       field (layout, colour, audio, flags...) is read in one place; a
-   *       mirrored sprite's saved x is converted to the on-screen centre here.
+   *       field (including PNG edits) is read in one place; a mirrored
+   *       sprite's saved x is converted to the on-screen centre here.
    * Side effects: starts loading the model and audio; emits spriteAdded; persists.
    */
   addSprite(characterId, opts = {}) {
@@ -264,6 +279,9 @@ export class SceneController {
     // Media custom assets (image/gif/video) keep their own kind; everything
     // else (including custom .skel) is a spine character. See sprite-adapters.
     const kind = classifyCharacter(character);
+    const imageEdits = kind === "image" && isPngAsset(character.url)
+      ? normaliseSpriteImageEdits(settings?.imageEdits)
+      : undefined;
     const id = `sprite-${++this.spriteSeq}`;
     const model = new SpineModel();
     const sprite = {
@@ -271,6 +289,7 @@ export class SceneController {
       model,
       characterId,
       kind,
+      ...(imageEdits ? { imageEdits } : {}),
       variant:
         kind === "spine"
           ? settings && character.variants[settings.variant]
@@ -341,6 +360,7 @@ export class SceneController {
       status: null,
       settings,
     };
+    if (imageEdits) imageEditsOwners.set(sprite, characterId);
     // Edit layout (position is a fraction of the canvas). Every sprite ends
     // up with an explicit x/y/fw/fh (the stage freezes a default centred fit
     // into fractions the first time it is laid out); sprites never auto
@@ -449,26 +469,26 @@ export class SceneController {
   /**
    * In:   sprite record (model already created by addSprite).
    * Out:  Promise resolved when loading ends; never rejects.
-   * Why:  media kinds load through their adapter, Spine through the variant
+   * Why:  media and PNG replay go through the adapter, Spine through the variant
    *       entry; a missing variant reports status { code: "variantMissing" }.
    * Side effects: emits progress/errors and "animationsChanged" via the model callbacks.
    */
   async loadSprite(sprite) {
     // Media custom assets load through their kind's adapter; spine sprites
     // load a skeleton via the character's variant entry.
-    const kind = classifyCharacter(this.charactersById.get(sprite.characterId));
+    const character = this.charactersById.get(sprite.characterId);
+    const kind = classifyCharacter(character);
     if (kind !== "spine") {
-      const entry = this.charactersById.get(sprite.characterId);
-      if (!entry || !entry.url) return;
+      if (!character?.url) return;
+      const imageEdits = imageEditsOwners.get(sprite) === sprite.characterId ? sprite.imageEdits : undefined;
       try {
-        await loadSpriteMedia(sprite.model, kind, entry.url);
+        await loadSpriteMedia(sprite.model, kind, character.url, imageEdits);
         this.stageRenderer.resize();
       } catch {
         // player.load already surfaced the error via onStatus.
       }
       return;
     }
-    const character = this.charactersById.get(sprite.characterId);
     const entry = character?.variants?.[sprite.variant];
     if (!entry) {
       sprite.model.onStatus({ code: "variantMissing", variant: sprite.variant, characterId: sprite.characterId });
@@ -962,15 +982,18 @@ export class SceneController {
   /**
    * In:   s (sprite record).
    * Out:  plain JSON-safe settings object that addSprite can restore.
-   * Why:  one format for localStorage, scenes and exports; optional fields
-   *       (audioSnippet, bubble, flags...) are undefined when unset so older
-   *       files serialise exactly as before. A mirrored sprite's x is written
-   *       in the saved form (reflected fraction, see savedMirrorX).
+   * Why:  one format for localStorage, scenes and exports. Save PNG edit lists
+   *       independently of the load result, and omit them when unset. A mirrored
+   *       sprite's x is written in the saved form (see savedMirrorX).
    */
   serializeSprite(s) {
+    const imageEdits = imageEditsOwners.get(s) === s.characterId
+      ? normaliseSpriteImageEdits(s.imageEdits)
+      : undefined;
     return {
       characterId: s.characterId,
       kind: s.kind,
+      ...(imageEdits ? { imageEdits } : {}),
       variant: s.variant,
       animation: s.model.currentAnimation,
       clickAnimation: s.clickAnimation,

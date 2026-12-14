@@ -16,6 +16,7 @@ How it works: the editor lazy-loads `exportBrowserWallpaper`, which gathers the 
 `src/runtime/` (audio uploads, bubble fonts), `src/library/` (bundled assets).
 
 ## Gotchas
+- The final packaged registry drives both the HTML's Spine script tags and the ZIP's runtimes and licenses: all versions for any Spine entry, only 4.1.56 for media-only compositing (PNG, GIF, video, Live2D), and none for an empty registry.
 - The ZIP writer has no compression and no ZIP64; it keeps input Blobs and reads them in chunks for CRC-32.
 
 ## Tests

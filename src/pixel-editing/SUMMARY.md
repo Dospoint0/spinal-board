@@ -1,7 +1,7 @@
 # src/pixel-editing/
 Responsible for: validating a replayable image edit list and applying it to RGBA pixels.
 Not responsible for: UI, pointer input, image decoding, scene storage, asset writes or hitbox shapes (`src/drawing/`).
-How it works: `normaliseEdits` keeps valid operations in order. `applyEdits` replays them against a source buffer and returns a new image plus any operations it could not apply. No scene or UI integration yet.
+How it works: `normaliseEdits` keeps valid operations in order. `applyEdits` replays them against a source buffer and returns a new image plus any operations it could not apply. The runtime calls both for saved PNG sprites; no editor controls yet.
 
 ## Public interface (other modules may call only these)
 - `edit-list.js`: `normaliseEdits(raw) -> { v: 1, ops }`; `applyEdits(image, edits) -> { image, skipped }`.

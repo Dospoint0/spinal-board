@@ -9,7 +9,13 @@ Answered 2026-12-14: the standalone viewer is the asset configurer on its own pa
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them. The remaining UI design questions are below.
 
 ### Design input still needed (layout direction given 2026-12-14; details per section)
-Direction: Photoshop locations first, Blender where Photoshop has no default; scenes and library picker top left; guides and overall zoom in a bottom-left strip whose button pops out the guides panel; asset configurer mode swaps the right-side tools and shows only the asset. Still needed when each section is built: which controls each section shows and their order (D1 guides panel, D2 quick-edit/properties, D3 layers/elements rows with visibility, lock and edit buttons, D4 asset configurer tools, D5 animation authoring). B-021 libraries are approved; PNG tool placement and interaction still need D4. Hitbox smoothing is optional while Alt is held, with that shortcut shown in a tooltip.
+Direction already given: Photoshop locations first, Blender where Photoshop has no default; scenes and library picker top left; guides and overall zoom in a bottom-left strip whose button pops out the guides panel; asset configurer mode swaps the right-side tools and shows only the asset.
+
+- **D1 — Guides:** Which perspective and aspect-ratio controls appear in the pop-out panel, in what order? What else belongs beside zoom in the bottom strip?
+- **D2 — Quick edit / properties:** Which controls go in each section, and in what order? What should each show with no selection or a locked sprite?
+- **D3 — Layers / elements:** What information should layer, sprite and model-part rows show, and what is the order of visibility, lock and edit actions where applicable?
+- **D4 — Asset configurer:** How does the standalone page receive its first asset? Which Spine and PNG tools appear on the right, in what order, and what happens to unsaved edits on embedded exit? Both embedded entry points and the B-021 library options are already approved.
+- **D5 — Animation authoring:** What controls and order should the first release use for sequences, the default action, assigning actions to hitboxes and Spine part toggles? Optional Alt smoothing with a tooltip is already approved.
 
 ### Decision needed: How should `.spinal.json` represent animation actions?
 Context: The companion filename, contents and bone-local hitbox shape formats are approved. B-022 still needs the on-disk contract that B-009 will author and runtime will read; committing a schema would make that contract durable.
@@ -30,7 +36,13 @@ Work done meanwhile: a scanner compatibility test covers companions beside JSON,
 
 ## Ready
 
-None.
+### B-028: Regression test for PNG edits after a character swap
+From: found by agent (B-021b).
+Type: improvement | Status: ready | Size: S
+Modules: `tests/` (`png-replay.spec.js`)
+What: the runtime ties each restored `imageEdits` list to the character it was loaded with, so the Character button cannot apply a crop to a replacement asset or save it under another id. Nothing tests this yet. Route: `#character-btn`, picker search, `img01.png` from the stress fixtures.
+Done when: after swapping an edited PNG sprite to another PNG, the new asset draws at its source size and the scene file has no `imageEdits`; swapping back restores the edits while the page stays open.
+Needs: nothing | Depends on: B-021b (done).
 
 ## In progress
 
@@ -62,6 +74,7 @@ From: owner answer 2026-12-14.
 Type: feature | Status: needs-design | Size: L
 Modules: `src/pixel-editing/` (B-021a), `src/runtime/` (per-sprite replay), asset configurer UI
 What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill and colour key. Edits are per-sprite replayable scene settings by default, with an option (with warning) to save to file.
+Done so far: B-021a (pure edit-list core) and B-021b (scene storage and replay in the editor and wallpapers). Remaining: authoring controls, brush/eraser and non-nearest resize (browser libraries), saving to file.
 Needs: D4 for UI and tool interactions. Approved library list in `MAP.md`; no new dependencies installed. | Depends on: B-022 for saving to file
 
 ### B-006: Define guide and quick-edit sections
@@ -105,6 +118,19 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Needs: D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-021b: Replay saved PNG edits on load
+From: B-021 (owner-approved per-sprite edit lists).
+Type: feature | Status: done | Size: M
+Changed: PNG sprites accept an optional `imageEdits` list (`{ v: 1, ops }`, normalised by `src/pixel-editing/`) that is replayed once from the decoded original in the editor and in wallpapers (`src/runtime/png-replay.js`). Source files and URLs are unchanged. Valid lists persist even when replay is skipped, including unsupported resize methods. Lists are omitted for non-PNG, empty or unknown-version input and are tied to the sprite's original character. Replay limits: 4096 px per side, 4,194,304 px total, a weighted work budget and `MAX_TEXTURE_SIZE`; above these, or without a 2D canvas, the original image loads. No authoring UI (waits on D4).
+Checked 2026-12-14: `png-replay.spec.js` covers independent replay of one PNG by three sprites across import and reload, invalid/non-PNG lists and unavailable canvas. Server and browser offline-export tests check baked edits and rendered aspect. Full Chromium + Electron suite: 137 passed.
+
+### B-027: Include the renderer in media-only wallpaper exports
+From: found by agent while testing B-021b.
+Type: bug | Status: done | Size: S
+Root cause: both packagers copied Spine runtimes only when a Spine model was exported, but still images, GIF, video and Live2D draw through the Spine 4.1 compositor. A PNG-only wallpaper therefore drew nothing.
+Changed: the final packaged registry picks runtimes for both script tags and copied files: all versions with any Spine model, only 4.1.56 for media-only scenes, and none for empty scenes. The server exporter also now escapes `<` in inline scene JSON, as the browser exporter already did.
+Checked 2026-12-14: Node smokes in both modules failed before and passed after (PNG, GIF/video, Live2D, mixed, empty). The two PNG-only offline Playwright tests are kept as regressions. Full suite: 137 passed. `scripts/SUMMARY.md` added.
 
 ### B-023: Move runtime load error wording to the editor
 From: found by agent (B-018).
