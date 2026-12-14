@@ -1,10 +1,13 @@
 /**
  * appearance-controls.js: the inspector's size and appearance section (scale,
- * opacity, tint, brightness, RGB balance, mirror) for the active sprite.
+ * opacity, tint, blend mode, rotation, brightness, RGB balance, mirror) for the
+ * active sprite.
  *
  * INDEX
  *   createAppearanceControls   build this part from the inspector context
  *   syncAppearanceControls     show a sprite's scale and appearance settings
+ *   showRotation               show an angle on the rotation slider and number
+ *   applyRotation              rotate the active sprite (lock-aware) from either input
  *   wireAppearanceControls     connect the appearance controls' listeners
  */
 
@@ -18,10 +21,31 @@ export function createAppearanceControls(ctx) {
   const {
     opacityRange, opacityValue, tintColor, mirrorCheck, brightnessRange, brightnessValue,
     colorRRange, colorRValue, colorGRange, colorGValue, colorBRange, colorBValue,
+    blendSelect, rotationRange, rotationNumber,
   } = ctx.elements;
 
+  /** In: degrees. Out: none; sets both rotation inputs (whole degrees).
+   * Why: the slider and the number always show the same angle. */
+  function showRotation(degrees) {
+    const deg = Math.round(degrees ?? 0);
+    rotationRange.value = String(deg);
+    if (document.activeElement !== rotationNumber) rotationNumber.value = String(deg);
+  }
+
+  /** In: raw input value (string). Out: none.
+   * Why: B-031b; the runtime refuses locked sprites, so a refused edit shows the real
+   *   angle again (same rule as the scale control). */
+  function applyRotation(raw) {
+    const sprite = getActiveSprite();
+    const degrees = Number(raw);
+    if (!sprite || raw === "" || !Number.isFinite(degrees)) return;
+    if (!scene.setSpriteRotation(sprite.id, degrees)) showRotation(sprite.model.rotation);
+    updateEditOverlays();
+  }
+
   /** In: sprite (the active scene sprite).
-   * Out: no return value; sets the scale, opacity, tint, brightness, RGB and mirror controls.
+   * Out: no return value; sets the scale, opacity, tint, blend, rotation, brightness, RGB
+   *   and mirror controls.
    * Why: with perspective auto-sizing, the scale inputs show the character scale instead. */
   function syncAppearanceControls(sprite) {
     const persp = getPerspective();
@@ -46,10 +70,13 @@ export function createAppearanceControls(ctx) {
     setChannel(colorBRange, colorBValue, "b");
     mirrorCheck.disabled = false;
     mirrorCheck.checked = !!sprite.model.mirror;
+    blendSelect.value = sprite.model.blendMode ?? "normal";
+    showRotation(sprite.model.rotation);
   }
 
   /** In: none (uses ctx.elements).
-   * Out: no return value; adds the opacity, scale, tint, brightness, RGB and mirror listeners.
+   * Out: no return value; adds the opacity, scale, tint, blend, rotation, brightness, RGB
+   *   and mirror listeners.
    * Why: each change recolours, refits or mirrors the active sprite and is persisted with the
    *   stage; mirroring keeps the box in place and the ground anchor (B-025), locked or not. */
   function wireAppearanceControls() {
@@ -96,6 +123,19 @@ export function createAppearanceControls(ctx) {
     wireChannel(colorRRange, colorRValue, "r");
     wireChannel(colorGRange, colorGValue, "g");
     wireChannel(colorBRange, colorBValue, "b");
+
+    // Blend mode (B-032b): the runtime switches the backdrop path when needed.
+    blendSelect.addEventListener("change", () => {
+      const sprite = getActiveSprite();
+      if (sprite) scene.setSpriteBlendMode(sprite.id, blendSelect.value);
+    });
+
+    // Rotation (B-031b): slider while dragging, number on commit.
+    rotationRange.addEventListener("input", () => {
+      rotationNumber.value = rotationRange.value;
+      applyRotation(rotationRange.value);
+    });
+    rotationNumber.addEventListener("change", () => applyRotation(rotationNumber.value));
 
     // Mirror flips the sprite about its own centre (B-025): its box, size and
     // perspective floor anchor stay as they are, so nothing is re-sized here.

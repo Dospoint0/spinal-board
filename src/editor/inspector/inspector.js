@@ -16,6 +16,7 @@ import { createAppearanceControls } from "./appearance-controls.js";
 import { createAudioPanel } from "./audio-panel.js";
 import { createSnippetControls } from "./snippet-controls.js";
 import { createBubbleControls } from "./bubble-controls.js";
+import { createLookControls } from "./look-controls.js";
 
 /** In: deps {
  *     scene: SceneController; charactersById: its live id -> character Map;
@@ -25,6 +26,7 @@ import { createBubbleControls } from "./bubble-controls.js";
  *     setSpriteScale(scale), updateEditOverlays(): stage editing (../stage/);
  *     populateLayerSelect(): layers (../layers/); setPreview(on): editor chrome (../chrome/);
  *     statusText(status): runtime status object -> status line text (../status-text.js);
+ *     autoMatchSprite(id) (optional): one-shot Scene look auto-match (B-037);
  *     elements: inspector nodes keyed by their main.js names (see main.js) }
  * Out: { syncControlsToActive, onActiveAnimationsChanged, populateBubbleBones,
  *   rebuildAudioPanel, stopBubblePlacement, populateSpeedSelect, wireControls }
@@ -38,7 +40,8 @@ export function createInspector(deps) {
     createAppearanceControls(ctx),
     createAudioPanel(ctx, parts),
     createSnippetControls(ctx),
-    createBubbleControls(ctx)
+    createBubbleControls(ctx),
+    createLookControls(ctx)
   );
   const { scene, charactersById, getActiveSprite, populateLayerSelect, statusText } = deps;
   const {
@@ -87,6 +90,7 @@ export function createInspector(deps) {
     speedSelect.value = String(sprite.model.speed);
     loopCheck.checked = sprite.model.loop;
     parts.syncAppearanceControls(sprite);
+    parts.syncLookControls(sprite);
     populateLayerSelect();
     layerSelect.disabled = false;
     if (scene.layers.some((l) => l.id === sprite.layer)) layerSelect.value = sprite.layer;
@@ -109,6 +113,7 @@ export function createInspector(deps) {
     parts.wireAudioControls();
     parts.initBubbleControls();
     parts.wireSnippetControls();
+    parts.wireLookControls();
   }
 
   return {

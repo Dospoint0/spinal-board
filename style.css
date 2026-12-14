@@ -2769,9 +2769,15 @@ body[data-layout="desktop"] #bottom-bar > .status {
 
 /* Right panel: background mode and the mode switch do not grow; the asset
    settings scroll; the layers list is docked below them. */
-#appearance-mode,
-#background-panel {
+#appearance-mode {
   flex: 0 0 auto;
+}
+
+/* Background mode can hold the backdrop image adjustments (B-033b): it scrolls. */
+#background-panel {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 #appearance-mode {
@@ -2785,7 +2791,7 @@ body[data-layout="desktop"] #bottom-bar > .status {
 }
 
 .layers-dock {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
   max-height: 40%;
   display: flex;
@@ -2813,6 +2819,27 @@ body[data-layout="desktop"] #bottom-bar > .status {
 
 #settings-panel #layers-panel.hidden {
   display: none;
+}
+
+/* The docked list scrolls inside the dock's height cap instead of squeezing to nothing. */
+#settings-panel #layers-panel {
+  overflow-y: auto;
+}
+
+/* --- Phase 3 controls (B-031b–B-036b): the existing slider and number rules
+   applied to the new inputs; no new visuals (PLACEHOLDER: not designed). --- */
+#rotation-range,
+#look-grade-range,
+#look-haze-range,
+#look-shadow-options input[type="range"],
+#backdrop-adjust-section input[type="range"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+#rotation-number {
+  inline-size: 8ch;
 }
 
 /* --- Portrait: toolbar above the board, settings + bottom bar below --------- */

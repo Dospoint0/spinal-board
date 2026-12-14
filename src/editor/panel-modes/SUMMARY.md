@@ -4,7 +4,7 @@ Not responsible for: the contents of each part (asset settings: `../inspector/`;
 How it works: `main.js` calls `createPanelModes(deps)` after the export controls and calls `sync()` on `activeChanged` and at boot. With no selection the background panel and the empty message show and the switch hides. A newly selected asset opens in asset mode; the switch moves between asset and background while it stays selected. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)
-- `createPanelModes(deps)` in `panel-modes.js` -> `{ sync, setBackgroundMode, wireControls }`
+- `createPanelModes(deps)` in `panel-modes.js` -> `{ sync, setBackgroundMode, isBackgroundShown, wireControls }` (`isBackgroundShown` is handed late-bound to `../scene-settings/` for the backdrop drag)
 - `deps`: `getActiveSprite()`, `elements { modeSwitch, modeAssetBtn, modeBackgroundBtn, backgroundPanel, panelEmpty, panelContent }`
 
 ## Files

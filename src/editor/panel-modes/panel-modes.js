@@ -3,9 +3,10 @@
  * appearance panel in asset or background mode, and the empty message.
  *
  * INDEX
- *   createPanelModes   factory; returns { sync, setBackgroundMode, wireControls }
+ *   createPanelModes   factory; returns { sync, setBackgroundMode, isBackgroundShown, wireControls }
  *     sync             show the parts for the current selection and mode
  *     setBackgroundMode  switch the appearance panel (only while an asset is selected)
+ *     isBackgroundShown  true while the panel shows the background (switch on, or no selection)
  *     wireControls     the Asset / Background switch buttons
  *
  * NOTES
@@ -16,7 +17,7 @@
 
 /** In: deps { getActiveSprite(), elements { modeSwitch, modeAssetBtn, modeBackgroundBtn,
  *   backgroundPanel, panelEmpty, panelContent } }.
- * Out: { sync, setBackgroundMode, wireControls }.
+ * Out: { sync, setBackgroundMode, isBackgroundShown, wireControls }.
  * Why: one owner for the panel's visible parts, so inspector refreshes never fight it. */
 export function createPanelModes({ getActiveSprite, elements }) {
   const { modeSwitch, modeAssetBtn, modeBackgroundBtn, backgroundPanel, panelEmpty, panelContent } = elements;
@@ -47,11 +48,17 @@ export function createPanelModes({ getActiveSprite, elements }) {
     sync();
   }
 
+  /** In: none. Out: boolean.
+   * Why: background mode also turns stage drags into backdrop moves (../scene-settings/). */
+  function isBackgroundShown() {
+    return !getActiveSprite() || backgroundMode;
+  }
+
   /** In: none. Out: none; wires the two switch buttons. */
   function wireControls() {
     modeAssetBtn.addEventListener("click", () => setBackgroundMode(false));
     modeBackgroundBtn.addEventListener("click", () => setBackgroundMode(true));
   }
 
-  return { sync, setBackgroundMode, wireControls };
+  return { sync, setBackgroundMode, isBackgroundShown, wireControls };
 }

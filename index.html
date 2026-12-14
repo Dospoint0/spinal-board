@@ -124,6 +124,55 @@
               <input type="range" id="audio-volume" min="0" max="100" value="100" title="Global audio volume" />
             </label>
           </section>
+          <!-- PLACEHOLDER: not designed. Backdrop image adjustments (B-033b); shown for
+               image backdrops only. In edit mode the backdrop can also be dragged on the stage. -->
+          <section class="panel-section" id="backdrop-adjust-section" hidden>
+            <h3>Backdrop image</h3>
+            <label class="field">
+              <span>Tint</span>
+              <input type="color" id="bg-tint-color" value="#ffffff" title="Backdrop tint colour" />
+            </label>
+            <label class="field slider-field">
+              <span>Brightness</span>
+              <input type="range" id="bg-brightness-range" min="0" max="200" step="1" value="100" title="Backdrop brightness (0–200%)" />
+              <output id="bg-brightness-value">100%</output>
+            </label>
+            <label class="field slider-field">
+              <span>Red</span>
+              <input type="range" id="bg-color-r-range" min="0" max="200" step="1" value="100" title="Backdrop red channel (0–200%)" />
+              <output id="bg-color-r-value">100%</output>
+            </label>
+            <label class="field slider-field">
+              <span>Green</span>
+              <input type="range" id="bg-color-g-range" min="0" max="200" step="1" value="100" title="Backdrop green channel (0–200%)" />
+              <output id="bg-color-g-value">100%</output>
+            </label>
+            <label class="field slider-field">
+              <span>Blue</span>
+              <input type="range" id="bg-color-b-range" min="0" max="200" step="1" value="100" title="Backdrop blue channel (0–200%)" />
+              <output id="bg-color-b-value">100%</output>
+            </label>
+            <label class="field slider-field">
+              <span>Scale</span>
+              <input type="range" id="bg-scale-range" min="10" max="1000" step="1" value="100" title="Backdrop size (100% = fills the scene)" />
+              <output id="bg-scale-value">100%</output>
+            </label>
+            <label class="field slider-field">
+              <span>X</span>
+              <input type="range" id="bg-x-range" min="-200" max="200" step="1" value="0" title="Backdrop horizontal position (% of the scene width)" />
+              <output id="bg-x-value">0%</output>
+            </label>
+            <label class="field slider-field">
+              <span>Y</span>
+              <input type="range" id="bg-y-range" min="-200" max="200" step="1" value="0" title="Backdrop vertical position (% of the scene height)" />
+              <output id="bg-y-value">0%</output>
+            </label>
+            <label class="field slider-field">
+              <span>Rotation</span>
+              <input type="range" id="bg-rotation-range" min="-180" max="180" step="1" value="0" title="Backdrop rotation (degrees)" />
+              <output id="bg-rotation-value">0°</output>
+            </label>
+          </section>
         </div>
 
         <div id="panel-empty" class="panel-empty">Select an item to begin editing</div>
@@ -147,6 +196,21 @@
               <input type="range" id="opacity-range" min="0" max="100" value="100" title="Sprite transparency" />
               <output id="opacity-value">100%</output>
             </label>
+            <!-- PLACEHOLDER: not designed. Blend mode (B-032b) and rotation (B-031b). -->
+            <label class="field">
+              <span>Blend</span>
+              <select id="blend-select" title="How the sprite mixes with what is behind it">
+                <option value="normal">Normal</option>
+                <option value="multiply">Multiply</option>
+                <option value="screen">Screen</option>
+                <option value="additive">Additive</option>
+              </select>
+            </label>
+            <div class="field slider-field">
+              <label for="rotation-range">Rotation</label>
+              <input type="range" id="rotation-range" min="-180" max="180" step="1" value="0" title="Rotate the sprite around its centre (degrees); on the stage: drag just outside a corner in edit mode" />
+              <input type="number" id="rotation-number" aria-label="Rotation" min="-180" max="180" step="1" value="0" />
+            </div>
           </section>
 
           <section class="panel-section">
@@ -322,6 +386,62 @@
               <input type="checkbox" id="audio-mute" />
               <span>Mute this element</span>
             </label>
+          </section>
+
+          <!-- PLACEHOLDER: not designed. Scene look (B-034b–B-037): per-sprite effects
+               that fit the sprite into the scene. -->
+          <section class="panel-section" id="scene-look-section">
+            <h3>Scene look</h3>
+            <button type="button" id="look-auto-match" title="Set tint and light from the backdrop around this sprite (one time; adjust afterwards)">Auto-match colour</button>
+            <label class="field">
+              <span>Light</span>
+              <input type="color" id="look-grade-color" value="#ffffff" title="Light / colour grade colour" />
+            </label>
+            <label class="field slider-field">
+              <span>Light strength</span>
+              <input type="range" id="look-grade-range" min="0" max="100" step="1" value="0" title="Light / colour grade strength (0 = off)" />
+              <output id="look-grade-value">0%</output>
+            </label>
+            <label class="field">
+              <span>Haze</span>
+              <input type="color" id="look-haze-color" value="#ffffff" title="Depth haze colour" />
+            </label>
+            <label class="field slider-field">
+              <span>Haze strength</span>
+              <input type="range" id="look-haze-range" min="0" max="100" step="1" value="0" title="Depth haze strength (0 = off); farther sprites get more with perspective on" />
+              <output id="look-haze-value">0%</output>
+            </label>
+            <label class="field checkbox-field">
+              <input type="checkbox" id="look-shadow-check" title="Soft contact shadow under the feet" />
+              <span>Shadow</span>
+            </label>
+            <div id="look-shadow-options" hidden>
+              <label class="field slider-field">
+                <span>Size</span>
+                <input type="range" id="look-shadow-size-range" min="10" max="300" step="1" value="100" title="Shadow size" />
+                <output id="look-shadow-size-value">100%</output>
+              </label>
+              <label class="field slider-field">
+                <span>Softness</span>
+                <input type="range" id="look-shadow-softness-range" min="0" max="100" step="1" value="50" title="Shadow softness" />
+                <output id="look-shadow-softness-value">50%</output>
+              </label>
+              <label class="field slider-field">
+                <span>Darkness</span>
+                <input type="range" id="look-shadow-darkness-range" min="1" max="100" step="1" value="50" title="Shadow darkness" />
+                <output id="look-shadow-darkness-value">50%</output>
+              </label>
+              <label class="field slider-field">
+                <span>Offset</span>
+                <input type="range" id="look-shadow-offset-range" min="0" max="100" step="1" value="0" title="Shadow offset from the feet" />
+                <output id="look-shadow-offset-value">0%</output>
+              </label>
+              <label class="field slider-field">
+                <span>Direction</span>
+                <input type="range" id="look-shadow-direction-range" min="0" max="359" step="1" value="0" title="Shadow offset direction (degrees)" />
+                <output id="look-shadow-direction-value">0°</output>
+              </label>
+            </div>
           </section>
         </div>
 
