@@ -12,7 +12,7 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 | `perspective-tool.js` | Composition, master switch, recompute, frame tracking, scene hooks, public API and `debug` |
 | `tool-state.js` | Shared state object, localStorage keys, `readJson`/`writeJson`/`clone` |
 | `perspective-model.js` | Frame, backdrop key, effective guides and solve, character profiles, markers, heights |
-| `auto-sizing.js` | Sizing sprites at their feet, depth re-stacking, `applyAll`, Transform › Scale sync |
+| `auto-sizing.js` | Sizing sprites at their feet, depth re-stacking, haze depth (B-036), `applyAll`, Transform › Scale sync |
 | `guide-panel.js` | Footer panel opener and floating panel (master switch, status, settings, presets, guides and actions) |
 | `preset-guides.js` | Empty-backdrop presets: seed on explicit activation, switch presets, detect exact matches |
 | `preset-text.js` | Preset option labels and the select's accessible label (PLACEHOLDER wording) |
@@ -26,7 +26,7 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 | `sprite-size-section.js` | "Size & height" section for the selected sprite |
 
 ## Depends on
-`src/guides/` (all files), `src/runtime/` `SceneController` (`relayout`, `persistStage`, `sprites`, `layers`, `spriteDrawOrder` and `setSpriteDrawOrder(ids)` for `applyDepthOrder` and the `debug.drawOrder` test handle; the sprite record's `locked` flag (B-007)), the `ctx` passed in (scene, stage elements, scale control, stage callbacks, sfx, backdrop presets, `clientToStage` from `../../view-zoom/`: every pointer position goes through it in `localPoint`). localStorage keys `spinalBoard.units`, `.characterProfiles`, `.backdropGuides`, `.guidesVisible`.
+`src/guides/` (all files), `src/runtime/` `SceneController` (`relayout`, `persistStage`, `sprites`, `layers`, `spriteDrawOrder` and `setSpriteDrawOrder(ids)` for `applyDepthOrder` and the `debug.drawOrder` test handle; `setSpriteHazeDepth` for `applyHazeDepth`; `bgAdjust`/`bgIsVideo` for the placed backdrop frame (B-033); the sprite record's `locked` flag (B-007)), the `ctx` passed in (scene, stage elements, scale control, stage callbacks, sfx, backdrop presets, `clientToStage` from `../../view-zoom/`: every pointer position goes through it in `localPoint`). localStorage keys `spinalBoard.units`, `.characterProfiles`, `.backdropGuides`, `.guidesVisible`.
 
 ## Performance-critical
 - `renderOverlay` (`guide-overlay.js`) runs once per animation frame while the pointer moves over the stage with the panel open; it rebuilds the SVG. Keep it free of extra allocation and indirection.

@@ -20,7 +20,7 @@
  *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
  *                  skips models with `hidden` in _frame and hitTest
  *     _ensureGL   internal: initialize shared WebGL before attaching models
- *     setBackdrop / setModelBlendMode   opt-in compositor inputs
+ *     setBackdrop / setModelBlendMode / setModelHaze   opt-in compositor inputs
  *     _prepareBlend / _releaseBlend     switch and manage the blended stage pass
  *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
  *
@@ -181,6 +181,7 @@ export class SpineModel {
     this.speed = 1;
     this.mirror = false; // horizontally mirrored (flips the rendered image)
     this.blendMode = "normal"; // assigned by scene/StageRenderer, never by a loaded asset
+    this.haze = null; // [r, g, b, amount] depth haze (B-036), set through StageRenderer.setModelHaze
     this._turn = null; // orientation is kept when the underlying model reloads
     this._placement = null; // fitted canvas and unrotated camera position
     /** "spine" (skeleton) | "image" (single image) | "video" (webm texture)
@@ -1462,7 +1463,7 @@ export class StageRenderer {
     this.models = [];
     /** SpineModels in z-order — later drawn on top ("last moved" wins). */
     this._drawOrder = [];
-    this._blendCandidates = new Set();
+    this._compositeCandidates = new Set();
     this._backdrop = new StageBackdrop(onBackdropComposited);
     this._compositor = null;
     this._blendUnavailable = false;
@@ -1510,7 +1511,7 @@ export class StageRenderer {
     model.gl = this.gl;
     this.models.push(model);
     this._drawOrder.push(model);
-    if (model.blendMode !== "normal") this._blendCandidates.add(model);
+    if (model.blendMode !== "normal" || model.haze) this._compositeCandidates.add(model);
     this.resize();
     this._startLoop();
   }
@@ -1522,7 +1523,7 @@ export class StageRenderer {
     if (i >= 0) this.models.splice(i, 1);
     const di = this._drawOrder.indexOf(model);
     if (di >= 0) this._drawOrder.splice(di, 1);
-    if (this._blendCandidates.delete(model) && !this._blendCandidates.size) this._releaseBlend();
+    if (this._compositeCandidates.delete(model) && !this._compositeCandidates.size) this._releaseBlend();
     model.dispose();
     this.resize();
     if (!this.models.length) {
@@ -1537,8 +1538,22 @@ export class StageRenderer {
    * Why: track requests on edits, with no candidate scan in Normal-only scenes. */
   setModelBlendMode(model, mode) {
     model.blendMode = mode;
-    if (mode !== "normal") this._blendCandidates.add(model);
-    else if (this._blendCandidates.delete(model) && !this._blendCandidates.size) this._releaseBlend();
+    this._trackComposite(model);
+  }
+
+  /** In: stage model and [r, g, b, amount] (0..1) or null. Out: none.
+   * Why: depth haze (B-036) fades the whole sprite toward a colour in the compositor;
+   *   it does not need the WebGL backdrop. */
+  setModelHaze(model, haze) {
+    model.haze = haze && haze[3] > 0 ? haze : null;
+    this._trackComposite(model);
+  }
+
+  /** In: stage model. Out: none.
+   * Why: only blended or hazed models go through the offscreen compositor. */
+  _trackComposite(model) {
+    if (model.blendMode !== "normal" || model.haze) this._compositeCandidates.add(model);
+    else if (this._compositeCandidates.delete(model) && !this._compositeCandidates.size) this._releaseBlend();
   }
 
   /** In: optional colour, image URL, video element or adjusted-image painter. Out: none.
@@ -1548,26 +1563,32 @@ export class StageRenderer {
     this._compositor?.resetBackdrop();
   }
 
-  /** In: none. Out: ready compositor, or null if no visible blend can draw.
-   * Why: lazily switch paths and keep the CSS backdrop on allocation or source failure. */
+  /** In: none. Out: ready compositor, or null if no visible blended/hazed model can draw.
+   * Why: lazily switch paths; only a non-Normal blend moves the backdrop into WebGL, and
+   *   the CSS backdrop stays on allocation or source failure. */
   _prepareBlend() {
+    let drawable = null, needsBackdrop = false;
     if (!this._blendUnavailable) {
-      for (const model of this._blendCandidates) {
+      for (const model of this._compositeCandidates) {
         if (model.hidden || !model.skeleton || !model.camera || !model.runtime) continue;
-        // The first vendor renderer can resize the drawing buffer from its default 300×150.
-        this._rendererFor(model.runtime);
-        try {
-          const blend = this._compositor ??= new BlendCompositor(this.gl);
-          if (blend.prepare()) {
-            this._backdrop.draw(blend, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
-            return blend;
-          }
-        } catch (error) {
-          this._blendUnavailable = true;
-          this._releaseBlend();
-          console.warn("[stage] blend compositor unavailable", error);
+        drawable ??= model;
+        if (model.blendMode !== "normal") needsBackdrop = true;
+      }
+    }
+    if (drawable) {
+      // The first vendor renderer can resize the drawing buffer from its default 300×150.
+      this._rendererFor(drawable.runtime);
+      try {
+        const blend = this._compositor ??= new BlendCompositor(this.gl);
+        if (blend.prepare()) {
+          if (needsBackdrop) this._backdrop.draw(blend, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
+          else this._backdrop.setComposited(false);
+          return blend;
         }
-        break;
+      } catch (error) {
+        this._blendUnavailable = true;
+        this._releaseBlend();
+        console.warn("[stage] blend compositor unavailable", error);
       }
     }
     this._backdrop.setComposited(false);
@@ -1727,7 +1748,7 @@ export class StageRenderer {
     // it — reassert transparent before each clear or the stage turns white.
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    const compositor = this._blendCandidates.size ? this._prepareBlend() : null;
+    const compositor = this._compositeCandidates.size ? this._prepareBlend() : null;
     for (const model of this._drawOrder) {
       model.update(delta);
       // GIF sprites advance on wall clock (robust to rAF throttling).
@@ -1756,11 +1777,11 @@ export class StageRenderer {
       }
       const renderer = model.runtime ? this._rendererFor(model.runtime) : null;
       if (!renderer) continue;
-      if (!compositor || model.blendMode === "normal") model.draw(renderer);
+      if (!compositor || (model.blendMode === "normal" && !model.haze)) model.draw(renderer);
       else if (model.skeleton && model.camera) {
         compositor.beginSprite();
         try { model.draw(renderer); }
-        finally { compositor.endSprite(model.blendMode); }
+        finally { compositor.endSprite(model.blendMode, model.haze); }
       }
     }
   }
@@ -1819,7 +1840,7 @@ export class StageRenderer {
     this._disposed = true;
     this._stopLoop();
     this._releaseBlend();
-    this._blendCandidates.clear();
+    this._compositeCandidates.clear();
     for (const { renderer } of this.renderers.values()) {
       try {
         renderer.dispose();

@@ -9,6 +9,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - `setSpriteRotation(spriteId, degrees) -> changed`: refuses locked sprites and invalid angles; emits `settingsApplied` and persists when changed.
   - backdrop: `bgAdjust` (null = plain cover), `setBackdropAdjust(adjust|null) -> changed` (images only; emits `bgChanged`, persists), `backgroundState() -> { mode, color[, adjust] }` (the scene-state `bg` shape).
   - Scene look: `grade` setting `{ color, strength }` (omitted when off); `setSpriteGrade(spriteId, grade|null) -> changed` folds it into the model colour (reset by `resetEdits`).
+  - Depth haze: `haze` `{ color, strength }` and `hazeDepth` 0..1 (saved only with haze; null = no perspective, full strength). `setSpriteHaze(spriteId, haze|null)` persists; `setSpriteHazeDepth(spriteId, depth|null)` is fed by the editor's perspective tool and does not persist on its own.
   - `blendMode` setting: `normal` (omitted when saved), `multiply`, `screen`, `additive`; unknown values load as Normal. `setSpriteBlendMode(spriteId, mode) -> changed` emits `settingsApplied` and persists.
   - flags: `setSpriteLocked/setSpriteHidden(spriteId, bool)`, `setPartLocked/setPartHidden(spriteId, partName, bool)`, `spriteParts(sprite) -> string[]`; event `elementFlagsChanged(sprite)`; record fields `locked`, `hidden`, `hiddenParts`, `lockedParts` (part-name arrays)
   - `findSpriteByModel(model) -> sprite|null`, `relayout()`, `playAudioUrl(sprite, url)` (stops the sprite's audio; plays even when muted or at volume 0)
@@ -31,7 +32,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `spine-player.js` | Model playback and the shared-canvas `StageRenderer` |
 | `model-orientation.js` | Fit-centred camera roll, mirror composition and point rotation |
 | `blend-compositor.js` / `stage-backdrop.js` | Lazy WebGL pass that blends whole sprites / backdrop colour, image or video in WebGL with CSS cover framing |
-| `scene-look.js` | DOM-free per-sprite Scene look settings (grade normaliser and colour factors) |
+| `scene-look.js` | DOM-free per-sprite Scene look settings (grade, haze, depth normalisers and factors) |
 | `backdrop-adjust.js` / `backdrop-painter.js` | Saved backdrop image adjustments (pure) / bake colour once and draw the placed image into one stage-sized canvas |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
 | `png-replay.js` | Bound PNG replay and bridge decoded images, RGBA edit lists, native smooth resize and WebGL textures |
@@ -58,6 +59,7 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Mirror uses a negative camera width (B-025); the camera rolls in the opposite direction when mirrored so rotation still follows mirror. This only updates on layout or orientation edits, not in the draw loop. Point conversion inverts the same transform.
 - Backdrop path (owner decision): CSS by default. While a visible, loaded non-Normal sprite exists, the stage draws the backdrop in WebGL (same cover crop; the existing `<video>` is reused, only hidden) and hides CSS only after the GL draw succeeds; it switches back when none remain. B-033 adjustments must render the same on both paths.
 - Adjusted backdrop images (B-033a) replace the CSS background image with `canvas.bg-image`; the WebGL path uploads that same canvas, so both paths show identical pixels. Placement maths must stay equal to `src/guides/backdrop-frame.js` `imageFrame`. The canvas is filled with `bgColor` first (shows around a scaled-down/turned image). Repaints only on settings or stage-size/DPR change; colour is re-baked only when colour changes. Videos ignore adjustments.
+- Hazed sprites also go through the offscreen compositor (source-over with the haze mix), but only non-Normal blends move the backdrop into WebGL.
 - A non-Normal sprite is drawn whole into an offscreen target (keeps Spine slot blending), then blended with premultiplied maths in one shader; Multiply also keeps `(1 − dst alpha) × src`. If compositor setup fails, blended sprites fall back to Normal drawing and CSS stays.
 - `modelRect` and `layoutConfig` describe the unrotated fit, so centring and perspective sizing are unchanged by rotation. Scene files still store mirrored `x` as 1 − centre (`savedMirrorX`).
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.

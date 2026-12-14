@@ -10,7 +10,7 @@ How it works: the editor converts stored guide points (u, v) to frame px (`guide
 - `backdrop-frame.js`: `imageFrame(cw, ch, iw, ih, place?)` (place = `{ scale, x, y, rotation }`, B-033; a turned frame adds `cos`, `sin`), `stageFrame`, `uvToCanvas`, `canvasToUv`, `uvToFrame`, `canvasToFrame`, `frameToCanvas`
 - `line-geometry.js`: `clipLineToBox`, `lineIntersection`, `guideRaySegment`, `horizonSegment`
 - `auto-size.js`: `MIN_MARKER_GAP`, `characterMarkers`, `dragMarker`, `isDefaultMarkers`, `resolveHeight`, `autoSizeBox`, `uprightHeightPx`
-- `depth-order.js`: `depthNearness`, `compareDepth`
+- `depth-order.js`: `depthNearness`, `compareDepth`, `hazeDepth(ppm, nearPpm)` (0 near .. 1 far, B-036)
 - `presets.js`: `PERSPECTIVE_PRESETS` (`{id,cameraHeightCm,horizonV}`), `DEFAULT_PRESET_ID`, `PRESET_POST_LAYOUT`, `presetGuides(presetId, newId)` -> post elements (u, v)
 
 ## Files

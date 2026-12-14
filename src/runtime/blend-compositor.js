@@ -12,9 +12,10 @@
  *     dispose                     release context-owned resources
  */
 
-const BLEND_MODE_INDEX = new Map([["normal", 0], ["multiply", 1], ["screen", 2], ["additive", 3]]);
+// Shader mode 0 copies the backdrop; 4 is plain source-over (Normal with an effect such as haze).
+const BLEND_MODE_INDEX = new Map([["normal", 4], ["multiply", 1], ["screen", 2], ["additive", 3]]);
 
-/** In: saved or edited mode. Out: canonical string, or null for an unknown value.
+/** In: saved or edited mode name. Out: canonical string, or null for an unknown value.
  * Why: old scenes and invalid data are safe to render through the Normal path. */
 export function blendMode(value) {
   return BLEND_MODE_INDEX.has(value) ? value : null;
@@ -39,6 +40,7 @@ uniform sampler2D u_source;
 uniform sampler2D u_destination;
 uniform int u_mode;
 uniform vec2 u_cover;
+uniform vec4 u_haze;
 void main() {
   if (u_mode == 0) {
     vec2 uv = (vec2(v_uv.x, 1.0 - v_uv.y) - 0.5) * u_cover + 0.5;
@@ -47,8 +49,11 @@ void main() {
   }
   vec4 s = texture2D(u_source, v_uv);
   vec4 d = texture2D(u_destination, v_uv);
+  // Depth haze (premultiplied): fade the sprite's colour toward the haze colour.
+  s.rgb = mix(s.rgb, u_haze.rgb * s.a, u_haze.a);
   // Inputs are premultiplied. Compute the overlap term without dividing by alpha.
   vec3 overlap = s.rgb * d.rgb;
+  if (u_mode == 4) overlap = s.rgb * d.a;
   if (u_mode == 2) overlap = s.rgb * d.a + d.rgb * s.a - overlap;
   if (u_mode == 3) overlap = min(vec3(s.a * d.a), s.rgb * d.a + d.rgb * s.a);
   gl_FragColor = vec4(s.rgb * (1.0 - d.a) + d.rgb * (1.0 - s.a) + overlap,
@@ -104,6 +109,7 @@ export class BlendCompositor {
     this.position = gl.getAttribLocation(this.program, "a_position");
     this.mode = gl.getUniformLocation(this.program, "u_mode");
     this.cover = gl.getUniformLocation(this.program, "u_cover");
+    this.haze = gl.getUniformLocation(this.program, "u_haze");
     this.vertices = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vertices);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -151,14 +157,18 @@ export class BlendCompositor {
     gl.clear(gl.COLOR_BUFFER_BIT);
   }
 
-  /** In: non-Normal mode. Out: stage default framebuffer bound with the layer blended into it.
+  /** In: blend mode and optional haze [r, g, b, amount] (0..1 each).
+   * Out: stage default framebuffer bound with the layer blended into it.
    * Why: sampling a copy avoids a WebGL feedback loop with the accumulated pixels. */
-  endSprite(mode) {
+  endSprite(mode, haze = null) {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.destination);
     gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, this.width, this.height);
+    gl.useProgram(this.program);
+    if (haze) gl.uniform4f(this.haze, haze[0], haze[1], haze[2], haze[3]);
+    else gl.uniform4f(this.haze, 0, 0, 0, 0);
     this._draw(this.layer, BLEND_MODE_INDEX.get(mode));
   }
 

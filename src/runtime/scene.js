@@ -43,7 +43,8 @@ import { assetUrl } from "./asset-source.js";
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
- *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, resetEdits,
+ *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, setSpriteHaze,
+ *       setSpriteHazeDepth, resetEdits,
  *       applySpriteColor                      sprite appearance
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
@@ -69,7 +70,7 @@ import { normaliseBubble } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
 import { blendMode } from "./blend-compositor.js";
 import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
-import { normaliseGrade, gradeFactors } from "./scene-look.js";
+import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUniform } from "./scene-look.js";
 import { BackdropPainter } from "./backdrop-painter.js";
 
 export const MAX_SPRITES = 30;
@@ -323,6 +324,9 @@ export class SceneController {
       },
       /** Scene look: light / colour grade (scene-look.js), null = off. */
       grade: normaliseGrade(settings?.grade),
+      /** Scene look: depth haze and its 0..1 perspective depth (null = no perspective). */
+      haze: normaliseHaze(settings?.haze),
+      hazeDepth: normaliseDepth(settings?.hazeDepth),
       audioEntry: null,
       audioCategories: new Set(),
       savedAudioCategories:
@@ -386,6 +390,7 @@ export class SceneController {
     model.mirror = settings ? !!settings.mirror : false;
     model.setRotation(settings?.rotation);
     model.blendMode = blendMode(settings?.blendMode) ?? "normal";
+    model.haze = hazeUniform(sprite.haze, sprite.hazeDepth); // read by addModel below
     model.layer = sprite.layer;
     this._applySpriteFlags(sprite); // before load: the model re-applies parts on every load
     this.sprites.set(id, sprite);
@@ -867,6 +872,34 @@ export class SceneController {
   }
 
   /** In: sprite ID and { color, strength } (or null to turn it off).
+   * Out: true if the normalised haze changed.
+   * Why: B-036 entry point; the stage composites hazed sprites offscreen.
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteHaze(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return false;
+    const haze = normaliseHaze(raw);
+    if (JSON.stringify(haze) === JSON.stringify(sprite.haze)) return false;
+    sprite.haze = haze;
+    this.stageRenderer.setModelHaze(sprite.model, hazeUniform(haze, sprite.hazeDepth));
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: sprite ID and perspective depth 0..1 (null = no solved perspective).
+   * Out: true if it changed. Why: the editor's perspective tool feeds depth; wallpapers
+   *   only read the saved value. No persist here (the caller batches it). */
+  setSpriteHazeDepth(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    const depth = normaliseDepth(raw);
+    if (!sprite || depth === sprite.hazeDepth) return false;
+    sprite.hazeDepth = depth;
+    this.stageRenderer.setModelHaze(sprite.model, hazeUniform(sprite.haze, depth));
+    return true;
+  }
+
+  /** In: sprite ID and { color, strength } (or null to turn it off).
    * Out: true if the normalised grade changed.
    * Why: B-034 entry point; folds into the model colour (no per-frame cost).
    * Side effects: emits settingsApplied and persists on change. */
@@ -1069,6 +1102,7 @@ export class SceneController {
       brightness: s.brightness ?? 1,
       rgb: { r: s.rgb?.r ?? 1, g: s.rgb?.g ?? 1, b: s.rgb?.b ?? 1 },
       ...(s.grade ? { grade: { ...s.grade } } : {}),
+      ...(s.haze ? { haze: { ...s.haze }, ...(s.hazeDepth != null ? { hazeDepth: s.hazeDepth } : {}) } : {}),
       mirror: s.model.mirror ?? false,
       ...(s.model.rotation ? { rotation: s.model.rotation } : {}),
       ...(s.model.blendMode !== "normal" ? { blendMode: s.model.blendMode } : {}),
