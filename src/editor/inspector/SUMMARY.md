@@ -1,11 +1,11 @@
 # src/editor/inspector/
 Responsible for: the sprite inspector (settings panel for the active sprite): empty/filled panel state, variant, animation, click animation, play/pause, restart, loop and speed; scale display and appearance (opacity, tint, brightness, RGB, mirror); the Audio section (custom audio list, uploads, voice-line categories, mute); audio snippet trimming; speech-bubble settings and on-stage bubble positioning.
-Not responsible for: applying scale edits (`setSpriteScale` in `../stage/`), layers (`populateLayerSelect`, layers panel in `../layers/`), stage edit overlays and edit mode, preview and other editor chrome, the global volume slider's listener, the Reset buttons, the Character button (opens `../picker/`).
-How it works: `main.js` calls `createInspector(deps)` once, early (right after the scene subscriptions it serves), and keeps the result as `inspector`. `inspector.js` builds five parts (playback, appearance, audio panel, snippet, bubbles) into one `parts` object, read only at call time, and owns `syncControlsToActive`. Nothing here imports `main.js`.
+Not responsible for: applying scale edits (`setSpriteScale` in `../stage/`), layers (`populateLayerSelect`, layers panel in `../layers/`), stage edit overlays and edit mode (`../stage/`), preview and other editor chrome (`../chrome/`), the global volume slider's listener (`../scene-settings/`), the Reset buttons and the Character button (`../sprites/`).
+How it works: `main.js` calls `createInspector(deps)` once, after the scene-settings, stage, guide-tools and layers factories, and keeps the result as `inspector`. `inspector.js` builds five parts (playback, appearance, audio panel, snippet, bubbles) into one `parts` object, read only at call time, and owns `syncControlsToActive`. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)
 - `createInspector(deps)` in `inspector.js` -> `{ syncControlsToActive, onActiveAnimationsChanged, populateBubbleBones, rebuildAudioPanel, stopBubblePlacement, populateSpeedSelect, wireControls }`
-- `deps`: `scene`, `charactersById`, `browserMode`, `scaleControl`, `getPerspective()` (`../guide-tools/`), `getActiveSprite()`, `getActivePlayer()`, `setSpriteScale(scale)` and `updateEditOverlays()` (`../stage/`), `populateLayerSelect()`, `setPreview(on)`, `elements` (inspector nodes keyed by their former main.js names, plus `layerSelect`, `audioVolumeRange`, `statusEl`)
+- `deps`: `scene`, `charactersById`, `browserMode`, `scaleControl`, `getPerspective()` (`../guide-tools/`), `getActiveSprite()`, `getActivePlayer()`, `setSpriteScale(scale)` and `updateEditOverlays()` (`../stage/`), `populateLayerSelect()`, `setPreview(on)` (`../chrome/`, late-bound), `elements` (inspector nodes keyed by their former main.js names, plus `layerSelect`, `audioVolumeRange`, `statusEl`)
 
 ## Files
 | File | Holds |
@@ -26,7 +26,7 @@ How it works: `main.js` calls `createInspector(deps)` once, early (right after t
 
 ## Gotchas
 - `audio-panel.js` calls `scene._playAudioUrl`, a private `SceneController` member (play button of a custom audio line).
-- `createInspector` must run before the scene emits events; `main.js` creates it right after the scene subscriptions and before boot loads sprites.
+- `createInspector` must run before the scene emits events (boot loads sprites after every factory exists).
 - `wireControls` is called where wireEvents used to add the first inspector listener; the bubble Escape listener on `window` still comes after `onKeyDown`.
 - The snippet waveform is created on first use (`snippetEditor`), not at factory time.
 

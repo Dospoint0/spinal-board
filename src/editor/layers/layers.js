@@ -89,7 +89,7 @@ export function createLayers(deps) {
   /** In: none (uses deps.elements).
    * Out: no return value; adds the layer select, Layers button and add-layer listeners.
    * Why: called from main.js's wireEvents at the old "Layer controls" spot; all
-   *   listeners target layer nodes (closing on an outside click stays in main.js). */
+   *   listeners target layer nodes (closing on an outside click is in ../chrome/). */
   function wireControls() {
     layerSelect.addEventListener("change", () => {
       const sprite = getActiveSprite();

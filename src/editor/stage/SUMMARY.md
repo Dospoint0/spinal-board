@@ -1,6 +1,6 @@
 # src/editor/stage/
 Responsible for: direct sprite editing on the stage: edit mode and the Edit button, edit overlays (remove button, resize handle, perspective warning box), pointer selection and click-animation press/release, edit-mode drag and resize, active-sprite keys (Delete/Backspace, arrow nudges, +/-), and applying scale edits (`setSpriteScale`).
-Not responsible for: the global shortcut router and its guards (`onKeyDown` in `../main.js`), preview and chrome (`../main.js`), the perspective tool and aspect frame (`../guide-tools/`, `../perspective-ui.js`), the inspector's scale display (`../inspector/`), rendering (`src/runtime/`).
+Not responsible for: the global shortcut router and its guards (`onKeyDown` in `../main.js`), preview and chrome (`../chrome/`), the perspective tool and aspect frame (`../guide-tools/`, `../perspective-ui.js`), the inspector's scale display (`../inspector/`), rendering (`src/runtime/`).
 How it works: `main.js` calls `createStageInteraction(deps)` once, before `createGuideTools`, `createLayers` and `createInspector`, and keeps the result as `stageInteraction`. `stage.js` builds four parts into one `parts` object (read at call or wire time) and owns the edit state (`editMode`, `dragState`, `resizeState`) in one `state` object. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)

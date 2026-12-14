@@ -18,7 +18,7 @@ import { createAspectGuides } from "./aspect-guides.js";
 /** In: deps {
  *     scene: SceneController; charactersById; scaleControl (../scale-control.js);
  *     getActiveSprite(); pinSprite(sprite), updateEditOverlays(): stage (../stage/);
- *     playSound(name): ../sfx.js; backdropPresets(): bundled backdrop file names (main.js);
+ *     playSound(name): ../sfx.js; backdropPresets(): bundled backdrop file names (../scene-settings/);
  *     elements: { stage, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange } }
  * Out: { getPerspective, initPerspectiveTool, restoreGuides, applyGuides,
  *   updateGuidesOverlay, cycleGuides, wireControls }
@@ -54,7 +54,7 @@ export function createGuideTools(deps) {
 
   /** In: none.
    * Out: the perspective tool, or null before initPerspectiveTool ran.
-   * Why: stage, inspector, scenes and main.js reach the tool only through this. */
+   * Why: stage, inspector, scenes, chrome and main.js reach the tool only through this. */
   function getPerspective() {
     return persp;
   }

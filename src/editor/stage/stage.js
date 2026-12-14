@@ -57,7 +57,7 @@ export function createStageInteraction(deps) {
 
   /** In: none.
    * Out: true while edit mode is on.
-   * Why: main.js refreshes overlays on scene events and leaves edit mode for preview. */
+   * Why: main.js refreshes overlays on scene events; ../chrome/ leaves edit mode for preview. */
   function isEditMode() {
     return state.editMode;
   }
