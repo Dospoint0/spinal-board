@@ -2,17 +2,25 @@
  * png-replay.js: browser-only bridge from decoded PNGs to edited textures.
  *
  * INDEX
- *   isPngAsset     recognise a logical PNG URL before asset resolution
- *   canReplay      bound intermediate allocations and cumulative replay work
- *   replayPngEdits read pixels and build an edited canvas for WebGL upload
+ *   isPngAsset         recognise a logical PNG URL before asset resolution
+ *   canReplay          bound intermediate allocations and cumulative replay work
+ *   smoothResizeWork   weighted work of one smooth (pica) resize
+ *   replayPngEdits     read pixels and build an edited canvas for WebGL upload (async)
  */
-import { applyEdits } from "../pixel-editing/edit-list.js";
+import { applyEdits, RESIZE_METHODS } from "../pixel-editing/edit-list.js";
 
-// Browser replay is synchronous, and flood fill needs scratch space on top of RGBA buffers.
+// Replay runs on the main thread (pica's resizeBuffer is one blocking call), and
+// flood fill needs scratch space on top of RGBA buffers.
 const MAX_SIDE = 4096;
 const MAX_PIXELS = 4 * 1024 * 1024;
 const MAX_WORK = 24 * 1024 * 1024;
 const OP_PASSES = { adjust: 3, colourKey: 3, fill: 4 };
+// Smooth resize, measured in Node at 2048x2048 against adjust (3 passes): about
+// 4-6 passes per pixel of its two buffers plus ~1.7 per filter tap; rounded up.
+const SMOOTH_PASSES_PER_PIXEL = 6;
+const SMOOTH_PASSES_PER_TAP = 2;
+const FILTER_WINDOW = { box: 0.5, hamming: 1, lanczos2: 2, lanczos3: 3 };
+const WIDEST_WINDOW = 3;
 
 /** In: logical asset path or URL (before conversion to a local blob URL).
  * Out: whether the path, excluding query and fragment, has a PNG suffix.
@@ -32,8 +40,13 @@ function canReplay(w, h, ops, maxTextureSize) {
     const inputPixels = w * h;
     switch (op.op) {
       case "resize":
-        // The pixel core skips methods other than nearest; they stay in the saved list.
-        if (op.method !== "nearest") continue;
+        // The pixel core skips unknown methods; they stay in the saved list.
+        if (!RESIZE_METHODS.includes(op.method)) continue;
+        if (op.method !== "nearest") {
+          // pica's horizontal pass allocates a 16-bit buffer of op.w x h pixels.
+          if (op.w * h > MAX_PIXELS) return false;
+          work += smoothResizeWork(w, h, op);
+        }
         w = op.w;
         h = op.h;
         break;
@@ -68,11 +81,25 @@ function canReplay(w, h, ops, maxTextureSize) {
   return hasOperation && w <= maxTextureSize && h <= maxTextureSize && work + w * h <= MAX_WORK;
 }
 
+/** In: current size w x h and a normalised smooth resize op { w, h, method }.
+ * Out: weighted pixel visits for pica's two passes (horizontal: op.w x h,
+ *   vertical: op.w x op.h); a downscale widens each filter by the scale factor.
+ * Why: a smooth resize costs tens of nearest copies per pixel; without its own
+ *   weight a large one would block page load far beyond the budget. */
+function smoothResizeWork(w, h, op) {
+  const win = FILTER_WINDOW[op.method] ?? WIDEST_WINDOW;
+  const taps = (from, to) => 2 * win * Math.max(1, from / to);
+  const perPixel = (from, to) => SMOOTH_PASSES_PER_PIXEL + SMOOTH_PASSES_PER_TAP * taps(from, to);
+  return op.w * h * perPixel(w, op.w) + op.w * op.h * perPixel(h, op.h);
+}
+
 /** In: decoded original image, normalised edit list and the stage GL context.
- * Out: edited canvas sized for the result, or null to keep the original image.
- * Why: replay once from straight-alpha pixels without replacing the asset or breaking a load.
+ * Out: Promise of an edited canvas sized for the result, or of null to keep the
+ *   original image (never rejects).
+ * Why: replay once from straight-alpha pixels without replacing the asset or breaking
+ *   a load; async because smooth resize runs through pica.
  * Side effects: allocates and reads a temporary canvas only for a runnable list. */
-export function replayPngEdits(source, edits, gl) {
+export async function replayPngEdits(source, edits, gl) {
   const { naturalWidth: w, naturalHeight: h } = source;
   let canvas;
   let keepCanvas = false;
@@ -88,7 +115,7 @@ export function replayPngEdits(source, edits, gl) {
     const input = ctx.getImageData(0, 0, w, h);
     // Drop the readback surface while the core allocates its own buffers.
     canvas.width = 0;
-    const { image, skipped } = applyEdits(input, edits);
+    const { image, skipped } = await applyEdits(input, edits);
     if (skipped.length === edits.ops.length) return null;
     if (image.width > Math.min(MAX_SIDE, maxTextureSize)
       || image.height > Math.min(MAX_SIDE, maxTextureSize)
