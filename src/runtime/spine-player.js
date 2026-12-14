@@ -53,7 +53,7 @@ import {
 import { parseGIF, decompressFrames } from "gifuct-js";
 import { Live2DModel } from "./live2d.js";
 import { isPngAsset, replayPngEdits } from "./png-replay.js";
-import { loadCompanion } from "./companion-load.js";
+import { loadCompanion, companionStatus } from "./companion-load.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -236,7 +236,8 @@ export class SpineModel {
    * Out:  Promise resolved once the skeleton is ready (or superseded); status
    *       objects: loading/parsingSkeleton/loaded (kind "spine") or typed error.
    *       The optional companion is fetched in parallel and set on `companion`
-   *       after "loaded" (never delays it; failures only log a code).
+   *       after "loaded" (never delays it); then "loaded" is re-emitted with
+   *       the companion outcome fields (companion-load.js `companionStatus`).
    * Why:  one SpineModel is reused across variant/character changes, so a
    *       reload re-resolves the kept hidden parts against the new skeleton.
    * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
@@ -309,15 +310,18 @@ export class SpineModel {
       this.paused = false;
 
       this.onAnimationsChanged?.(this.animationNames, wanted);
-      this._setStatus({
+      const loaded = {
         code: "loaded",
         kind: "spine",
         name: this.skeleton.data.name || "",
         animations: this.animationNames.length,
-      });
+      };
+      this._setStatus(loaded);
       this.loadId++;
-      companionJob?.then((companion) => {
-        if (token === this._loadToken) this._companion = companion;
+      companionJob?.then((result) => {
+        if (token !== this._loadToken) return;
+        this._companion = result.companion;
+        this._setStatus(companionStatus(loaded, result)); // B-041 arrival signal
       });
     } catch (err) {
       if (token === this._loadToken) {

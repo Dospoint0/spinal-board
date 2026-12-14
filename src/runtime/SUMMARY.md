@@ -11,12 +11,13 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - z-order by sprite id, bottom→top: `spriteDrawOrder() -> ids`, `setSpriteDrawOrder(ids) -> bool` (unknown ids dropped; unless the rest names every sprite once, no change and false; no persist), `bringSpriteToFront(spriteId)`
   - tests and diagnostics: `renderOnce()`, `canvasPixels() -> {w,h,drawn,total}`, `pixelSignature() -> number`, `bubbleKeys() -> ids`, `bubbleBox(spriteId) -> {x,y,hx,hy,tip}|null`
   - load status: event `status(sprite, status)`, field `sprite.status` (null until the first). `status = { code, ...data }`: `loading {kind}`, `parsingSkeleton {version, runtime}`, `preparing {kind}`, `loaded {kind, url}` (gif adds `frames`; spine has `name`, `animations` instead of url), `error {errorCode, ...data}`, `variantMissing {variant, characterId}`. Kinds: spine, image, video, gif, live2d, live2dModel (loading), live2dRenderer (preparing).
+  - A Spine companion settling for the current load re-emits `loaded`, adding `companion: "loaded" | "rejected"`, `companionIssues` (count), and `companionReason` on rejection. Assets without a companion emit only their original `loaded`.
   - error data: see `RuntimeLoadFailure` in `load-error.js`; `errorCode: "native"` instead carries the original browser/vendor `message`. `webglUnavailable` (stage/thumbnail setup) and `live2dMotionFetchFailed` (optional motions) are not emitted as sprite statuses.
 - `spine-player.js`: `SpinePlayer` (`load(entry)`, `renderFrame()`, `unload()`, `dispose()`), `SPEEDS`
 - SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)`, `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`, read-only `companion` (decoded `.spinal.json` of the loaded Spine variant, or null)
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
-- `companion-format.js` (no DOM): `decodeCompanion(raw) -> { companion|null, issues: [{path, code}] }`, `COMPANION_VERSION`, `COMPANION_LIMITS`; `.spinal.json` v1 schema, limits and codes in its NOTES
+- `companion-format.js` (no DOM): `decodeCompanion(raw) -> { companion, issues }`; `readCompanionBytes(bytes) -> { companion, issues, reason }` checks byte size and parses UTF-8 first. `COMPANION_VERSION`, `COMPANION_LIMITS`; `.spinal.json` v1 schema, limits and codes are in the file.
 
 ## Files
 | File | Holds |
@@ -48,7 +49,7 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.
 - Variant/character changes reuse the sprite record and its `SpineModel`; the model keeps `hidden`/`hiddenParts` and re-resolves them on every load.
 - Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested (no Cubism runtime in tests). Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks.
-- Companions (B-030): a variant entry's `companion` is fetched in parallel and set on `model.companion` just after `loaded` (null before, for thumbnails, and on any failure, which only logs `[companion] <code>`). Names are not checked against the skeleton and nothing applies the data yet (B-009).
+- A variant's companion is optional and fetched in parallel; it never delays `loaded`. Failed loads leave `model.companion` null. Thumbnails don't fetch companions. Names aren't checked against the skeleton and nothing applies the data yet (B-009).
 - Speech bubbles work in layout (stage) px even when an ancestor of the stage element is CSS-scaled (the editor's view zoom): text is measured as screen rect ÷ the layer's screen scale and "Position on stage" drag deltas are divided by it (B-042). Keep new bubble measurements and pointer maths on that path.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 

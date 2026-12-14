@@ -9,6 +9,7 @@
  *   writeCompanionLibrary   build the temporary two-character fixture library
  *   modelsByCharacter       editor models keyed by character id
  *   wallpaperModels         loaded models of an exported wallpaper
+ *   Status: delayed companion resolves after loaded without changing editor text
  *   Server: editor model + server export
  *   Browser: folder library model + browser ZIP export
  */
@@ -116,6 +117,66 @@ test.beforeAll(() => {
   writeCompanionLibrary(join(TMP, "companion-lib"));
 });
 test.afterAll(() => rmSync(TMP, { recursive: true, force: true }));
+
+for (const { characterId, outcome, issues, reason, supersede } of [
+  { characterId: "hero", outcome: "loaded", issues: 1 },
+  { characterId: "broken", outcome: "rejected", issues: 0, reason: "companionNotJson" },
+  { characterId: "hero", supersede: true },
+]) {
+  const description = supersede ? "a stale companion cannot change a newer load without a companion"
+    : `delayed ${characterId} companion enriches loaded without changing the editor text`;
+  test(`B-041: ${description}`, async ({ page, request }) => {
+    await request.post("/api/content", { data: { dir: join(TMP, "companion-lib") } });
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    try {
+      await page.route(`**/library/${characterId}/${characterId}.spinal.json`, async (route) => {
+        await pending;
+        await route.continue();
+      });
+      await page.goto("/");
+      await page.waitForFunction((id) => window.__spineViewer?.CHARACTERS.some((entry) => entry.id === id), characterId);
+      await page.evaluate((id) => {
+        const sprite = window.__spineViewer.addSprite(id);
+        const statuses = [];
+        const notify = sprite.model.onStatus;
+        sprite.model.onStatus = (status) => { statuses.push(status); notify(status); };
+        window.readCompanionStatus = () => ({ current: sprite.status, statuses, companion: sprite.model.companion });
+      }, characterId);
+      const read = () => page.evaluate(() => window.readCompanionStatus());
+      const status = page.locator("#status");
+      await expect(status).toHaveText(/^Loaded .+ — \d+ animation/);
+      const text = await status.textContent();
+      const first = (await read()).current;
+      expect(first).toMatchObject({ code: "loaded", kind: "spine" });
+      expect(first).not.toHaveProperty("companion");
+      if (supersede) {
+        await page.evaluate((id) => {
+          const { player, CHARACTERS } = window.__spineViewer;
+          const { skel, atlas } = CHARACTERS.find((entry) => entry.id === id).variants.normal;
+          return player.load({ skel, atlas });
+        }, characterId);
+        // This diagnostic happens after the old bytes are decoded, immediately before arrival.
+        const settled = page.waitForEvent("console", (msg) => msg.text().includes("[companion] companionIssues"));
+        release();
+        await settled;
+        const result = await read();
+        expect(result.current).toEqual(first);
+        expect(result.companion).toBeNull();
+        expect(result.statuses.filter((value) => value.code === "loaded")).toEqual([first, first]);
+        return;
+      }
+      release();
+      const final = { ...first, companion: outcome, companionIssues: issues, ...(reason && { companionReason: reason }) };
+      await expect.poll(async () => (await read()).current).toEqual(final);
+      expect((await read()).statuses.filter((value) => value.code === "loaded")).toEqual([first, final]);
+      await expect(status).toHaveText(text);
+    } finally {
+      release();
+      await request.post("/api/content", { data: { dir: "" } });
+    }
+  });
+}
 
 test("server: the editor model exposes its companion, a broken one still loads, the export keeps it offline", async ({ page, request }) => {
   const lib = join(TMP, "companion-lib");

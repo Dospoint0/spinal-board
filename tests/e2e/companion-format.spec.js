@@ -4,7 +4,7 @@
  * parts/steps/hitboxes, size limits, untrusted keys and no input aliasing.
  */
 import { test, expect } from "playwright/test";
-import { decodeCompanion, COMPANION_LIMITS, COMPANION_VERSION } from "../../src/runtime/companion-format.js";
+import { decodeCompanion, readCompanionBytes, COMPANION_LIMITS, COMPANION_VERSION } from "../../src/runtime/companion-format.js";
 import { MAX_VERTICES } from "../../src/drawing/shapes.js";
 
 const square = { type: "polygon", points: [0, 0, 10, 0, 10, 10, 0, 10] };
@@ -32,6 +32,19 @@ const valid = () => structuredClone({
     },
     { id: "h2", bone: "hand", shape: stroke },
   ],
+});
+
+test("companion file bytes distinguish usable JSON from malformed, unsupported and oversized files", () => {
+  const bytes = new TextEncoder().encode(JSON.stringify(valid()));
+  expect(readCompanionBytes(bytes.buffer)).toEqual({ ...decodeCompanion(valid()), reason: null });
+  expect(readCompanionBytes(Buffer.from("{bad JSON"))).toEqual({ companion: null, issues: [], reason: "companionNotJson" });
+  // JSON syntax would still parse if this invalid UTF-8 byte were replaced rather than rejected.
+  const invalidUtf8 = Buffer.concat([Buffer.from('{"spinal":1,"note":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+  expect(readCompanionBytes(invalidUtf8).reason).toBe("companionNotJson");
+  expect(readCompanionBytes(Buffer.from('{"spinal":2}'))).toEqual({
+    companion: null, issues: [{ path: "spinal", code: "unsupportedVersion" }], reason: "companionUnsupported",
+  });
+  expect(readCompanionBytes(new Uint8Array(COMPANION_LIMITS.maxBytes + 1)).reason).toBe("companionTooLarge");
 });
 
 test("a valid file decodes to the normalised form with defaults and no issues", () => {
