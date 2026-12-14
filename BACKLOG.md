@@ -31,6 +31,7 @@ Depends on: B-001.9
 Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factory pattern); main.js 3763 → 3416 lines; full Electron run 70/70.
 (b) done 2026-12-14: `src/editor/picker/` (picker, previews, library bar/switch/boot, folder drop; thumbnailer and preview-queue moved in); main.js → 2494 lines; full Electron run 70/70.
 (c) done 2026-12-14: `src/editor/inspector/` (playback, appearance, audio panel, snippet trimming, bubbles; audio-snippet-editor moved in; unused `resetEdits` deleted); main.js → 1685 lines; full Electron run 70/70.
+(d) done 2026-12-14: `src/editor/layers/` (`createLayers`); main.js → 1622 lines; full Electron run 70/70. No test clicks layer controls (B-014 adds one).
 
 ### B-014: Layer rename uses the same unsupported prompt
 From: found by agent.

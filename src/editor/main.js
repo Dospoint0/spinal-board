@@ -6,9 +6,9 @@
  *   libraryPicker                                wire the picker sub-module (./picker/)
  *   changeActiveSpriteCharacter, toggleSprite     what a picker card click does to the stage
  *   updateStageEmpty                             empty-stage guide
+ *   layers                                       wire the layers sub-module (./layers/)
  *   inspector                                    wire the sprite inspector sub-module (./inspector/)
  *   setSpriteScale                               apply and persist a scale edit
- *   populateLayerSelect, rebuildLayersPanel       edit layers
  *   backdropPresetNames                          list bundled backdrop file names
  *   syncEditorToLoadedScene, namedScenes          wire the scenes sub-module (./scenes/)
  *   initPerspectiveTool, applyGuides              configure guides
@@ -25,6 +25,7 @@ import { createScenes } from "./scenes/scenes.js";
 import { createScaleControl } from "./scale-control.js";
 import { createPicker } from "./picker/picker.js";
 import { createInspector } from "./inspector/inspector.js";
+import { createLayers } from "./layers/layers.js";
 import {
   applyPersistedContentRoot,
   libraryCharacters,
@@ -66,11 +67,7 @@ const scaleRange = $("scale-range");
 const scaleControl = createScaleControl(scaleRange, $("scale-number"), $("scale-value"));
 const audioVolumeRange = $("audio-volume");
 const layerSelect = $("layer-select");
-const layersBtn = $("layers-btn");
 const layersPanel = $("layers-panel");
-const layersList = $("layers-list");
-const layersNewName = $("layers-new-name");
-const layersAddBtn = $("layers-add");
 const editToggleBtn = $("edit-btn");
 const backgroundSelect = $("background-select");
 const backgroundColorInput = $("background-color");
@@ -173,8 +170,8 @@ scene.on("bgChanged", () => {
 });
 
 scene.on("layersChanged", () => {
-  populateLayerSelect();
-  rebuildLayersPanel();
+  layers.populateLayerSelect();
+  layers.rebuildLayersPanel();
   if (scene.getActiveSprite()) inspector.syncControlsToActive();
 });
 
@@ -196,6 +193,25 @@ function updateSpriteCounter() {
 }
 
 /* ------------------------------------------------------------------ *
+ * Layers (src/editor/layers/): the per-sprite layer select and the layer
+ * management panel. Created before the inspector, which fills the select
+ * through it, and before the scene can emit events.
+ * ------------------------------------------------------------------ */
+
+const layers = createLayers({
+  scene,
+  getActiveSprite,
+  elements: {
+    layerSelect,
+    layersPanel,
+    layersBtn: $("layers-btn"),
+    layersList: $("layers-list"),
+    layersNewName: $("layers-new-name"),
+    layersAddBtn: $("layers-add"),
+  },
+});
+
+/* ------------------------------------------------------------------ *
  * Sprite inspector (src/editor/inspector/): playback, appearance, audio,
  * snippet and speech-bubble controls for the active sprite. Created before
  * the scene can emit events (sprites load at boot), so the subscriptions
@@ -212,7 +228,7 @@ const inspector = createInspector({
   getActivePlayer,
   setSpriteScale,
   updateEditOverlays,
-  populateLayerSelect,
+  populateLayerSelect: layers.populateLayerSelect,
   setPreview,
   elements: {
     panelEmpty: $("panel-empty"),
@@ -270,67 +286,6 @@ const inspector = createInspector({
     statusEl,
   },
 });
-
-/* ------------------------------------------------------------------ *
- * Layers UI (per-sprite layer select + layer management panel)
- * ------------------------------------------------------------------ */
-
-function populateLayerSelect() {
-  layerSelect.innerHTML = "";
-  for (const l of scene.layers) {
-    const opt = document.createElement("option");
-    opt.value = l.id;
-    opt.textContent = l.name;
-    layerSelect.appendChild(opt);
-  }
-}
-
-function rebuildLayersPanel() {
-  layersList.innerHTML = "";
-  scene.layers.forEach((layer, index) => {
-    const row = document.createElement("div");
-    row.className = "layer-item";
-
-    const name = document.createElement("button");
-    name.type = "button";
-    name.className = "layer-name";
-    name.textContent = layer.name;
-    name.title = "Rename layer";
-    name.addEventListener("click", () => {
-      const n = window.prompt("Layer name", layer.name);
-      if (n != null && n.trim()) scene.renameLayer(layer.id, n.trim());
-    });
-
-    const up = document.createElement("button");
-    up.type = "button";
-    up.className = "layer-up";
-    up.textContent = "↑";
-    up.title = "Move layer down";
-    up.disabled = index === 0;
-    up.addEventListener("click", () => scene.reorderLayer(layer.id, index - 1));
-
-    const down = document.createElement("button");
-    down.type = "button";
-    down.className = "layer-down";
-    down.textContent = "↓";
-    down.title = "Move layer up";
-    down.disabled = index === scene.layers.length - 1;
-    down.addEventListener("click", () => scene.reorderLayer(layer.id, index + 1));
-
-    const del = document.createElement("button");
-    del.type = "button";
-    del.className = "layer-delete";
-    del.textContent = "✕";
-    del.title = "Delete layer (its sprites move to the bottom layer)";
-    del.addEventListener("click", () => scene.removeLayer(layer.id));
-
-    row.appendChild(name);
-    row.appendChild(up);
-    row.appendChild(down);
-    row.appendChild(del);
-    layersList.appendChild(row);
-  });
-}
 
 /* ------------------------------------------------------------------ *
  * Library picker and library switching (src/editor/picker/).
@@ -572,8 +527,8 @@ let loadingScene = false;
  *   need to know about the inspector or layers panel. */
 function syncEditorToLoadedScene() {
   audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
-  populateLayerSelect();
-  rebuildLayersPanel();
+  layers.populateLayerSelect();
+  layers.rebuildLayersPanel();
   inspector.syncControlsToActive();
 }
 
@@ -1264,25 +1219,7 @@ function wireEvents() {
   namedScenes.wireControls();
 
   // Layer controls.
-  layerSelect.addEventListener("change", () => {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    scene.setSpriteLayer(sprite.id, layerSelect.value);
-  });
-  layersBtn.addEventListener("click", (ev) => {
-    ev.stopPropagation();
-    rebuildLayersPanel();
-    layersPanel.classList.toggle("hidden");
-  });
-  layersAddBtn.addEventListener("click", () => {
-    const name = layersNewName.value.trim();
-    if (!name) return;
-    scene.addLayer(name);
-    layersNewName.value = "";
-  });
-  layersNewName.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") layersAddBtn.click();
-  });
+  layers.wireControls();
 
   // Settings panel toggle (persisted).
   panelToggle.addEventListener("click", () => setPanelCollapsed(true));

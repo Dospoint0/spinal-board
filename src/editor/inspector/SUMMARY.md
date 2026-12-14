@@ -1,6 +1,6 @@
 # src/editor/inspector/
 Responsible for: the sprite inspector (settings panel for the active sprite): empty/filled panel state, variant, animation, click animation, play/pause, restart, loop and speed; scale display and appearance (opacity, tint, brightness, RGB, mirror); the Audio section (custom audio list, uploads, voice-line categories, mute); audio snippet trimming; speech-bubble settings and on-stage bubble positioning.
-Not responsible for: applying scale edits (`setSpriteScale` in `../main.js`), layers (`populateLayerSelect`, layers panel in `../main.js`), stage edit overlays and edit mode, preview and other editor chrome, the global volume slider's listener, the Reset buttons, the Character button (opens `../picker/`).
+Not responsible for: applying scale edits (`setSpriteScale` in `../main.js`), layers (`populateLayerSelect`, layers panel in `../layers/`), stage edit overlays and edit mode, preview and other editor chrome, the global volume slider's listener, the Reset buttons, the Character button (opens `../picker/`).
 How it works: `main.js` calls `createInspector(deps)` once, early (right after the scene subscriptions it serves), and keeps the result as `inspector`. `inspector.js` builds five parts (playback, appearance, audio panel, snippet, bubbles) into one `parts` object, read only at call time, and owns `syncControlsToActive`. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)

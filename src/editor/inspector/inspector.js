@@ -23,7 +23,7 @@ import { createBubbleControls } from "./bubble-controls.js";
  *     scaleControl: the shared scale slider (../scale-control.js);
  *     getPerspective(): the perspective tool or null; getActiveSprite(), getActivePlayer();
  *     setSpriteScale(scale), updateEditOverlays(): stage editing (main.js);
- *     populateLayerSelect(): layers (main.js); setPreview(on): editor chrome (main.js);
+ *     populateLayerSelect(): layers (../layers/); setPreview(on): editor chrome (main.js);
  *     elements: inspector nodes keyed by their main.js names (see main.js) }
  * Out: { syncControlsToActive, onActiveAnimationsChanged, populateBubbleBones,
  *   rebuildAudioPanel, stopBubblePlacement, populateSpeedSelect, wireControls }

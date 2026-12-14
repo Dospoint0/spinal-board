@@ -14,6 +14,7 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 | `picker/` | Sub-module: library picker, card previews, library bar, library switching and library boot steps (see `picker/SUMMARY.md`) |
 | `scenes/` | Sub-module: named scenes, scene files, examples, scene list (see `scenes/SUMMARY.md`) |
 | `inspector/` | Sub-module: sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles (see `inspector/SUMMARY.md`) |
+| `layers/` | Sub-module: layer select, layers panel (add, rename, reorder, delete) (see `layers/SUMMARY.md`) |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `perspective-ui.js` | Guide panel, stage calibration, automatic sizing and depth order |
 | `sfx.js` | Editor UI sounds |
@@ -29,7 +30,7 @@ How it works: `main.js` boots the editor (library first, then scenes), creates a
 - Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
 - Electron does not support `window.prompt`; use HTML forms (as `scenes/scene-list.js` does).
-- Sub-modules export a factory (`createScenes(deps)`, `createPicker(deps)`, `createInspector(deps)`) and never import `main.js`; state other concerns share stays in `main.js` and is passed as get/set accessors. Steps that must run before a factory exists (library boot) are plain exported functions.
+- Sub-modules export a factory (`createScenes(deps)`, `createPicker(deps)`, `createInspector(deps)`, `createLayers(deps)`) and never import `main.js`; state other concerns share stays in `main.js` and is passed as get/set accessors. Steps that must run before a factory exists (library boot) are plain exported functions.
 - `perspective-ui.js` mixes DOM and sizing logic; separating it is part of B-001.3.
 
 ## Tests
