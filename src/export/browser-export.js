@@ -128,7 +128,8 @@ Cubism 2 models (model.json/.moc) are not supported.
 
 /**
  * In: package name, scene, optional backdrop, manifest (`library/` URLs), and provider (unprefixed, unescaped paths).
- * Out: ZIP Blob and download metadata; does not start a download.
+ * Out: ZIP Blob and download metadata; does not start a download. Spine variants
+ *   keep their `.spinal.json` companion when the provider has it.
  * Why: a standalone wallpaper needs the scene, its packaged assets, and their playback runtimes.
  * Side effects / errors: reads static resources and available audio uploads; rejects on packaging failure.
  */
@@ -298,6 +299,9 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
         if (!skel || !atlas) continue;
         entry ??= { id: char.id, name: char.name, kind, variant, variants: Object.create(null), audio: await prepareAudio(char) };
         entry.variants[variant] = { skel: copy(skel), atlas: await prepareAtlas(atlas) };
+        // Optional `.spinal.json` companion, copied verbatim (the runtime validates it).
+        const companion = copy(fromLibrary(variants[variant]?.companion));
+        if (companion) entry.variants[variant].companion = companion;
       }
       snapshot.variant = variant;
     } else if (!entry) {

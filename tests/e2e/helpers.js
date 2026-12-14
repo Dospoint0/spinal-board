@@ -4,8 +4,19 @@
  * The editor exposes a small automation handle (window.__spineViewer — the
  * same handle the interim BiDi harness drives). The exported wallpaper
  * exposes window.__lwpg.
+ *
+ * INDEX
+ *   bootEditor                 open the editor and wait for the default skeleton
+ *   evalIn / waitTruthy        evaluate / poll an expression in the page
+ *   renderedPixels             drawn pixels on the editor stage
+ *   pickerClick / waitLoad / spriteCount   picker click, active load wait, sprite count
+ *   importSceneSprites         load a scene file with given sprite records
+ *   expectEditedPngWallpaper   check an exported edited-PNG wallpaper draws
+ *   serveStatic                serve only allowed files of a simulated static site
  */
 import { expect } from "playwright/test";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 /** Boot the editor and wait until the default sprite's skeleton exists. */
 export async function bootEditor(page) {
@@ -91,6 +102,26 @@ export async function expectEditedPngWallpaper(page, imageEdits, aspect) {
     const rect = model?.modelRect(clientWidth, clientHeight);
     return rect ? (rect.right - rect.left) / (rect.bottom - rect.top) : null;
   })).toBeCloseTo(aspect, 3);
+}
+
+const STATIC_TYPES = { html: "text/html", css: "text/css", js: "text/javascript", json: "application/json", png: "image/png", jpg: "image/jpeg", ogg: "audio/ogg", woff2: "font/woff2", md: "text/markdown" };
+
+/** In: page, site base URL, filesystem root, allow(path) filter, requests log array.
+ * Out: resolves once the route is installed; logs [method, path] per request.
+ * Why: emulate a static site (project Pages under a subpath, or an unzipped
+ *   wallpaper) with no API and no access to anything not allowed. */
+export async function serveStatic(page, base, root, allow, requests) {
+  await page.route(`${base}**`, async (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(base).pathname.length)) || "index.html";
+    requests.push([route.request().method(), path]);
+    if (!allow(path)) return route.fulfill({ status: 404 });
+    try {
+      const body = await readFile(resolve(root, path));
+      await route.fulfill({ body, contentType: STATIC_TYPES[path.split(".").at(-1)] || "application/octet-stream" });
+    } catch {
+      await route.fulfill({ status: 404 });
+    }
+  });
 }
 
 export { expect };

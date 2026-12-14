@@ -59,12 +59,28 @@
  *        file next to a skeleton is that skeleton's texture page.
  *      - Audio: per-asset audio files sit next to their asset and are
  *        attached to it; they are never standalone items.
+ *      - Companion: `<stem>.spinal.json` next to a skeleton (any variant) is
+ *        that variant's `companion` URL; it is never an item or a variant.
  *
  * Every URL in the manifest is relative to the library root (the server
  * mounts the root at /library/, the exporter joins it onto the root path).
  * Every entry has `tab` and the legacy `subtab` (the first grouping, or null
  * at the tab root). Grouped assets also have a tab-relative `folderPath` array
  * so the editor can reconstruct every level of the folder tree.
+ *
+ * INDEX
+ *   createLibraryScanner   build a scanner over list/fileHead/join adapters
+ *     listing              folder listing within the scan budget
+ *     skeletonsIn          Spine skeletons (+ atlas, companion) of one folder
+ *     isLegacyLive2d       Cubism 2 model folder test
+ *     baseSkeleton         the skeleton that names a folder
+ *     inspect              listing, skeletons and kind of a folder
+ *     placeLabels / tabRelativeId   tab/subtab labels and ids of an item
+ *     attachAudio          per-asset audio metadata
+ *     spineVariant         variant entry URLs for one skeleton
+ *     collectUnit / collectFileItems / collectGroup   emit items (rules 2, 4, 3)
+ *     ensureUniqueIds      de-duplicate ids
+ *     scanContentRoot      (returned) scan a whole library (rule 1)
  */
 const AUDIO_EXTS = [".wav", ".mp3", ".ogg", ".m4a"];
 const IMAGE_EXTS = [".png", ".jpg", ".jpeg", ".webp"];
@@ -73,6 +89,8 @@ const VIDEO_EXTS = [".webm", ".mp4"];
 /** Binary skeleton suffixes, longest first so `.skel.bytes` wins over `.bytes`. */
 const SKEL_SUFFIXES = [".skel.bytes", ".skel"];
 const ATLAS_SUFFIXES = [".atlas.txt", ".atlas"];
+/** Companion file suffix: `<stem>.spinal.json` beside a skeleton (B-030). */
+const COMPANION_SUFFIX = ".spinal.json";
 
 /**
  * Scan scanBudget: picking a huge folder by mistake (a whole drive, the user's
@@ -98,11 +116,13 @@ export function createLibraryScanner({ list, fileHead, join }) {
   const looksLikeSpineJson = (fsPath) => /"(skeleton|skins|bones)"/.test(fileHead(fsPath));
 
   /**
-   * Spine skeletons in one folder: `{ stem, skel, atlas }` with file names,
-   * sorted by stem. A skeleton needs an atlas with the same stem. JSON
-   * skeletons are only considered when the folder has no binary skeleton (JSON
-   * next to a .skel is support data, not a second character). Skeleton files
-   * whose atlas is missing are reported through `missing`.
+   * In:   folder path and its file names.
+   * Out:  { skeletons: [{ stem, skel, atlas, companion? }] sorted by stem
+   *       (file names), missing: skeleton files without an atlas }.
+   * Why:  a skeleton needs an atlas with the same stem; `companion` is its
+   *       `<stem>.spinal.json` (B-030). JSON skeletons count only when the folder
+   *       has no binary skeleton (JSON next to a .skel is support data), and a
+   *       companion is never a skeleton, so it adds no card or variant.
    */
   function skeletonsIn(fsDir, files) {
     const byLower = new Map(files.map((f) => [lower(f), f]));
@@ -126,11 +146,15 @@ export function createLibraryScanner({ list, fileHead, join }) {
     }
     if (!found.length && !missing.length) {
       for (const f of files) {
-        if (extOf(f) !== ".json" || lower(f).endsWith(".model3.json")) continue;
+        if (extOf(f) !== ".json" || lower(f).endsWith(".model3.json") || lower(f).endsWith(COMPANION_SUFFIX)) continue;
         const stem = f.slice(0, -5);
         const atlas = atlasFor(stem);
         if (atlas && looksLikeSpineJson(join(fsDir, f))) found.push({ stem, skel: f, atlas });
       }
+    }
+    for (const s of found) {
+      const companion = byLower.get(lower(s.stem) + COMPANION_SUFFIX);
+      if (companion) s.companion = companion;
     }
     found.sort((a, b) => a.stem.localeCompare(b.stem));
     return { skeletons: found, missing };
@@ -196,7 +220,14 @@ export function createLibraryScanner({ list, fileHead, join }) {
     if (hits.length) item.audio = hits.map((f) => joinUrl(urlDir, f));
   }
 
-  const spineVariant = (url, s) => ({ skel: joinUrl(url, s.skel), atlas: joinUrl(url, s.atlas) });
+  /** In: folder URL, one skeleton record of `skeletonsIn`.
+   *  Out: variant entry { skel, atlas, companion? } with library-relative URLs.
+   *  Why: the runtime loads a variant from this entry, companion included. */
+  const spineVariant = (url, s) => {
+    const variant = { skel: joinUrl(url, s.skel), atlas: joinUrl(url, s.atlas) };
+    if (s.companion) variant.companion = joinUrl(url, s.companion);
+    return variant;
+  };
 
   /**
    * Emit the item for a single-asset folder (rule 2).

@@ -9,6 +9,7 @@
  *     _initStillImage   internal: initialise image texture and bounds, falling back to decoded source
  *     _setStatus   internal: forward one status object to onStatus
  *     _loadTextures   internal: load Spine atlas page textures
+ *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     layout / layoutPinned / _placeCamera / setMirror   place the body on screen;
  *                  mirror flips it about its own centre (layoutConfig.x = on-screen centre)
@@ -52,6 +53,7 @@ import {
 import { parseGIF, decompressFrames } from "gifuct-js";
 import { Live2DModel } from "./live2d.js";
 import { isPngAsset, replayPngEdits } from "./png-replay.js";
+import { loadCompanion } from "./companion-load.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -199,6 +201,8 @@ export class SpineModel {
      *  same-length scratch array holding their attachments during draw. */
     this._hiddenSlots = [];
     this._hiddenStash = [];
+    /** Decoded companion of the loaded Spine variant (see `companion`). */
+    this._companion = null;
 
     this._loadToken = 0;
     this.loadId = 0;
@@ -216,9 +220,23 @@ export class SpineModel {
   }
 
   /**
-   * In:   entry { skel, atlas } asset paths; this.gl must be set.
+   * In:   none.
+   * Out:  the decoded, deep-frozen `.spinal.json` companion of the loaded Spine
+   *       variant (format in companion-format.js), or null when absent, broken,
+   *       not loaded yet, or the model holds no Spine skeleton.
+   * Why:  hitboxes, actions and default part toggles travel with the model
+   *       (B-030); nobody may change them through the model.
+   */
+  get companion() {
+    return this._companion;
+  }
+
+  /**
+   * In:   entry { skel, atlas, companion? } asset paths; this.gl must be set.
    * Out:  Promise resolved once the skeleton is ready (or superseded); status
    *       objects: loading/parsingSkeleton/loaded (kind "spine") or typed error.
+   *       The optional companion is fetched in parallel and set on `companion`
+   *       after "loaded" (never delays it; failures only log a code).
    * Why:  one SpineModel is reused across variant/character changes, so a
    *       reload re-resolves the kept hidden parts against the new skeleton.
    * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
@@ -226,6 +244,7 @@ export class SpineModel {
   async load(entry) {
     const token = ++this._loadToken;
     this._setStatus({ code: "loading", kind: "spine" });
+    const companionJob = typeof entry?.companion === "string" ? loadCompanion(entry.companion) : null;
     try {
       const [skelRes, atlasRes] = await Promise.all([fetch(assetUrl(entry.skel)), fetch(assetUrl(entry.atlas))]);
       if (!skelRes.ok) {
@@ -297,9 +316,13 @@ export class SpineModel {
         animations: this.animationNames.length,
       });
       this.loadId++;
+      companionJob?.then((companion) => {
+        if (token === this._loadToken) this._companion = companion;
+      });
     } catch (err) {
       if (token === this._loadToken) {
         console.error("[SpineModel] load failed:", err);
+        this._companion = null;
         this._setStatus(loadErrorStatus(err));
         this.animationNames = [];
         this.currentAnimation = null;
@@ -1159,9 +1182,11 @@ export class SpineModel {
    * In:   none.
    * Out:  none; frees the loaded asset and resets playback state.
    * Why:  called before every load; `hidden` and `hiddenParts` are kept
-   *       because they belong to the scene, only the resolved slots go.
+   *       because they belong to the scene, only the resolved slots go. The
+   *       companion belongs to the asset, so it goes too.
    */
   _disposeModel() {
+    this._companion = null;
     this._hiddenSlots = [];
     this._hiddenStash = [];
     if (this.videoEl) {
@@ -1253,12 +1278,13 @@ export class SpinePlayer {
   /**
    * In:   Spine variant entry ({ skel, atlas }).
    * Out:  Promise that resolves once the player starts drawing, or rejects on load failure.
-   * Why:  thumbnails use their own renderer and can reuse it across assets.
+   * Why:  thumbnails use their own renderer and can reuse it across assets;
+   *       they never need the companion, so it is not fetched.
    */
   async load(entry) {
     this._initGL();
     this.model.gl = this.gl;
-    await this.model.load(entry);
+    await this.model.load({ skel: entry.skel, atlas: entry.atlas });
     this.resize();
     this._startLoop();
   }

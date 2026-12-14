@@ -17,7 +17,8 @@ How it works: the editor lazy-loads `exportBrowserWallpaper`, which gathers the 
 
 ## Gotchas
 - The final packaged registry drives both the HTML's Spine script tags and the ZIP's runtimes and licenses: all versions for any Spine entry, only 4.1.56 for media-only compositing (PNG, GIF, video, Live2D), and none for an empty registry.
+- A Spine variant's `.spinal.json` companion (B-030) is copied verbatim next to its skeleton and kept as the packaged variant's `companion` URL; the wallpaper runtime validates it.
 - The ZIP writer has no compression and no ZIP64; it keeps input Blobs and reads them in chunks for CRC-32.
 
 ## Tests
-`tests/e2e/export.spec.js`, `bundled-export.spec.js`
+`tests/e2e/export.spec.js`, `bundled-export.spec.js`, `browser.spec.js`, `companion.spec.js`

@@ -87,8 +87,25 @@ test("scanner: companion files do not change picker items or variants", () => {
   writeFileSync(join(hero, "hero.spinal.json"), "{}");
   writeFileSync(join(hero, "aim", "hero_aim.spinal.json"), "{}");
   writeFileSync(join(dir, "mage", "mage.spinal.json"), "malformed");
+  // Orphans: a companion without a skeleton, and one whose name mimics a JSON
+  // skeleton with an atlas, must not become items either.
+  writeFileSync(join(dir, "orphan.spinal.json"), '{"spinal":1}');
+  writeFileSync(join(mage, "extra.spinal.json"), '{"skeleton":{"spine":"4.1.00"}}');
+  writeFileSync(join(mage, "extra.spinal.atlas"), "mage.png\n");
   expect(summary(dir)).toEqual(before);
   expect(scanContentRoot(dir).warnings).toEqual([]);
+
+  // Each skeleton variant knows its own companion (B-030); variants without one have no field.
+  const byId = Object.fromEntries(scanContentRoot(dir).characters.map((c) => [c.id, c.variants]));
+  expect(byId.hero.normal).toEqual({ skel: "hero/hero.skel", atlas: "hero/hero.atlas", companion: "hero/hero.spinal.json" });
+  expect(byId.hero.aim).toEqual({
+    skel: "hero/aim/hero_aim.skel.bytes",
+    atlas: "hero/aim/hero_aim.atlas.txt",
+    companion: "hero/aim/hero_aim.spinal.json",
+  });
+  expect(byId.mage.normal).toEqual({ skel: "mage/mage.json", atlas: "mage/mage.atlas", companion: "mage/mage.spinal.json" });
+  rmSync(join(hero, "hero.spinal.json"));
+  expect(scanContentRoot(dir).characters.find((c) => c.id === "hero").variants.normal).not.toHaveProperty("companion");
 });
 
 test("scanner: the fixture library keeps tab-relative ids and variant names", () => {

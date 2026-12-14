@@ -19,7 +19,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 ## Modules
 | Folder | Responsible for | Depends on |
 |---|---|---|
-| `src/runtime/` | Scene playback, model rendering, saved PNG edit replay, voice audio, speech bubbles | `src/pixel-editing/`, vendored Spine runtimes, optional Cubism |
+| `src/runtime/` | Scene playback, model rendering, saved PNG edit replay, `.spinal.json` companion reading, voice audio, speech bubbles | `src/pixel-editing/`, `src/drawing/` (hitbox shapes), vendored Spine runtimes, optional Cubism |
 | `src/library/` | Available models/media: folder scanning, bundled assets, manifest | `src/runtime/` |
 | `src/guides/` | DOM-free perspective solving, auto-sizing, depth order, guide settings, geometry and empty-backdrop presets | none |
 | `src/drawing/` | DOM-free hitbox polygons, thick strokes, simplification, smoothing, hit-testing and bone-space transforms | none |
@@ -36,6 +36,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Playback, rendering, click animations or bubbles -> `src/runtime/SUMMARY.md`
 - Hitbox shapes and hit-testing -> `src/drawing/SUMMARY.md`
 - Image edit-list format and replay -> `src/pixel-editing/SUMMARY.md`
+- Companion files (`.spinal.json`: hitboxes, actions, part defaults) -> `src/runtime/companion-format.js` NOTES; association in `src/library/SUMMARY.md`
 - Perspective maths, auto-sizing, depth order, presets -> `src/guides/SUMMARY.md`; library scanning -> `src/library/SUMMARY.md`
 - Exported wallpaper behavior -> `src/wallpaper/SUMMARY.md`, `src/export/SUMMARY.md`
 - Local API, server export or build tooling -> `scripts/SUMMARY.md`; desktop startup -> `electron/main.cjs`

@@ -1,3 +1,19 @@
+/**
+ * browser-library.js: browser folder libraries (File System Access handles or
+ * file copies in IndexedDB) and their scan into a manifest.
+ *
+ * INDEX
+ *   libraryTransaction     run one IndexedDB request on the library store
+ *   readBrowserLibrary / saveBrowserLibrary   load / store the selected library
+ *   chromiumMajor          Chromium major version, or null
+ *   supportsFolderAccess   whether folders can be remembered by handle
+ *   pickFolderLibrary      open the system folder dialog
+ *   folderPermission       query or request read permission
+ *   readFolderLibrary      list a remembered folder's files
+ *   libraryFiles           files of a saved record of either kind
+ *   droppedLibrary / folderSelection / droppedSelection   turn drops and inputs into records
+ *   prepareBrowserLibrary  scan a record into manifest entries and an asset map
+ */
 import { createLibraryScanner } from "./library-scan.js";
 import { normalizeAssetPath } from "../runtime/asset-source.js";
 
@@ -151,6 +167,13 @@ export async function droppedSelection(items, files) {
   return result;
 }
 
+/**
+ * In:   library record { name, entries: [[path, File], ...] }.
+ * Out:  scan result { characters, warnings, root, assets: { get, paths } } with
+ *       every URL (incl. a variant's `companion`) mounted under `library/`.
+ * Why:  the static editor scans in the browser and resolves `library/` URLs to
+ *       the selected files through `setLocalAssetSource`.
+ */
 export async function prepareBrowserLibrary(record) {
   const entries = new Map();
   const folders = new Map([["", { files: new Set(), dirs: new Set() }]]);
@@ -196,6 +219,7 @@ export async function prepareBrowserLibrary(record) {
     for (const variant of Object.values(char.variants || {})) {
       variant.skel = mount(variant.skel);
       variant.atlas = mount(variant.atlas);
+      if (variant.companion != null) variant.companion = mount(variant.companion);
     }
   }
   return { ...result, root: record.name, assets: { get: (path) => entries.get(normalizeAssetPath(path)), paths: () => entries.keys() } };

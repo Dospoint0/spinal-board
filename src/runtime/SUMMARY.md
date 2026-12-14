@@ -13,9 +13,10 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - load status: event `status(sprite, status)`, field `sprite.status` (null until the first). `status = { code, ...data }`: `loading {kind}`, `parsingSkeleton {version, runtime}`, `preparing {kind}`, `loaded {kind, url}` (gif adds `frames`; spine has `name`, `animations` instead of url), `error {errorCode, ...data}`, `variantMissing {variant, characterId}`. Kinds: spine, image, video, gif, live2d, live2dModel (loading), live2dRenderer (preparing).
   - error data: see `RuntimeLoadFailure` in `load-error.js`; `errorCode: "native"` instead carries the original browser/vendor `message`. `webglUnavailable` (stage/thumbnail setup) and `live2dMotionFetchFailed` (optional motions) are not emitted as sprite statuses.
 - `spine-player.js`: `SpinePlayer` (`load(entry)`, `renderFrame()`, `unload()`, `dispose()`), `SPEEDS`
-- SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)`, `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`
+- SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)`, `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`, read-only `companion` (decoded `.spinal.json` of the loaded Spine variant, or null)
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
+- `companion-format.js` (no DOM): `decodeCompanion(raw) -> { companion|null, issues: [{path, code}] }`, `COMPANION_VERSION`, `COMPANION_LIMITS`; `.spinal.json` v1 schema, limits and codes in its NOTES
 
 ## Files
 | File | Holds |
@@ -29,23 +30,23 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `live2d.js` / `asset-source.js` | Live2D/Cubism integration (user-supplied runtime) / map asset paths to URLs or local files |
 | `audio.js` | Voice-line catalog and uploaded audio storage |
 | `speech-bubble.js`, `bubble-config.js` | Speech-bubble drawing and its DOM-free settings |
+| `companion-format.js` / `companion-load.js` | Pure `.spinal.json` v1 decoder (untrusted input, frozen copy) / optional fetch + decode for a Spine load |
 
-Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
+Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (`normaliseShape` for hitbox shapes), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
 
 ## Performance-critical
 - `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
 
 ## Gotchas
-- PNG replay preflights the source and every intermediate/result: max 4096 px per side **and** 4,194,304 pixels total (4096×4096 does not fit), plus 25,165,824 weighted pixel visits per replay. The uploaded result must fit WebGL `MAX_TEXTURE_SIZE`. Over budget or unable to replay, load the original without dropping edits; resize methods other than nearest/lanczos3/lanczos2/hamming/box stay saved and are skipped. Smooth resizes weigh 6 passes per pixel plus 2 per filter tap on pica's two buffers, and pica's horizontal buffer (new width × old height) must fit the pixel cap; lanczos3 fits roughly up to 1024²→512². Replay runs on the main thread.
-- `loadImageAsset` awaits PNG replay before disposing the current model and re-checks `_loadToken`; a superseded load frees its edited canvas and leaves the current model untouched.
-- PNG canvas readback produces straight-alpha RGBA but can round RGB under partial transparency or discard it at zero alpha.
-- PNG edits are bound to the restored character ID, not the reused sprite record. In-place swaps to other character IDs neither replay nor save them; switching back to the same ID on that live sprite can reuse them.
+- PNG replay (async, main thread) preflights source, intermediates and result: ≤ 4096 px per side **and** ≤ 4,194,304 px, ≤ 25,165,824 weighted visits (smooth resizes: 6 per pixel + 2 per filter tap on both pica buffers; pica's new-width × old-height buffer counts against the pixel cap), result ≤ `MAX_TEXTURE_SIZE`. Otherwise the original loads and the edits stay saved; unknown resize methods are skipped. Readback is straight alpha and may round RGB under partial transparency.
+- `loadImageAsset` awaits replay before disposing the current model and re-checks `_loadToken`. Edits are bound to the restored character ID: swaps to another ID neither replay nor save them; swapping back on the live sprite reuses them.
 - Statuses carry codes and data; words live in the editor (B-018, B-023). Only native errors carry `message` as diagnostic data. Spine `loaded.name` is "" for unnamed skeletons (the editor picks the fallback word).
 - Pinned `fw`/`fh` exclude the multiplier in `scale`; store unscaled bounds when freezing rendered dimensions.
 - Mirror is a negative camera viewport width, which reflects about the canvas centre; `_placeCamera` and `setMirror` aim the camera so the flip is about the body's own centre and live `layoutConfig.x` is the on-screen centre (B-025). Scene files keep the old form (mirrored `x` = 1 − centre): `addSprite`/`serializeSprite` convert via `savedMirrorX`, so never read a saved `x` without it.
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.
 - Variant/character changes reuse the sprite record and its `SpineModel`; the model keeps `hidden`/`hiddenParts` and re-resolves them on every load.
 - Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested (no Cubism runtime in tests). Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks.
+- Companions (B-030): a variant entry's `companion` is fetched in parallel and set on `model.companion` just after `loaded` (null before, for thumbnails, and on any failure, which only logs `[companion] <code>`). Names are not checked against the skeleton and nothing applies the data yet (B-009).
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
-Tests: `tests/e2e/png-replay.spec.js`, `png-resize.spec.js` (PNG edits), `playback.spec.js`, `stage.spec.js`, `bubbles.spec.js`, `elements.spec.js` (lock/hide flags), `editor-controls.spec.js` (mirror in place, old mirrored scene files, B-025)
+Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025) under `tests/e2e/`

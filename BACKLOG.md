@@ -21,14 +21,6 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1: B-028, B-029, B-030, B-038 (parallel, one module set each). Phase 2: bubble zoom fix, B-031a, B-032a, B-034a–B-036a runtime parts, B-033 runtime part, B-010. Phase 3: editor UI (B-039, B-031b, B-033, B-034b, B-037).
 
-### B-030: `.spinal.json` v1 read path
-From: B-022 (owner chose inline steps per trigger, 2026-12-14).
-Type: feature | Status: ready | Size: L
-Modules: `src/runtime/` (new decoder file, optional load on Spine models), `src/library/` (associate companions), `scripts/` and `src/export/` (package companions)
-What: versioned decoder for `name.spinal.json` beside a skeleton: `{ spinal: 1, parts: { hidden: [...] }, defaultAction: Action, hitboxes: [{ id, name, bone, shape, action }] }`. `Action = { steps: Step[], endIdle?: animation }`; `Step` is `{ type: "animation", name, loop?, repeat?, speed? }`, `{ type: "parts", show?, hide? }` or `{ type: "bubble" }`. Shapes are the saved `src/drawing/` forms (bone-local polygon or thick stroke). Unknown version or broken file: model loads without it; invalid hitboxes/steps are dropped and reported. Companions never become picker cards or variants. No playback of actions yet (B-009) and no write routes.
-Done when: decoder Node tests (valid, unknown version, malformed parts, limits); a fixture skeleton with a companion exposes decoded data on its model in the editor and in server and browser exports; a broken companion still loads the model; full suite passes.
-Needs: nothing | Depends on: none
-
 ### B-038: Overall stage zoom (view only)
 From: owner layout direction (D1) 2026-12-14.
 Type: feature | Status: ready | Size: M
@@ -175,6 +167,13 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-030: `.spinal.json` v1 read path
+From: B-022 (owner chose inline steps per trigger, 2026-12-14).
+Type: feature | Status: done | Size: L
+Changed: `src/runtime/companion-format.js` (pure decoder: frozen copy, codes only, limits, untrusted keys ignored; shapes through `src/drawing/` `normaliseShape`) and `companion-load.js` (parallel fetch, `model.companion` set just after `loaded`, null on any failure with a coded console warning). The shared scanner puts `companion` on variants with a `<stem>.spinal.json` beside the skeleton (server manifest and browser folder library); companions never become cards or variants. Server and browser exporters copy companions verbatim and the offline wallpaper loads them.
+Checked 2026-12-14: `companion-format.spec.js` 8/8, `companion.spec.js` 2/2 (server + folder library, both exports offline, broken companion still loads), `library.spec.js` 9/9; full suite 144 passed, 3 skipped on the branch; after merging with B-029, the affected specs 33/33.
+Open (owner): arrival signal for `model.companion`; validating companions during export (see Questions).
 
 ### B-029: Smooth PNG resize through pica
 From: owner choice 2026-12-14 (B-021 remainder).
