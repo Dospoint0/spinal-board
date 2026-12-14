@@ -19,11 +19,11 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 ### B-031: Sprite rotation
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready (a) / waits on B-039 (b) | Size: M
+Type: feature | Status: B-031a done / B-031b waits on B-039 | Size: M
 Modules: (a) `src/runtime/` (layout, drawing, hit-testing, serialisation); (b) `src/editor/` (quick-edit slider + number, rotate handle on the selection box, lock)
 What: per-sprite `rotation` in degrees around the asset centre, saved only when nonzero, drawn in the editor and wallpapers, composes with mirror. Lock blocks rotation; perspective auto-size ignores it. (b) slider + number in quick edit; on stage, Photoshop style: hover just outside a corner, then drag.
-Done when: (a) rotated sprites draw and hit-test rotated, survive reload/scene-file/export; (b) both controls work and lock refuses them; full suite passes.
-Needs: nothing | Depends on: (b) B-039
+B-031a done 2026-12-14: rotate the camera around the fitted model centre; hit-testing inverts rotation, mirroring composes first, and saved scenes and offline exports retain the angle. Fit geometry is unchanged for perspective sizing. 181/181 tests including Electron and the built Pages artifact passed.
+B-031b done when: the slider/number and on-stage handle work, including lock and stage zoom. Needs: nothing | Depends on: B-039
 
 ### B-032: Sprite blend modes (Normal, Multiply, Screen, Additive)
 From: owner D2 answers 2026-12-14.
