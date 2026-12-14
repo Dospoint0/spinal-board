@@ -10,6 +10,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Build static site: `node scripts/build-pages.mjs`
 - Build Windows installer: `pnpm run dist:win` (Windows, or a host with Wine and electron-builder’s Windows build tools)
 - Test all: `pnpm test` | one spec: `pnpm exec playwright test tests/e2e/scenes.spec.js`; build first and install Chromium with `PLAYWRIGHT_BROWSERS_PATH=.pw-browsers pnpm exec playwright install chromium` if missing
+- Second suite at the same time (e.g. from a git worktree): set `LWPG_TEST_PORT=<free port>`; give the worktree its own `.fixtures/` copy, since export tests write to `.fixtures/exports`
 - Include Electron tests (headless Linux): `RUN_ELECTRON=1 LWPG_ELECTRON_NO_SANDBOX=1 xvfb-run -a pnpm test` with Electron and Xvfb installed
 - Lint / format: not configured; whitespace check: `git diff --check`
 - Never commit `AGENTS.md`, `DECISIONS.md`, `LIBRARIES.md` (owner, 2026-12-14; listed in `.git/info/exclude`)

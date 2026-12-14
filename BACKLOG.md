@@ -4,37 +4,106 @@ Original notes are preserved below from `TODO.MD`; items marked done include the
 
 ## Questions for the owner
 
-Answered 2026-12-14: the standalone viewer is the asset configurer on its own page, not a separate tool. Locked sprites still allow Set scale from selected and eye-test/head-feet calibration; mirroring flips in place and retains the floor anchor. Saved hitboxes are polygons or thick strokes; primitive shapes are drawing aids only; Alt optionally smooths a path (tooltip when the tool is built). Per-sprite image edits are replayable lists. These decisions are also in the local, untracked `DECISIONS.md`.
+Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Option B; copy/paste and apply-to-all are editor actions); smooth resize uses pica; D1/D2 layout details, rotation, blend modes, backdrop adjustments, per-sprite scene-fit effects and overall zoom are specified (see the local `DECISIONS.md`, 2026-12-14 entries). Work reaches `main` through a test→main PR at milestones.
 
-For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them. The remaining UI design questions are below.
+For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
-### Design input still needed (layout direction given 2026-12-14; details per section)
-Direction already given: Photoshop locations first, Blender where Photoshop has no default; scenes and library picker top left; guides and overall zoom in a bottom-left strip whose button pops out the guides panel; asset configurer mode swaps the right-side tools and shows only the asset.
-
-- **D1 — Guides:** Which perspective and aspect-ratio controls appear in the pop-out panel, in what order? What else belongs beside zoom in the bottom strip?
-- **D2 — Quick edit / properties:** Which controls go in each section, and in what order? What should each show with no selection or a locked sprite?
-- **D3 — Layers / elements:** What information should layer, sprite and model-part rows show, and what is the order of visibility, lock and edit actions where applicable?
-- **D4 — Asset configurer:** How does the standalone page receive its first asset? Which Spine and PNG tools appear on the right, in what order, and what happens to unsaved edits on embedded exit? Both embedded entry points and the B-021 library options are already approved.
-- **D5 — Animation authoring:** What controls and order should the first release use for sequences, the default action, assigning actions to hitboxes and Spine part toggles? Optional Alt smoothing with a tooltip is already approved.
-
-### Decision needed: How should `.spinal.json` represent animation actions?
-Context: The companion filename, contents and bone-local hitbox shape formats are approved. B-022 still needs the on-disk contract that B-009 will author and runtime will read; committing a schema would make that contract durable.
-Constraints: versioned JSON next to each skeleton; do not change the skeleton. It must hold sequences, part toggles and bone-following hitboxes; clicking outside those hitboxes plays the default action.
-
-| | Option A: Named sequences and references | Option B: Sequences inline with triggers |
-|---|---|---|
-| What it is | Default and hitbox triggers reference sequence IDs; each sequence is defined once. | The default trigger and each hitbox store their own ordered steps. |
-| How common | Common when several regions reuse one action. | Common for independent actions in small asset configs. |
-| Effort to implement | Medium: reference resolution and validation. | Low: validate each trigger directly. |
-| Agent token cost, now | Medium: schema, references, tests. | Low–medium: schema, steps, tests. |
-| Agent token cost, ongoing | Read the trigger and sequence definitions. | Read the trigger; equivalent actions can appear in several places. |
-| Maintenance and readability | Edit shared sequences once; editors must preserve references. | Actions are self-contained; shared changes must be repeated. |
-| Reversibility | Costly after release; migration must preserve sharing semantics. | Costly after release; migration must decide whether to deduplicate. |
-| Main risk | Renamed or missing IDs can leave dangling triggers. | Duplicated sequences can drift apart. |
-
-Work done meanwhile: a scanner compatibility test covers companions beside JSON, binary and Unity-style variants without assuming a payload schema. No filesystem write routes were enabled.
+### Design input still needed
+- **D3 — Layers / elements:** row contents and the order of visibility, lock and edit actions.
+- **D4 — Asset configurer:** first asset on the standalone page, right-side tools and order, unsaved edits on embedded exit.
+- **D5 — Animation authoring:** controls and order for steps, default action, hitbox actions, part toggles, copy/paste and apply-to-all.
 
 ## Ready
+
+Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1: B-028, B-029, B-030, B-038 (parallel, one module set each). Phase 2: B-031a, B-035/B-036/B-034a runtime parts, B-010. Phase 3: editor UI (B-039, B-031b, B-033, B-034b, B-037).
+
+### B-029: Smooth PNG resize through pica
+From: owner choice 2026-12-14 (B-021 remainder; brush/eraser skipped).
+Type: feature | Status: ready | Size: M
+Modules: `src/pixel-editing/` (`edit-list.js`, `geometry-ops.js`), `src/runtime/png-replay.js` (caller)
+What: `resize` ops with method `lanczos3`, `lanczos2`, `hamming` or `box` replay through `pica().resizeBuffer`; `nearest` stays in the core. `applyEdits` becomes async (approved interface change). Budgets and size limits still apply; methods outside the list stay saved and are skipped as today.
+Done when: Node tests resize a transparent-edged image with each method (dimensions, no dark alpha fringes, deterministic output); the editor and an offline-exported wallpaper both show a smooth-resized PNG sprite; full suite passes.
+Needs: nothing (pica installed as a devDependency) | Depends on: none
+
+### B-030: `.spinal.json` v1 read path
+From: B-022 (owner chose inline steps per trigger, 2026-12-14).
+Type: feature | Status: ready | Size: L
+Modules: `src/runtime/` (new decoder file, optional load on Spine models), `src/library/` (associate companions), `scripts/` and `src/export/` (package companions)
+What: versioned decoder for `name.spinal.json` beside a skeleton: `{ spinal: 1, parts: { hidden: [...] }, defaultAction: Action, hitboxes: [{ id, name, bone, shape, action }] }`. `Action = { steps: Step[], endIdle?: animation }`; `Step` is `{ type: "animation", name, loop?, repeat?, speed? }`, `{ type: "parts", show?, hide? }` or `{ type: "bubble" }`. Shapes are the saved `src/drawing/` forms (bone-local polygon or thick stroke). Unknown version or broken file: model loads without it; invalid hitboxes/steps are dropped and reported. Companions never become picker cards or variants. No playback of actions yet (B-009) and no write routes.
+Done when: decoder Node tests (valid, unknown version, malformed parts, limits); a fixture skeleton with a companion exposes decoded data on its model in the editor and in server and browser exports; a broken companion still loads the model; full suite passes.
+Needs: nothing | Depends on: none
+
+### B-038: Overall stage zoom (view only)
+From: owner layout direction (D1) 2026-12-14.
+Type: feature | Status: ready | Size: M
+Modules: `src/editor/` (`stage/`, `chrome/`, `main.js` key router), editor HTML (both pages)
+What: zoom the editor's view of the stage without changing the scene, export or saved layout: field/slider + fit button (PLACEHOLDER controls until B-039 places them in the strip), Ctrl + wheel over the stage, Ctrl +/-/0 (plain +/- still scale the selected sprite). Pointer editing, overlays, guides and bubbles stay aligned while zoomed.
+Done when: zooming leaves the scene file byte-identical; dragging a sprite while zoomed moves it by the same scene amount as at 100%; guide overlay stays aligned; keyboard and wheel paths tested; full suite passes.
+Needs: nothing | Depends on: none
+
+### B-031: Sprite rotation
+From: owner D2 answers 2026-12-14.
+Type: feature | Status: ready (a) / waits on B-039 (b) | Size: M
+Modules: (a) `src/runtime/` (layout, drawing, hit-testing, serialisation); (b) `src/editor/` (quick-edit slider + number, rotate handle on the selection box, lock)
+What: per-sprite `rotation` in degrees around the asset centre, saved only when nonzero, drawn in the editor and wallpapers, composes with mirror. Lock blocks rotation; perspective auto-size ignores it.
+Done when: (a) rotated sprites draw and hit-test rotated, survive reload/scene-file/export; (b) both controls work and lock refuses them; full suite passes.
+Needs: nothing | Depends on: (b) B-039
+
+### B-032: Sprite blend modes (Normal, Multiply, Screen, Additive)
+From: owner D2 answers 2026-12-14.
+Type: feature | Status: needs-decision | Size: M
+Modules: `src/runtime/` (StageRenderer), `src/editor/` (selector)
+What: per-sprite blend mode, saved and exported. The backdrop is a CSS background behind the shared transparent WebGL canvas, so blending a sprite with the backdrop needs a rendering decision (see Questions).
+Done when: each mode blends the sprite with what is behind it in the editor and wallpapers.
+Needs: decision on backdrop rendering | Depends on: B-039 for the selector
+
+### B-033: Backdrop adjustments
+From: owner D2 answers 2026-12-14.
+Type: feature | Status: ready after B-032 decision | Size: L
+Modules: `src/runtime/` (backdrop drawing and saving), `src/guides/` + `src/editor/guide-tools/` (guides follow the backdrop transform), `src/editor/` (appearance panel in background mode)
+What: tint, brightness, RGB channels, scale/position and rotation for the backdrop image/video, saved in the scene and exported. Perspective guides follow the backdrop. Edited from the appearance panel, which switches between background and selected asset and shows the background with no selection.
+Done when: each adjustment shows in the editor and an exported wallpaper; guides stay on the same image features after scale/move/rotate; full suite passes.
+Needs: the B-032 rendering decision decides how this is drawn | Depends on: B-039 for controls
+
+### B-034: Per-sprite light / colour grade
+From: owner D2 answers 2026-12-14 (scene-fit effects, per sprite, "Scene look" section).
+Type: feature | Status: ready | Size: M
+Modules: (a) `src/runtime/`; (b) `src/editor/` Scene look section
+What: a per-sprite light colour and strength (colour grade) applied on top of tint/brightness/RGB, saved and exported.
+Done when: grade changes pixels as specified in editor and wallpaper, round-trips; controls in Scene look; full suite passes.
+Needs: nothing | Depends on: (b) B-039
+
+### B-035: Per-sprite contact shadow
+From: owner D2 answers 2026-12-14.
+Type: feature | Status: ready | Size: M
+Modules: (a) `src/runtime/` (shadow drawn under the feet, before the sprite); (b) editor Scene look section
+What: optional soft shadow under a sprite's floor anchor with size, softness and opacity, following mirror, scale, rotation and perspective size; saved and exported.
+Done when: shadow draws under the feet in editor and wallpaper, follows movement, round-trips; frame cost measured with 30 sprites.
+Needs: nothing | Depends on: (b) B-039
+
+### B-036: Per-sprite depth haze
+From: owner D2 answers 2026-12-14.
+Type: feature | Status: ready | Size: M
+Modules: (a) `src/runtime/` (fade toward a haze colour), `src/guides/` (depth amount from the solved perspective); (b) editor Scene look section
+What: optional per-sprite haze colour and strength, scaled by the sprite's perspective depth; without solved perspective the haze uses its strength alone.
+Done when: farther sprites get more haze with perspective on; round-trips and exports; full suite passes.
+Needs: nothing | Depends on: (b) B-039
+
+### B-037: One-shot auto-match colour
+From: owner D2 answers 2026-12-14.
+Type: feature | Status: ready after B-039 | Size: S
+Modules: `src/editor/` (button in Scene look), DOM-free sampling helper in the module that owns it
+What: a button samples the backdrop around the selected sprite and sets that sprite's tint (and grade, if set); the user can adjust afterwards. Nothing stays live.
+Done when: on a known-colour backdrop the button sets a predictable tint; manual edits afterwards persist; full suite passes.
+Needs: nothing | Depends on: B-039
+
+### B-039: Editor layout per D1/D2
+From: owner layout direction and D1/D2 answers 2026-12-14.
+Type: design (owner-specified) | Status: ready after Phase 1–2 | Size: L
+Modules: `src/editor/` (chrome, inspector, guide-tools, layers, stage), both editor HTML pages, `style.css` (existing pixel-art language and themes)
+What: bottom-left strip: guides button (pops out the perspective panel with the aspect-ratio select; controls ordered by the agent), overall zoom, selected element name, active layer, wallpaper resolution/aspect, sprite count (n / 30), key hints for the current mode. Right panel: quick edit (scale, tint, opacity, blend mode, rotation), then the remaining sections, then "Scene look". Appearance panel switches between background and selected asset and shows the background with nothing selected; other panels with nothing selected show "Select an item to begin editing".
+Done when: every existing control remains reachable and its tests pass with updated selectors; new layout states tested; screenshots provided for owner review.
+Needs: nothing further | Depends on: B-038, B-031a, B-034a–B-036a
 
 ### B-028: Regression test for PNG edits after a character swap
 From: found by agent (B-021b).
@@ -61,11 +130,11 @@ Needs: Windows runner access. | Depends on: none.
 
 ### B-022: Save edited assets (companion file, folders, backups)
 From: owner answers 2026-12-14.
-Type: feature | Status: needs-decision | Size: L
+Type: feature | Status: parked (writes); read path is B-030 | Size: L
 Modules: `scripts/` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor controls
 What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (skeleton unchanged; Spine JSON rewrite later). Save to a separate remembered folder or in place with per-save undo until server shutdown. On the website, use folder access where supported and browser-private backups swept on next start; otherwise offer ZIP download.
 Done when: versioned data round-trips, the loader reads it, and both save destinations work without unintended overwrite or loss of undo history. Missing or unusable optional metadata must leave the base model loadable; companions must not add picker cards or variants.
-Needs: choose the sequence representation above before fixing the schema. The scanner compatibility test is in place; no provisional schema or code stubs. | Depends on: B-020b (done).
+Needs: nothing for the read path (B-030; inline steps decided 2026-12-14). Writes stay parked (below). | Depends on: B-020b (done).
 Next after the decision: pin the versioned decoder with tests, associate companions with the corresponding skeleton variant, and load optional metadata without changing the skeleton. Verify server, browser-folder and offline wallpaper read paths before adding writer routes.
 Writes remain parked: the unshipped server draft is in local Git stash `c0fc41a877e0770b29b5490db1faa91df6c38cc3` (not on `origin/test`; carries unrelated copy-plumbing changes too). Do not restore its routes directly: first enforce trusted editor authorization and user-granted destination, canonical path containment and exact dependencies, conflict-safe writes/undo, and private backup cleanup on shutdown. No companion write endpoints are enabled in the shipped branch.
 
@@ -74,16 +143,16 @@ From: owner answer 2026-12-14.
 Type: feature | Status: needs-design | Size: L
 Modules: `src/pixel-editing/` (B-021a), `src/runtime/` (per-sprite replay), asset configurer UI
 What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill and colour key. Edits are per-sprite replayable scene settings by default, with an option (with warning) to save to file.
-Done so far: B-021a (pure edit-list core) and B-021b (scene storage and replay in the editor and wallpapers). Remaining: authoring controls, brush/eraser and non-nearest resize (browser libraries), saving to file.
+Done so far: B-021a (pure edit-list core) and B-021b (scene storage and replay in the editor and wallpapers). Smooth resize is B-029. Remaining: authoring controls, saving to file; brush/eraser skipped for now (owner 2026-12-14).
 Needs: D4 for UI and tool interactions. Approved library list in `MAP.md`; no new dependencies installed. | Depends on: B-022 for saving to file
 
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
-Type: design | Status: needs-design | Size: M
+Type: design | Status: specified (now B-039) | Size: M
 Modules: `src/editor/` (inspector and guide tools), editor HTML/CSS
 What: wire existing guide and selection behavior to owner-specified sections.
 Done when: both sections expose the approved controls and states.
-Needs: D1, D2 | Depends on: B-001.3
+Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ### B-007: Manage layers and elements
 From TODO: "A section for managing layers and elements, locking, toggling visibility, eetc.,"
@@ -115,7 +184,7 @@ Type: feature | Status: needs-design | Size: L
 Modules: new `src/viewer/` + `viewer.html`, `src/runtime/`, `esbuild.config.mjs`, `scripts/build-pages.mjs`
 What: `viewer.html` is the same asset-configurer mode on its own page. Reuse one implementation in both places; build and release the browser entry with the editor.
 Done when: `viewer.html` opens supported models without starting the scene editor.
-Needs: D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
+Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
 
