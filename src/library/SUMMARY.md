@@ -22,6 +22,7 @@ How it works: `library-scan` turns a folder tree into a character manifest. It r
 `src/runtime/` (`normalizeAssetPath`).
 
 ## Gotchas
+- Spine variant entries are `{ skel, atlas, companion? }`: a skeleton's `<stem>.spinal.json` becomes its `companion` URL (B-030, mounted under `library/` like the others); companions never add items or variants.
 - `library-scan.js` and `bundled-library.js` ship unbundled in the desktop app (`package.json` "files"). Keep them free of imports, or add their imports to that list.
 
 ## Tests

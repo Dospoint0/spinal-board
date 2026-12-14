@@ -119,7 +119,9 @@ function libraryRel(url) {
   return clean.startsWith(LIBRARY_PREFIX) ? clean.slice(LIBRARY_PREFIX.length) : clean;
 }
 
-/** Prefix every URL field of a manifest entry with the library mount. */
+/** In: one scanned manifest entry (root-relative URLs).
+ *  Out: a copy with every URL field (incl. a variant's `companion`) under /library/.
+ *  Why: library files are served only below the mount (see LIBRARY_PREFIX). */
 function mountManifestEntry(c) {
   const m = (u) => (u == null ? u : LIBRARY_PREFIX + u);
   const out = { ...c };
@@ -128,7 +130,7 @@ function mountManifestEntry(c) {
   if (Array.isArray(out.audio)) out.audio = out.audio.map(m);
   if (out.variants) {
     out.variants = Object.fromEntries(
-      Object.entries(out.variants).map(([k, v]) => [k, { ...v, skel: m(v.skel), atlas: m(v.atlas) }])
+      Object.entries(out.variants).map(([k, v]) => [k, { ...v, skel: m(v.skel), atlas: m(v.atlas), ...(v.companion != null && { companion: m(v.companion) }) }])
     );
   }
   return out;
