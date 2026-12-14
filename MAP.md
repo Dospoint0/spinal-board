@@ -42,7 +42,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Exported wallpaper behavior -> `src/wallpaper/SUMMARY.md`, `src/export/SUMMARY.md`
 - Local API, server export or build tooling -> `scripts/SUMMARY.md`; desktop startup -> `electron/main.cjs`
 - Verify editor behavior -> `tests/SUMMARY.md`, then `tests/e2e/` (specs named by feature)
-- Review migration and TODO status -> `BACKLOG.md`
+- Review migration and TODO status -> `BACKLOG.md`; deferred ideas -> `LONG_TERM_GOALS.md`
 
 ## Glossary
 - Scene: a named snapshot of sprites, layers, backdrop and perspective settings.

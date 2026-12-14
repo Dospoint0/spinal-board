@@ -8,24 +8,44 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
-### Product questions from B-029 (non-blocking; no PNG tool UI yet)
-- **Smooth-resize budget:** replay runs on the main thread with the existing work budget, so smooth resizes over about 1 megapixel (e.g. lanczos3 512²→1024²) load the original image instead. Options: keep the budget; raise it for smooth resizes (longer one-off freeze at load); or move replay to a worker later (no freeze, more code).
-- **Lanczos light rim:** at hard transparent edges, lanczos can brighten the outermost opaque pixels (e.g. (200,120,40) → (248,149,50)); box and hamming do not. Accept, or ask for a fix (own filter pass, more code).
+### Open for confirmation
+- Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
 
-### Design input still needed
-- **D3 — Layers / elements:** row contents and the order of visibility, lock and edit actions.
-- **D4 — Asset configurer:** first asset on the standalone page, right-side tools and order, unsaved edits on embedded exit.
-- **D5 — Animation authoring:** controls and order for steps, default action, hitbox actions, part toggles, copy/paste and apply-to-all.
+All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). Deferred ideas live in `LONG_TERM_GOALS.md`.
 
 ## Ready
 
-Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1: B-028, B-029, B-030, B-038 (parallel, one module set each). Phase 2: bubble zoom fix, B-031a, B-032a, B-034a–B-036a runtime parts, B-033 runtime part, B-010. Phase 3: editor UI (B-039, B-031b, B-033, B-034b, B-037).
+Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2). Phase 2: B-040, B-041, B-042, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
+
+### B-040: PNG resize uses the browser's built-in high-quality resize
+From: owner, 2026-12-14 (replaces pica from B-029; baked smooth resize is in `LONG_TERM_GOALS.md`).
+Type: improvement | Status: ready | Size: S
+Modules: `src/pixel-editing/` (resize hook), `src/runtime/png-replay.js` (canvas resize), package files (remove pica)
+What: `resize` method `smooth` runs the browser's high-quality canvas resize, supplied to `applyEdits` by the runtime so the core stays DOM-free (Node skips it). Older pica method names (`lanczos3`, `lanczos2`, `hamming`, `box`) map to `smooth`. Remove pica and `smooth-resize.js`.
+Done when: editor and offline export show a smooth-resized PNG; Node tests cover the hook and skip path; pica gone from bundles and lockfiles; full suite passes.
+Needs: nothing | Depends on: none
+
+### B-041: Companion arrival status and export checks
+From: owner answers 2026-12-14 (B-030 follow-ups).
+Type: feature | Status: ready | Size: S
+Modules: `src/runtime/` (status code when `model.companion` is set), `src/editor/status-text.js` (no visible text unless designed), `scripts/` + `src/export/` (decode before packaging), `package.json` files list
+What: emit a load-status code when a companion is decoded or rejected; both exporters decode companions, leave broken ones out and report which (codes; editor words).
+Done when: status code pinned by tests; exports omit a broken companion and the editor reports it; full suite passes.
+Needs: nothing | Depends on: B-030
+
+### B-042: Speech bubbles while the view is zoomed
+From: found by agent (B-038).
+Type: bug | Status: ready | Size: S
+Modules: `src/runtime/speech-bubble.js`
+What: bubbles shown while zoomed measure text in screen px (box zoom× too wide or narrow) and the "Position on stage" drag uses screen-px deltas (moves zoom× too fast).
+Done when: at 200 % `bubbleBox(id).hx` equals the 100 % value and a 40 px screen drag moves the bubble 20 stage px; tests added.
+Needs: nothing | Depends on: B-038
 
 ### B-031: Sprite rotation
 From: owner D2 answers 2026-12-14.
 Type: feature | Status: ready (a) / waits on B-039 (b) | Size: M
 Modules: (a) `src/runtime/` (layout, drawing, hit-testing, serialisation); (b) `src/editor/` (quick-edit slider + number, rotate handle on the selection box, lock)
-What: per-sprite `rotation` in degrees around the asset centre, saved only when nonzero, drawn in the editor and wallpapers, composes with mirror. Lock blocks rotation; perspective auto-size ignores it.
+What: per-sprite `rotation` in degrees around the asset centre, saved only when nonzero, drawn in the editor and wallpapers, composes with mirror. Lock blocks rotation; perspective auto-size ignores it. (b) slider + number in quick edit; on stage, Photoshop style: hover just outside a corner, then drag.
 Done when: (a) rotated sprites draw and hit-test rotated, survive reload/scene-file/export; (b) both controls work and lock refuses them; full suite passes.
 Needs: nothing | Depends on: (b) B-039
 
@@ -41,7 +61,7 @@ Needs: nothing | Depends on: (b) B-039
 From: owner D2 answers 2026-12-14.
 Type: feature | Status: ready after B-032a | Size: L
 Modules: `src/runtime/` (backdrop drawing and saving), `src/guides/` + `src/editor/guide-tools/` (guides follow the backdrop transform), `src/editor/` (appearance panel in background mode)
-What: tint, brightness, RGB channels, scale/position and rotation for the backdrop image/video, saved in the scene and exported. Perspective guides follow the backdrop. Edited from the appearance panel, which switches between background and selected asset and shows the background with no selection.
+What: tint, brightness, RGB channels, scale/position and rotation for backdrop IMAGES (videos: long-term), saved in the scene and exported. Default framing stays cover (largest crop that fills the scene); scaling down shows the scene background colour around it. Perspective guides follow the backdrop. Edited from the appearance panel in background mode (panel controls plus dragging on the stage in that mode); with no selection the panel shows the background.
 Done when: each adjustment shows in the editor and an exported wallpaper; guides stay on the same image features after scale/move/rotate; full suite passes.
 Needs: nothing; adjustments must render identically on the CSS path and the WebGL path (B-032) | Depends on: B-032a; B-039 for controls
 
@@ -57,7 +77,7 @@ Needs: nothing | Depends on: (b) B-039
 From: owner D2 answers 2026-12-14.
 Type: feature | Status: ready | Size: M
 Modules: (a) `src/runtime/` (shadow drawn under the feet, before the sprite); (b) editor Scene look section
-What: optional soft shadow under a sprite's floor anchor with size, softness and opacity, following mirror, scale, rotation and perspective size; saved and exported.
+What: optional soft shadow under a sprite's floor anchor with size, softness, darkness and offset/direction (off by default), following mirror, scale, rotation and perspective size; saved and exported.
 Done when: shadow draws under the feet in editor and wallpaper, follows movement, round-trips; frame cost measured with 30 sprites.
 Needs: nothing | Depends on: (b) B-039
 
@@ -73,7 +93,7 @@ Needs: nothing | Depends on: (b) B-039
 From: owner D2 answers 2026-12-14.
 Type: feature | Status: ready after B-039 | Size: S
 Modules: `src/editor/` (button in Scene look), DOM-free sampling helper in the module that owns it
-What: a button samples the backdrop around the selected sprite and sets that sprite's tint (and grade, if set); the user can adjust afterwards. Nothing stays live.
+What: a button samples the backdrop around the selected sprite and sets that sprite's tint and light/colour grade; the user can adjust afterwards. Nothing stays live.
 Done when: on a known-colour backdrop the button sets a predictable tint; manual edits afterwards persist; full suite passes.
 Needs: nothing | Depends on: B-039
 
@@ -81,7 +101,7 @@ Needs: nothing | Depends on: B-039
 From: owner layout direction and D1/D2 answers 2026-12-14.
 Type: design (owner-specified) | Status: ready after Phase 1–2 | Size: L
 Modules: `src/editor/` (chrome, inspector, guide-tools, layers, stage), both editor HTML pages, `style.css` (existing pixel-art language and themes)
-What: bottom-left strip: guides button (pops out the perspective panel with the aspect-ratio select; controls ordered by the agent), overall zoom, selected element name, active layer, wallpaper resolution/aspect, sprite count (n / 30), key hints for the current mode. Right panel: quick edit (scale, tint, opacity, blend mode, rotation), then the remaining sections, then "Scene look". Appearance panel switches between background and selected asset and shows the background with nothing selected; other panels with nothing selected show "Select an item to begin editing".
+What: top left: scenes and library picker. Top bar left: Add, Edit, Reset edits, Clear; right: Preview, Export, Open folder, Theme, Sound, Credits. Bottom-left strip: guides button (pops out the perspective panel with the aspect-ratio select; controls ordered by the agent), overall zoom, selected element name, active layer, target aspect + this screen's resolution, sprite count (n / 30), key hints for the current mode. Right panel: quick edit (scale, tint, opacity, blend mode, rotation), then the remaining sections, then "Scene look"; layers list below it. Background and Volume live in the appearance panel's background mode. Appearance panel switches between background and selected asset and shows the background with nothing selected; other panels with nothing selected show "Select an item to begin editing".
 Done when: every existing control remains reachable and its tests pass with updated selectors; new layout states tested; screenshots provided for owner review.
 Needs: nothing further | Depends on: B-038, B-031a, B-034a–B-036a
 
@@ -132,7 +152,7 @@ Type: feature | Status: needs-design | Size: L
 Modules: `src/runtime/` (scene state), `src/editor/` (layers)
 What: lock and hide both stage sprites and model parts (Spine slots / Live2D parts). Flags are saved in the scene file; hidden elements still show in exported wallpapers.
 Done when: lock/visibility work in the editor, survive save/reload and scene-file round trip, and exports ignore the hidden flag.
-Needs: D3 for the controls; the state/persistence logic can proceed after B-001.3 | Depends on: B-001.3
+Needs: nothing (D3 answered 2026-12-14: rows show type icon and name on the left, eye, lock and edit grouped on the right; list on the right below properties; model parts only inside the asset configurer) | Depends on: B-039
 
 ### B-008: Add non-destructive viewer controls and model editing
 From TODO: "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"
@@ -148,7 +168,7 @@ Type: feature | Status: needs-design | Size: L
 Modules: `src/runtime/` (model playback, asset writing), `src/editor/`
 What: first release covers click-triggered animation sequences, bone-following hitboxes with triggers, and Spine part toggles. Save with the model in a `.spinal.json` companion first; rewriting Spine JSON is a later option. Live2D authoring, reversing and trimming are deferred.
 Done when: an authored sequence/part toggle saves into the asset and plays back from it.
-Needs: D5 (Live2D out of scope; saving per B-022; hitboxes per B-020, decided 2026-12-14) | Depends on: B-022
+Needs: nothing (D5 answered 2026-12-14: steps as a vertical list with drag handles; copy/paste/apply-to-all via right-click menu and Ctrl+C/V; Play button per action) | Depends on: B-022, asset configurer (B-008)
 
 ### B-010: Support a standalone Spine viewer
 From TODO: "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
