@@ -19,7 +19,7 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 ### B-031: Sprite rotation
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: B-031a done / B-031b waits on B-039 | Size: M
+Type: feature | Status: B-031a done / B-031b ready | Size: M
 Modules: (a) `src/runtime/` (layout, drawing, hit-testing, serialisation); (b) `src/editor/` (quick-edit slider + number, rotate handle on the selection box, lock)
 What: per-sprite `rotation` in degrees around the asset centre, saved only when nonzero, drawn in the editor and wallpapers, composes with mirror. Lock blocks rotation; perspective auto-size ignores it. (b) slider + number in quick edit; on stage, Photoshop style: hover just outside a corner, then drag.
 B-031a done 2026-12-14: rotate the camera around the fitted model centre; hit-testing inverts rotation, mirroring composes first, and saved scenes and offline exports retain the angle. Fit geometry is unchanged for perspective sizing. 181/181 tests including Electron and the built Pages artifact passed.
@@ -27,7 +27,7 @@ B-031b done when: the slider/number and on-stage handle work, including lock and
 
 ### B-032: Sprite blend modes (Normal, Multiply, Screen, Additive)
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: B-032a done / B-032b waits on B-039 | Size: L
+Type: feature | Status: B-032a done / B-032b ready | Size: L
 Modules: (a) `src/runtime/` (StageRenderer, backdrop); (b) `src/editor/` (selector)
 B-032a done 2026-12-14: `blendMode` saved/exported; non-Normal sprites drawn whole offscreen then blended in one premultiplied shader pass; backdrop colour/image/video drawn in WebGL only while a visible non-Normal sprite exists, CSS restored after. Pixel tests pin each mode, translucent Multiply, Normal above a blend, CSS↔GL cover match for image and video, switch-back, offline export. 30 Normal sprites: 0.110 → 0.104 ms/frame. 190/190 incl. Electron.
 What: per-sprite blend mode, saved and exported. Owner decision 2026-12-14: the backdrop stays a CSS background/video by default; while at least one sprite uses a non-Normal mode, the runtime draws the backdrop (image or video, same cover framing) inside the WebGL canvas so the modes blend with it, and switches back when none do.
@@ -36,7 +36,7 @@ Needs: nothing | Depends on: (b) B-039
 
 ### B-033: Backdrop adjustments
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: B-033a done / B-033b waits on B-039 | Size: L
+Type: feature | Status: B-033a done / B-033b ready | Size: L
 Modules: `src/runtime/` (backdrop drawing and saving), `src/guides/` + `src/editor/guide-tools/` (guides follow the backdrop transform), `src/editor/` (appearance panel in background mode)
 B-033a done 2026-12-15: `bg.adjust` { tint, brightness, rgb, scale, x, y, rotation } saved/imported/exported; adjusted images draw into one stage-sized canvas (colour baked once) shown on the CSS path and uploaded on the WebGL path, so both match; guides use the same placement via `imageFrame(..., place)`. Tests: normaliser, colours, surround colour, guides on image features under scale+move+turn, CSS↔GL ≤3/255, reload/reset, offline export. 194/194 incl. Electron. B-033b: background-mode panel controls + stage dragging.
 What: tint, brightness, RGB channels, scale/position and rotation for backdrop IMAGES (videos: long-term), saved in the scene and exported. Default framing stays cover (largest crop that fills the scene); scaling down shows the scene background colour around it. Perspective guides follow the backdrop. Edited from the appearance panel in background mode (panel controls plus dragging on the stage in that mode); with no selection the panel shows the background.
@@ -77,14 +77,6 @@ Modules: `src/editor/` (button in Scene look), DOM-free sampling helper in the m
 What: a button samples the backdrop around the selected sprite and sets that sprite's tint and light/colour grade; the user can adjust afterwards. Nothing stays live.
 Done when: on a known-colour backdrop the button sets a predictable tint; manual edits afterwards persist; full suite passes.
 Needs: nothing | Depends on: B-039
-
-### B-039: Editor layout per D1/D2
-From: owner layout direction and D1/D2 answers 2026-12-14.
-Type: design (owner-specified) | Status: ready after Phase 1–2 | Size: L
-Modules: `src/editor/` (chrome, inspector, guide-tools, layers, stage), both editor HTML pages, `style.css` (existing pixel-art language and themes)
-What: top left: scenes and library picker. Top bar left: Add, Edit, Reset edits, Clear; right: Preview, Export, Open folder, Theme, Sound, Credits. Bottom-left strip: guides button (pops out the perspective panel with the aspect-ratio select; controls ordered by the agent), overall zoom, selected element name, active layer, target aspect + this screen's resolution, sprite count (n / 30), key hints for the current mode. Right panel: quick edit (scale, tint, opacity, blend mode, rotation), then the remaining sections, then "Scene look"; layers list below it. Background and Volume live in the appearance panel's background mode. Appearance panel switches between background and selected asset and shows the background with nothing selected; other panels with nothing selected show "Select an item to begin editing".
-Done when: every existing control remains reachable and its tests pass with updated selectors; new layout states tested; screenshots provided for owner review.
-Needs: nothing further | Depends on: B-038, B-031a, B-034a–B-036a
 
 ## In progress
 
@@ -168,6 +160,14 @@ Done when: both hosts open the shared configurer, with the approved tools and dr
 Needs: nothing further for approved D4 scope | Depends on: B-008 and B-007 for embedded integration
 
 ## Done
+
+### B-039: Editor layout per D1/D2
+From: owner layout direction and D1/D2 answers 2026-12-14.
+Type: design (owner-specified) | Status: done 2026-12-15 | Size: L
+Modules: `src/editor/` (new `panel-modes/`, `status-strip/`; chrome, inspector, guide-tools, layers), both editor HTML pages, `style.css`
+Done: top bar Scenes, Add, Edit, Reset edits, Clear | Preview, Export, Open folder, Theme, Sound, Credits (scenes popover opens downward); bottom strip Guides button (aspect field moved into the guides panel under its header), zoom, read-outs (selected, layer, aspect + screen resolution, n/30, key hints), status; one row on desktop so messages never resize the stage. Right panel: Asset/Background switch (only with a selection), background mode (Background, Vol), "Select an item to begin editing", Quick edit first, layers list docked below (Layers button collapses it). Placeholders: switch labels, read-out wording, strip CSS.
+Checked 2026-12-15: specs updated for the new visibility (`selectBackground` helper, docked layers, Clear); new `editor-layout.spec.js` 6/6; full suite incl. Electron and the Pages artifact 208/208.
+Open (design): at 1280 px wide the top bar wraps into two rows.
 
 ### B-010 standalone plumbing: Browser viewer entry
 From: owner approval to build the read-only viewer in Phase 2.
