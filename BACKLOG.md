@@ -18,37 +18,37 @@ Owner direction so far: keep the existing designs and pixel-art design language 
 - **D4 Viewport inspection (B-008).** Data: a view camera (zoom, rotate) separate from scene transforms. Actions: zoom, rotate, reset view, colour, crop, assign hit regions to bubble/animation actions. States: unsupported runtime capability, unsaved edits.
 - **D5 Animation authoring (B-009).** Data: animation list, sequence steps, idle targets, model parts. Actions: build a click sequence, toggle parts, preview, save into the asset. States: empty sequence, unsupported runtime, unsaved.
 
+### Decision needed: how the editor reaches runtime internals (B-016)
+Context: the editor calls `SpinePlayer._render`/`_disposeModel` (picker thumbnails) and `SceneController._playAudioUrl` (audio preview), and reads `scene.stageRenderer` and `sprite.model.modelRect/layoutConfig/mirror`. None of these are in `src/runtime/SUMMARY.md`'s public interface.
+Constraints: no behavior change; `StageRenderer` is performance-critical.
+
+| | A: Add named public methods to runtime (standard practice) | B: Declare the members already used as public | C: Move thumbnail rendering into runtime |
+|---|---|---|---|
+| What it is | e.g. `SpinePlayer.renderSnapshot()`, `SceneController.playAudioUrl()`, `stageRenderer` accessors; editor switches to them | List the current members in the runtime interface; no code change | Runtime exposes `renderThumbnail(character)`; audio and stage members handled as in A |
+| How common | Default when a module boundary is enforced | Common in small codebases | Common when one consumer drives a feature |
+| Effort to implement | Low–medium | Very low | Medium |
+| Agent token cost, now | ~8–12k | ~1–2k | ~12–18k |
+| Agent token cost, ongoing | Low | Low, but underscore names suggest "private" to readers | Low |
+| Maintenance and readability | Clear contract | Contract includes leading-underscore names | Thumbnail logic lives with the renderer |
+| Reversibility | Easy | Easy | Moderate |
+| Main risk | Small API surface growth | Internal refactors break the editor silently | Runtime grows a picker-specific concern |
+
 ### Design input needed: empty-backdrop presets (B-011)
 Data needed from owner: preset guide geometry and camera views. Flow: whether presets apply automatically or only when chosen. "Empty" covers both transparent and solid-colour backdrops (decided).
 
 ## Ready
 
-### B-001.3: Split `editor/main.js` into editor sub-modules
-Type: refactor | Status: done | Size: L
-What: one step per sub-module, each verified: (a) scenes and persistence, (b) library picker and library switching, (c) inspector incl. audio and bubbles, (d) layers, (e) stage interaction and edit overlays, (f) chrome/layout. Also separate DOM-free sizing/depth logic in `perspective-ui.js` into `guides/`.
-Done when: `main.js` only composes sub-modules; every sub-module has a `SUMMARY.md`; full test suite passes after each step.
-Depends on: B-001.9
-Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factory pattern); main.js 3763 → 3416 lines; full Electron run 70/70.
-(b) done 2026-12-14: `src/editor/picker/` (picker, previews, library bar/switch/boot, folder drop; thumbnailer and preview-queue moved in); main.js → 2494 lines; full Electron run 70/70.
-(c) done 2026-12-14: `src/editor/inspector/` (playback, appearance, audio panel, snippet trimming, bubbles; audio-snippet-editor moved in; unused `resetEdits` deleted); main.js → 1685 lines; full Electron run 70/70.
-(d) done 2026-12-14: `src/editor/layers/` (`createLayers`); main.js → 1622 lines; full Electron run 70/70. No test clicks layer controls (B-014 adds one).
-(e) done 2026-12-14: `src/editor/stage/` (sprite layout, edit overlays, pointer editing, sprite keys) and `src/editor/guide-tools/` (aspect guides, perspective tool owner); main.js → 1299 lines; full Electron run 71/71.
-(f) done 2026-12-14: `chrome/`, `export-controls/`, `sprites/`, `scene-settings/`, plus `blob-data-url.js`; site-chrome moved into `chrome/`. main.js is now the composition root (730 lines: factory wiring, key router, test hook); full Electron run 71/71. 
-(g) done 2026-12-14: DOM-free logic moved from `perspective-ui.js` into `src/guides/` (`guide-settings`, `guide-elements`, `backdrop-frame`, `line-geometry`, `auto-size`, `depth-order`) with 10 new Node-side tests (`guides-math.spec.js`); the UI became `src/editor/guide-tools/perspective/` (10 files). Full Electron run 81/81. The guide overlay's per-frame `renderOverlay` was restructured with fewer allocations per frame, but not measured.
+### B-017: Guide solver returns English status text
+From: found by agent (B-015).
+Type: refactor | Status: ready | Size: S
+Modules: `src/guides/perspective.js` (`solvePerspective`), `src/editor/guide-tools/perspective/` (panel status and guide rows)
+What: `solvePerspective` returns user-facing `note` and `needs` sentences (e.g. "Add a guide to start."). Return codes plus numbers (e.g. camera height) instead, and turn them into the same text in the editor.
+Done when: `src/guides/` holds no user-facing text; the panel shows identical text (pinned by a test); perspective specs pass.
+Depends on: none
 
 ## In progress
 
-### B-001: Restructure without changing behavior
-From: owner request to start restructuring before taking on the TODO work.
-Type: refactor | Status: in-progress | Size: L
-Modules: all of `src/`, plus import paths in `scripts/`, `tests/`, `esbuild.config.mjs` and `package.json`
-What: migrate to the approved target map (DECISIONS 2026-12-14) one step at a time: B-001.4 → B-001.9 (done), then B-001.3, then B-001.10.
-Done when: all steps are done, every module has an accurate `SUMMARY.md`, and the final structure is recorded in `DECISIONS.md`.
-
-### B-001.10: Finish the migration
-Type: refactor | Status: pending | Size: S
-What: check summaries against caps, remove leftovers, update `MAP.md` modules table, record final structure in `DECISIONS.md`.
-Depends on: B-001.3
+None.
 
 ## Parked
 
@@ -100,14 +100,6 @@ What: add owner-supplied stage-frame guide presets for transparent and solid-col
 Done when: presets apply under the approved rules and scene files retain the chosen guides.
 Needs: preset geometry and application rule | Depends on: B-001.4
 
-### B-017: Guide solver returns English status text
-From: found by agent (B-015).
-Type: refactor | Status: ready | Size: S
-Modules: `src/guides/perspective.js` (`solvePerspective`), `src/editor/guide-tools/perspective/` (panel status and guide rows)
-What: `solvePerspective` returns user-facing `note` and `needs` sentences (e.g. "Add a guide to start."). Return codes plus numbers (e.g. camera height) instead, and turn them into the same text in the editor.
-Done when: `src/guides/` holds no user-facing text; the panel shows identical text (pinned by a test); perspective specs pass.
-Depends on: none
-
 ### B-016: Editor calls private runtime members
 From: found by agent (B-001.3b).
 Type: refactor | Status: needs-decision | Size: S
@@ -117,6 +109,33 @@ Done when: the editor uses only runtime public interfaces; picker and audio spec
 Needs: decision (runtime interface change) | Depends on: none
 
 ## Done
+
+### B-001: Restructure without changing behavior
+From: owner request to start restructuring before taking on the TODO work.
+Type: refactor | Status: done | Size: L
+Modules: all of `src/`, plus import paths in `scripts/`, `tests/`, `esbuild.config.mjs` and `package.json`
+What: migrate to the approved target map (DECISIONS 2026-12-14) one step at a time: B-001.4 → B-001.9 (done), then B-001.3, then B-001.10.
+Done when: all steps are done, every module has an accurate `SUMMARY.md`, and the final structure is recorded in `DECISIONS.md`.
+Checked 2026-12-14: every step left the build and full Electron suite passing (70 → 82 tests, with new layer, guide-maths and text tests); final structure recorded in `DECISIONS.md`; summaries are at or under their caps (`src/editor/SUMMARY.md` 43 lines); dependency directions match `MAP.md`; editor imports only public names, apart from the members listed in B-016. Not checked: `pnpm run dist:win`.
+
+### B-001.10: Finish the migration
+Type: refactor | Status: done | Size: S
+What: check summaries against caps, remove leftovers, update `MAP.md` modules table, record final structure in `DECISIONS.md`.
+Depends on: B-001.3
+Checked 2026-12-14: MAP modules table and common tasks updated; final structure in DECISIONS.md; remaining exports used only inside their own file are not dead code.
+
+### B-001.3: Split `editor/main.js` into editor sub-modules
+Type: refactor | Status: done | Size: L
+What: one step per sub-module, each verified: (a) scenes and persistence, (b) library picker and library switching, (c) inspector incl. audio and bubbles, (d) layers, (e) stage interaction and edit overlays, (f) chrome/layout. Also separate DOM-free sizing/depth logic in `perspective-ui.js` into `guides/`.
+Done when: `main.js` only composes sub-modules; every sub-module has a `SUMMARY.md`; full test suite passes after each step.
+Depends on: B-001.9
+Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factory pattern); main.js 3763 → 3416 lines; full Electron run 70/70.
+(b) done 2026-12-14: `src/editor/picker/` (picker, previews, library bar/switch/boot, folder drop; thumbnailer and preview-queue moved in); main.js → 2494 lines; full Electron run 70/70.
+(c) done 2026-12-14: `src/editor/inspector/` (playback, appearance, audio panel, snippet trimming, bubbles; audio-snippet-editor moved in; unused `resetEdits` deleted); main.js → 1685 lines; full Electron run 70/70.
+(d) done 2026-12-14: `src/editor/layers/` (`createLayers`); main.js → 1622 lines; full Electron run 70/70. No test clicks layer controls (B-014 adds one).
+(e) done 2026-12-14: `src/editor/stage/` (sprite layout, edit overlays, pointer editing, sprite keys) and `src/editor/guide-tools/` (aspect guides, perspective tool owner); main.js → 1299 lines; full Electron run 71/71.
+(f) done 2026-12-14: `chrome/`, `export-controls/`, `sprites/`, `scene-settings/`, plus `blob-data-url.js`; site-chrome moved into `chrome/`. main.js is now the composition root (730 lines: factory wiring, key router, test hook); full Electron run 71/71.
+(g) done 2026-12-14: DOM-free logic moved from `perspective-ui.js` into `src/guides/` (`guide-settings`, `guide-elements`, `backdrop-frame`, `line-geometry`, `auto-size`, `depth-order`) with 10 new Node-side tests (`guides-math.spec.js`); the UI became `src/editor/guide-tools/perspective/` (10 files). Full Electron run 81/81. The guide overlay's per-frame `renderOverlay` was restructured with fewer allocations per frame, but not measured.
 
 ### B-015: Guide maths returns user-facing text
 From: found by agent.
