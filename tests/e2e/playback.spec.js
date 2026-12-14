@@ -43,6 +43,20 @@ test("every supported Spine version loads (3.7 JSON, 3.8, 4.0, 4.1, 4.2)", async
   expect(await evalIn(page, `window.__spineViewer.player.currentAnimation`)).toBe("idle");
 });
 
+// B-019: a 3.x model alone on the stage drew nothing; it only drew when a 4.x
+// model had drawn earlier in the same frame (the default 4.0 sprite hid it above).
+for (const id of ["boy38", "boy37"]) {
+  test(`a Spine ${id === "boy38" ? "3.8" : "3.7 JSON"} model alone on the stage draws`, async ({ page }) => {
+    await bootEditor(page);
+    await loadFixture(page, id);
+    await evalIn(page, `(() => { const v = window.__spineViewer;
+      for (const s of v.sprites()) if (s.characterId !== ${JSON.stringify(id)}) v.removeSprite(s.id);
+      return true; })()`);
+    expect(await evalIn(page, `window.__spineViewer.sprites().map((s) => s.characterId)`)).toEqual([id]);
+    expect(await renderedPixels(page), `${id} draws alone`).toBeGreaterThan(500);
+  });
+}
+
 test("variants in a subfolder and flat next to the base both load", async ({ page }) => {
   await bootEditor(page);
   await loadFixture(page, "hero40");

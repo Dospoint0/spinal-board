@@ -7,7 +7,8 @@
  * library built by scripts/fetch-fixtures.mjs (public Spine samples,
  * downloaded once into the git-ignored .fixtures/ folder). Browsers are kept in the
  * workspace cache (.pw-browsers, git-ignored) so `npm test` works without a
- * system-wide browser cache.
+ * system-wide browser cache. Set LWPG_TEST_PORT to run a second suite at the
+ * same time (for example from a git worktree) without a port clash.
  */
 import { defineConfig } from "playwright/test";
 import { fileURLToPath } from "node:url";
@@ -15,6 +16,8 @@ import { dirname, join } from "node:path";
 
 const root = dirname(fileURLToPath(import.meta.url));
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(root, ".pw-browsers");
+const port = Number(process.env.LWPG_TEST_PORT) || 8092;
+const origin = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -26,7 +29,7 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"]],
   use: {
-    baseURL: "http://127.0.0.1:8092",
+    baseURL: origin,
     viewport: { width: 1280, height: 800 },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -37,7 +40,7 @@ export default defineConfig({
       cookies: [],
       origins: [
         {
-          origin: "http://127.0.0.1:8092",
+          origin,
           localStorage: [{ name: "spinalBoard.disclaimerSeen", value: "1" }],
         },
         {
@@ -52,9 +55,9 @@ export default defineConfig({
     launchOptions: { args: ["--no-sandbox"] },
   },
   webServer: {
-    command: "node scripts/fetch-fixtures.mjs && node scripts/serve.mjs 8092",
+    command: `node scripts/fetch-fixtures.mjs && node scripts/serve.mjs ${port}`,
     env: { LWPG_CONTENT: join(root, ".fixtures", "library"), LWPG_EXPORTS: join(root, ".fixtures", "exports") },
-    url: "http://127.0.0.1:8092",
+    url: origin,
     reuseExistingServer: false,
     timeout: 30_000,
   },

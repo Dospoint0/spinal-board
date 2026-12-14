@@ -6,11 +6,16 @@
  * no API, no localStorage). Lively metadata is intentionally NOT shipped
  * (Lively writes its own LivelyInfo.json when a wallpaper folder is added), so
  * the package must NOT contain LivelyInfo.json.
+ *
+ * INDEX
+ *   newestExport   find the latest combined export folder
+ *   Combined export: check package metadata, assets, ZIP, and static playback
+ *   PNG-only export: check original bytes and edited offline playback
  */
 import { test, expect } from "playwright/test";
 import { existsSync, readdirSync, statSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bootEditor, evalIn, waitTruthy, renderedPixels } from "./helpers.js";
+import { bootEditor, evalIn, waitTruthy, importSceneSprites, expectEditedPngWallpaper } from "./helpers.js";
 
 // The test server exports here (playwright.config.mjs sets LWPG_EXPORTS).
 const EXPORTS = join(process.cwd(), ".fixtures", "exports");
@@ -112,4 +117,37 @@ test("exports one combined folder (WE + Octos) + .zip that plays back statically
   // Cleanup the exported package + zip (kept only if the test fails).
   rmSync(root, { recursive: true, force: true });
   rmSync(zipPath, { force: true });
+});
+
+/** In: editor page and its server export fixture directory.
+ * Out: assertions for PNG-only server packaging and static playback.
+ * Why: without a Spine sprite, the PNG itself must pull in its playback dependency. */
+test("B-021: server export of an edited PNG alone draws offline", async ({ page }) => {
+  await bootEditor(page);
+  const name = "B-021 server PNG replay";
+  const characterId = "samples/sample.png";
+  const path = `custom_assets/${characterId}`;
+  const source = readFileSync(join(".fixtures/library", path));
+  const imageEdits = { v: 1, ops: [
+    { op: "crop", x: 24, y: 24, w: 48, h: 24 },
+    { op: "resize", w: 20, h: 20, method: "future<test" },
+  ] };
+  await importSceneSprites(page, name, [{ characterId, imageEdits }]);
+  await page.waitForFunction(() => !!window.__spineViewer.player?.skeleton);
+
+  const exporting = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/export");
+  await page.locator("#export-btn").click();
+  expect((await exporting).ok()).toBe(true);
+  const root = join(EXPORTS, name);
+  expect(readFileSync(join(".fixtures/library", path)).equals(source)).toBe(true);
+  expect(readFileSync(join(root, "assets", path)).equals(source)).toBe(true);
+
+  const packageUrl = new URL(`/.fixtures/exports/${encodeURIComponent(name)}/`, page.url()).href;
+  await page.route("**/*", (route) => route.request().url().startsWith(packageUrl) ? route.continue() : route.abort());
+  await page.goto(`${packageUrl}index.html`);
+  await expectEditedPngWallpaper(page, imageEdits, 2);
+  expect(readFileSync(join(root, "index.html"), "utf8")).toContain('"method":"future\\u003ctest"');
+
+  rmSync(root, { recursive: true, force: true });
+  rmSync(join(EXPORTS, `${name}.zip`), { force: true });
 });

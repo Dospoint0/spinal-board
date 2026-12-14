@@ -4,6 +4,7 @@
  * runtime entirely and asserts the editor and exports keep working: models
  * are still listed (folders are scanned), adding one degrades to a clear
  * error/placeholder without crashing, and Spine/media flows are unaffected.
+ * A failed media request also keeps its original path and HTTP status wording.
  */
 import { test, expect } from "playwright/test";
 import { bootEditor, evalIn, pickerClick, renderedPixels, spriteCount, waitTruthy } from "./helpers.js";
@@ -27,16 +28,21 @@ test("editor works fully with the Cubism runtime absent", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await evalIn(page, `window.__spineViewer.selectCharacter("Haru/Haru")`);
-  await page.waitForFunction(
-    () => document.getElementById("status").textContent.includes("Error") || document.getElementById("status").textContent.includes("not installed"),
-    undefined,
-    { timeout: 30000 }
+  await expect(page.locator("#status")).toHaveText(
+    "Error: Failed to load Cubism script: cubism/Core/live2dcubismcore.min.js",
   );
-  const status = await evalIn(page, `document.getElementById("status").textContent`);
-  expect(status.length).toBeGreaterThan(0);
   await evalIn(page, `window.__spineViewer.addSprite("samples/sample.png"); true`);
   await waitTruthy(page, `window.__spineViewer.sprites().some(s=>s.kind==="image")`);
   expect(errors).toEqual([]);
+});
+
+test("a failed GIF request keeps the asset path and HTTP status in the editor", async ({ page }) => {
+  await bootEditor(page);
+  const path = "library/custom_assets/samples/sample.gif";
+  await page.route(`**/${path}`, (route) => route.fulfill({ status: 410 }));
+
+  await evalIn(page, `window.__spineViewer.selectCharacter("samples/sample.gif"); true`);
+  await expect(page.locator("#status")).toHaveText(`Error: Cannot fetch ${path} (HTTP 410)`);
 });
 
 test("media + audio flows are untouched when Cubism is missing", async ({ page }) => {

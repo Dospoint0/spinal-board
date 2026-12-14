@@ -68,6 +68,20 @@ test.describe("desktop app", () => {
     }
   });
 
+  test("scene rename works in the Electron renderer", async () => {
+    const { electronApp, page } = await launch(userData);
+    try {
+      await page.locator("#scenes-btn").click();
+      await page.getByTitle("Rename scene").click();
+      const field = page.getByRole("textbox", { name: "Scene name" });
+      await field.fill("Electron scene");
+      await page.getByRole("button", { name: "Rename scene", exact: true }).click();
+      await expect(page.locator(".scene-item.active .scene-load")).toHaveText("Electron scene (current)");
+    } finally {
+      await electronApp.close();
+    }
+  });
+
   test("native folder dialog switches the library and it is remembered", async () => {
     const pack = join(FIXTURE_LIBRARY, "packs");
     let { electronApp, page } = await launch(userData);

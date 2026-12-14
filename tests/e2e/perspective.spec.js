@@ -1,6 +1,23 @@
+/**
+ * perspective.spec.js: editor behavior for perspective guides and scene settings.
+ *
+ * INDEX
+ *   boxOfActive, boxHeight      measure the active sprite's box
+ *   clickStagePoints           place guide marks via canvas clicks
+ *   applyStreet                choose the bundled street backdrop
+ *   presetById                 look up expected preset values
+ *   perspectiveState           read guides and their preset match from the editor
+ *   solvedCamera               measure the solved camera
+ *   expectPresetSolve          assert the expected camera for a preset
+ *   importScene                import a scene file and wait for the switch
+ */
 import { test } from "playwright/test";
 import { bootEditor, expect } from "./helpers.js";
+import { PERSPECTIVE_PRESETS } from "../../src/guides/presets.js";
 
+/** In: page with a loaded active sprite.
+ * Out: promise of its bounding box in canvas px.
+ * Why: sizing assertions must measure the rendered result, not just a setting. */
 const boxOfActive = (page) => page.evaluate(() => {
   const c = document.querySelector("#stage-canvas");
   return window.__spineViewer.player.modelRect(c.clientWidth, c.clientHeight);
@@ -33,7 +50,8 @@ test("height posts size sprites by depth, keep their feet fixed, and flag the sk
   expect(boxHeight(farther)).toBeLessThan(boxHeight(before));
 
   await page.locator("#scale-range").fill("0.5");
-  await expect(page.locator("#scale-value")).toHaveText("0.50× · sitting");
+  await expect(page.locator("#scale-number")).toHaveValue("0.50");
+  await expect(page.locator("#scale-value")).toHaveText("sitting");
   const sitting = await boxOfActive(page);
   expect(sitting.bottom).toBeCloseTo(farther.bottom, 1);
   expect(boxHeight(sitting)).toBeCloseTo(boxHeight(farther) * .5, 1);
@@ -46,6 +64,11 @@ test("height posts size sprites by depth, keep their feet fixed, and flag the sk
   await expect(page.locator(".edit-overlay.persp-invalid.warning-only")).toBeVisible();
   const invalid = await boxOfActive(page);
   expect(boxHeight(invalid)).toBeCloseTo(boxHeight(sitting), 1);
+  const enabled = page.locator("#perspective-panel #persp-enabled");
+  await enabled.click();
+  await expect(page.locator(".edit-overlay.warning-only")).toHaveCount(0);
+  await enabled.click();
+  await expect(page.locator(".edit-overlay.persp-invalid.warning-only")).toBeVisible();
 
   // Moving back to the ground recovers auto-sizing. Changing the crop must
   // keep the feet at the same point in the actual backdrop, not the window.
@@ -151,9 +174,42 @@ test("depth layering stacks sprites by how near the camera their feet stand", as
   expect(await page.evaluate(() => window.__spineViewer.perspective.settings.depthOrder)).toBe(true);
   await expect(page.locator("#persp-depth-note")).toBeVisible();
 
-  // Walking b toward the camera re-stacks as soon as it passes a.
-  await place(b, .55, .95);
+  // Get b within a single nudge of passing a, then turn off the master switch.
+  const stageHeight = await page.locator("#stage-canvas").evaluate((c) => c.clientHeight);
+  await place(b, .45, .9 - 5 / stageHeight);
+  expect(await order()).toEqual([b, a]);
+  const anchors = () => page.evaluate(async () => {
+    const { state } = await window.__spineViewer.scenes.fileObject();
+    return state.sprites.map((s) => s.groundAnchor);
+  });
+  const anchored = await anchors();
+  expect(anchored.every(Boolean)).toBe(true);
+  expect(await page.evaluate(() => window.__spineViewer.activeId)).toBe(b);
+  const box = await boxOfActive(page);
+  const enabled = page.locator("#perspective-panel #persp-enabled");
+  await page.locator("#persp-visible").check();
+  await enabled.click();
+  await expect(enabled).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#persp-auto")).toBeChecked();
+  await expect(page.locator("#persp-depth")).toBeChecked();
+  await expect(page.locator("#perspective-overlay")).toBeHidden();
+  await expect(page.locator("#persp-depth-note")).toHaveCount(0);
+  expect(await anchors()).toEqual(anchored);
+  expect(await order()).toEqual([b, a]);
+
+  // While off, crossing a is a manual move: b keeps its size and draw order.
+  await page.keyboard.press("Shift+ArrowDown");
+  const moved = await boxOfActive(page);
+  expect(moved.bottom).toBeCloseTo(box.bottom + 10, 1);
+  expect(boxHeight(moved)).toBeCloseTo(boxHeight(box), 1);
+  expect(await order()).toEqual([b, a]);
+
+  await enabled.click();
+  await expect(page.locator("#perspective-overlay")).toBeVisible();
+  expect(boxHeight(await boxOfActive(page))).toBeGreaterThan(boxHeight(moved));
   expect(await order()).toEqual([a, b]);
+  await page.locator("#persp-visible").uncheck();
+  await place(b, .55, .95);
 
   // Dragging in edit mode no longer lifts the dragged sprite to the top.
   await page.locator("#perspective-btn").click();
@@ -181,4 +237,168 @@ test("depth layering stacks sprites by how near the camera their feet stand", as
   // The setting is saved with the scene.
   const file = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
   expect(file.state.perspective.depthOrder).toBe(true);
+});
+
+// B-011: perspective presets on empty backdrops (transparent or colour).
+const presetById = (id) => PERSPECTIVE_PRESETS.find((p) => p.id === id);
+const perspectiveState = (page) => page.evaluate(() => {
+  const p = window.__spineViewer.perspective;
+  return { source: p.source, presetId: p.presetId, guides: p.settings.guides };
+});
+// Horizon (fraction of the frame height) and camera height (cm) of the current
+// solve, measured as in guides-math.spec.js; frame px = canvas px on an empty backdrop.
+const solvedCamera = (page) => page.evaluate(() => {
+  const p = window.__spineViewer.perspective;
+  const solved = p.solved;
+  const f = p.frame;
+  if (!solved?.horizon) return { status: solved?.status };
+  const [a, b, c] = solved.horizon;
+  const x = f.W / 2;
+  const y = f.H * 0.95;
+  const dist = (a * x + b * y + c) / Math.hypot(a, b);
+  return { status: solved.status, tilt: Math.abs(a / b), horizonV: -c / b / f.H, cameraCm: (100 * dist) / p.heightAt(x, y, 100) };
+});
+async function expectPresetSolve(page, id) {
+  const cam = await solvedCamera(page);
+  expect(cam.status).toBe("absolute");
+  expect(cam.tilt).toBeLessThan(1e-6);
+  expect(cam.horizonV).toBeCloseTo(presetById(id).horizonV, 4);
+  expect(cam.cameraCm).toBeCloseTo(presetById(id).cameraHeightCm, 1);
+}
+
+/** In: page and a scene file object.
+ * Out: promise resolved when a different scene becomes current.
+ * Why: sprite loading can overwrite the import status before assertions see it. */
+async function importScene(page, sceneFile) {
+  const current = () => page.evaluate(() => window.__spineViewer.scenes.current());
+  const before = await current();
+  await page.locator("#scenes-import-file").setInputFiles({
+    name: "perspective.spinal-scene.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(sceneFile)),
+  });
+  await expect.poll(current).not.toBe(before);
+}
+
+test("the panel only opens; the master switch applies eye level and persists with the chosen preset", async ({ page }) => {
+  await bootEditor(page);
+  expect(await page.evaluate(() => window.__spineViewer.background.bgMode)).toBe("transparent");
+  const enabled = page.locator("#perspective-panel #persp-enabled");
+  const select = page.getByRole("combobox", { name: "Preset" });
+  await page.locator("#perspective-btn").click();
+  await expect(enabled).toHaveAttribute("aria-pressed", "true");
+  expect((await perspectiveState(page)).guides).toBeNull();
+  await expect(select).toHaveCount(0);
+
+  // The button is reachable during placement and aborts it without adding a guide.
+  await page.locator("[data-add=post]").click();
+  await expect(page.locator("#persp-step-text")).toBeVisible();
+  await enabled.click();
+  await expect(page.locator("#persp-step-text")).toHaveCount(0);
+  await expect(page.locator("[data-add=post]")).toBeDisabled();
+  await expect(page.locator("[data-add=eyetest]")).toBeDisabled();
+  await expect(page.locator("#persp-calibrate")).toBeDisabled();
+  expect((await perspectiveState(page)).guides).toBeNull();
+
+  await enabled.click();
+  const eye = await perspectiveState(page);
+  expect(eye).toMatchObject({ source: "scene", presetId: "eyeLevel" });
+  expect(eye.guides.elements.map((e) => e.type)).toEqual(["post", "post", "post"]);
+  await expectPresetSolve(page, "eyeLevel");
+  await expect(select).toHaveValue("eyeLevel");
+
+  await select.selectOption("lowAngle");
+  const low = await perspectiveState(page);
+  expect(low.presetId).toBe("lowAngle");
+  await expectPresetSolve(page, "lowAngle");
+  await enabled.click();
+  await expect(select).toHaveValue("lowAngle");
+  await expect(select).toBeDisabled();
+  expect((await perspectiveState(page)).guides).toEqual(low.guides);
+
+  await page.reload();
+  await page.waitForFunction(() => window.__spineViewer?.perspective?.presetId === "lowAngle");
+  await page.locator("#perspective-btn").click();
+  await expect(enabled).toHaveAttribute("aria-pressed", "false");
+  const sceneFile = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+  expect(sceneFile.state.perspective).toMatchObject({ enabled: false, auto: true, guides: low.guides });
+
+  // Import must restore off rather than carry over this active scene's on state.
+  await enabled.click();
+  await expect(enabled).toHaveAttribute("aria-pressed", "true");
+  await importScene(page, sceneFile);
+  await expect(enabled).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(() => perspectiveState(page)).toEqual(low);
+  await enabled.click();
+  await expect(enabled).toHaveAttribute("aria-pressed", "true");
+  expect(await perspectiveState(page)).toEqual(low);
+  await expectPresetSolve(page, "lowAngle");
+});
+
+test("no preset is applied over a bundled image backdrop, nor when the backdrop empties while perspective is on", async ({ page }) => {
+  await bootEditor(page);
+  await applyStreet(page);
+  await page.locator("#perspective-btn").click();
+  const enabled = page.locator("#persp-enabled");
+  await enabled.click();
+  await enabled.click();
+  await expect(enabled).toHaveAttribute("aria-pressed", "true");
+  expect(await perspectiveState(page)).toEqual({ source: "none", presetId: null, guides: null });
+  await expect(page.locator("#persp-preset")).toHaveCount(0);
+
+  await page.locator("#background-select").selectOption("transparent");
+  await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "stage");
+  await expect(page.locator("#persp-preset")).toHaveCount(0);
+  expect(await perspectiveState(page)).toEqual({ source: "none", presetId: null, guides: null });
+});
+
+test("a modified preset is retained; clearing guides on a solid colour waits for another off→on transition", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#background-select").selectOption("#ffffff");
+  await page.locator("#perspective-btn").click();
+  const enabled = page.locator("#persp-enabled");
+  await enabled.click();
+  await enabled.click();
+  const own = (await perspectiveState(page)).guides;
+  own.elements[0].heightCm += 1;
+  await page.evaluate((g) => window.__spineViewer.perspective.setGuides(g), own);
+  await expect(page.locator("#persp-preset")).toHaveCount(0);
+
+  await enabled.click();
+  await enabled.click();
+  expect(await perspectiveState(page)).toEqual({ source: "scene", presetId: null, guides: own });
+  await expect(page.locator("#persp-preset")).toHaveCount(0);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Clear guides" }).click();
+  await page.locator("#perspective-btn").click();
+  await page.locator("#perspective-btn").click();
+  await expect(page.locator("#persp-preset")).toHaveCount(0);
+  expect((await perspectiveState(page)).guides.elements).toHaveLength(0);
+  await enabled.click();
+  await enabled.click();
+  await expect(page.locator("#persp-preset")).toHaveValue("eyeLevel");
+  await expectPresetSolve(page, "eyeLevel");
+});
+
+test("legacy scene imports map auto to the master switch without changing independent settings", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#perspective-btn").click();
+  const enabled = page.locator("#persp-enabled");
+  const base = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+  base.state.sprites = [];
+  for (const auto of [false, true]) {
+    const perspective = { auto, depthOrder: true, override: 1.5 };
+    await importScene(page, { ...base, name: `Legacy auto ${auto}`, state: { ...base.state, perspective } });
+    await expect(enabled).toHaveAttribute("aria-pressed", String(auto));
+    await expect.poll(() => page.evaluate(() => window.__spineViewer.perspective.settings)).toMatchObject({
+      enabled: auto, auto, depthOrder: true, override: 1.5, guides: null,
+    });
+    const saved = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+    expect(saved.state.perspective.enabled).toBe(auto);
+  }
+  await importScene(page, { ...base, name: "Before perspective", state: { ...base.state, perspective: undefined } });
+  await expect(enabled).toHaveAttribute("aria-pressed", "false");
+  await enabled.click();
+  await expect(enabled).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#persp-auto")).not.toBeChecked();
+  await expect(page.locator("#persp-preset")).toHaveValue("eyeLevel");
 });

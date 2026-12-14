@@ -1,0 +1,1767 @@
+/**
+ * spine-player.js: model playback and shared-canvas rendering.
+ *
+ * INDEX (by concern)
+ *   loadImageElement / loadVideoElement   decode media or reject with typed errors
+ *   SpineModel   load and render one Spine, Live2D or media sprite
+ *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
+ *                  load paths; still images may replay saved PNG edits before upload
+ *     _initStillImage   internal: initialise image texture and bounds, falling back to decoded source
+ *     _setStatus   internal: forward one status object to onStatus
+ *     _loadTextures   internal: load Spine atlas page textures
+ *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
+ *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
+ *     layout / layoutPinned / _placeCamera / setMirror   place the body on screen;
+ *                  mirror flips it about its own centre (layoutConfig.x = on-screen centre)
+ *   SpinePlayer  render an offscreen thumbnail
+ *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
+ *     _initGL   internal: initialize thumbnail WebGL or throw
+ *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
+ *                  skips models with `hidden` in _frame and hitTest
+ *     _ensureGL   internal: initialize shared WebGL before attaching models
+ *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
+ *
+ *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
+ *                    GL, no render loop: it renders into a SceneRenderer
+ *                    (shared by the stage) using its own camera, and can be
+ *                    fitted/scaled on the shared canvas. Content may extend
+ *                    beyond a sprite's fitted frame and overlap neighbours
+ *                    (only the canvas edge clips).
+ *  - SpinePlayer   — self-contained player (own canvas/renderer/loop) around a
+ *                    SpineModel, used for offscreen preview thumbnails.
+ *  - StageRenderer — renders many SpineModels on ONE shared canvas: one frame
+ *                    loop, one clear, one draw per model with a per-model
+ *                    camera. Every sprite keeps its own explicit layout —
+ *                    there is no automatic equal-width arrangement and no
+ *                    auto re-fit when sprites are added or removed.
+ *
+ * Runtime selection: the bundled runtimes are spine-webgl 3.7.94
+ * (window.spine37), 3.8.95 (window.spine38), 4.0.31 (window.spine40),
+ * 4.1.56 (window.spine41) and 4.2.120 (window.spine42); each skeleton — binary .skel or JSON, detected by
+ * content sniffing — is decoded by the runtime matching its version header,
+ * and each runtime gets its own SceneRenderer on the shared WebGL context.
+ */
+import { assetUrl } from "./asset-source.js";
+import { RuntimeLoadError, loadErrorStatus } from "./load-error.js";
+import {
+  detectSkeleton,
+  pickRuntime,
+  runtimeLabelFor,
+  legacyAtlasTextureLoader,
+  attachPageTexture,
+} from "./runtime-loader.js";
+import { parseGIF, decompressFrames } from "gifuct-js";
+import { Live2DModel } from "./live2d.js";
+import { isPngAsset, replayPngEdits } from "./png-replay.js";
+import { loadCompanion } from "./companion-load.js";
+
+export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+
+/** How much of its fitted frame the model's body should fill when fitted. */
+export const FIT_MARGIN = 0.9;
+
+const WEBGL_OPTS = { alpha: true, antialias: true, premultipliedAlpha: true };
+
+/** Ray-casting point-in-polygon test over a flat [x, y, ...] vertex array. */
+function pointInPolygon(x, y, vertices, vertexCount) {
+  let inside = false;
+  let j = vertexCount - 1;
+  for (let i = 0; i < vertexCount; i++) {
+    const xi = vertices[i * 2];
+    const yi = vertices[i * 2 + 1];
+    const xj = vertices[j * 2];
+    const yj = vertices[j * 2 + 1];
+    if ((yi < y && yj >= y) || (yj < y && yi >= y)) {
+      if (xi + ((y - yi) / (yj - yi)) * (xj - xi) < x) inside = !inside;
+    }
+    j = i;
+  }
+  return inside;
+}
+
+/**
+ * In:   image URL or logical library path.
+ * Out:  Promise of the decoded image, or a rejection on failure.
+ * Why:  the texture needs the decoded source and its natural dimensions.
+ */
+function loadImageElement(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new RuntimeLoadError({ errorCode: "imageLoadFailed", url }));
+    img.src = assetUrl(url);
+  });
+}
+
+/**
+ * In:   video URL or logical library path.
+ * Out:  Promise of a muted, looping video with known dimensions; rejects on failure.
+ * Why:  some browsers only deliver frames to a playing, laid-out element.
+ * Side effects: adds the video to the DOM offscreen and starts muted playback.
+ */
+function loadVideoElement(url) {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.crossOrigin = "anonymous";
+    video.style.position = "fixed";
+    video.style.left = "-9999px";
+    video.style.width = "2px";
+    video.style.height = "2px";
+    const fail = () => reject(new RuntimeLoadError({ errorCode: "videoLoadFailed", url }));
+    video.addEventListener("error", fail);
+    video.addEventListener(
+      "loadedmetadata",
+      () => {
+        if (!video.videoWidth || !video.videoHeight) return fail();
+        resolve(video);
+      },
+      { once: true }
+    );
+    document.body.appendChild(video);
+    video.src = assetUrl(url);
+    video.load();
+    video.play().catch(() => {});
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * SpineModel
+ * ------------------------------------------------------------------ */
+
+/** First non-whitespace byte (after an optional UTF-8 BOM) is '{'? */
+function looksLikeJson(bytes) {
+  const n = Math.min(bytes ? bytes.length : 0, 4);
+  for (let i = 0; i < n; i++) {
+    const b = bytes[i];
+    if (i < 3 && (b === 0xef || b === 0xbb || b === 0xbf)) continue; // BOM bytes
+    if (b === 9 || b === 10 || b === 13 || b === 32) continue; // whitespace
+    return b === 0x7b; // '{'
+  }
+  return false;
+}
+
+/** Best-effort pma flag read from the first atlas page header (the 3.x
+ *  runtimes do not parse it onto their page objects). */
+function atlasTextPma(atlasText) {
+  const head = String(atlasText || "").split(/\r?\n\r?\n/)[0];
+  const m = /^\s*pma:\s*(true|false)\s*$/im.exec(head);
+  return m ? m[1] === "true" : undefined;
+}
+
+export class SpineModel {
+  constructor() {
+    /** Raw WebGL context (set by the owner before load()). */
+    this.gl = null;
+    this.runtime = null;
+    this.runtimeName = null;
+    this.atlas = null;
+    this.skeleton = null;
+    this.state = null;
+    this.stateData = null;
+    /** OrthoCamera from this.runtime, created on load. */
+    this.camera = null;
+    /** World-space bounds of the model (setup pose). */
+    this.bounds = { x: 0, y: 0, w: 0, h: 0 };
+
+    this.animationNames = [];
+    this.currentAnimation = null;
+    this.playing = false;
+    this.paused = false;
+    this.loop = true;
+    this.speed = 1;
+    this.mirror = false; // horizontally mirrored (flips the rendered image)
+    /** "spine" (skeleton) | "image" (single image) | "video" (webm texture)
+     *  | "gif" (gifuct-decoded animated canvas). */
+    this.kind = "spine";
+    /** <video> element for kind "video" (re-uploaded as a texture per frame). */
+    this.videoEl = null;
+    /** Offscreen canvas for kind "gif" (decoded frames painted per tick). */
+    this.gifCanvas = null;
+    this.gifFrames = null; // decoded patches (gifuct)
+    this.gifTime = 0; // elapsed play time in seconds
+    this.gifIndex = 0; // current frame index
+    this.gifTotal = 0; // total duration in seconds
+    this.gifLastTick = 0; // last rAF timestamp for wall-clock advancement
+    /** Live2D/Cubism model for kind "live2d" (null otherwise). */
+    this.live2d = null;
+    /** GLTexture for kind "image"/"video" (video frames refreshed every frame). */
+    this.texture = null;
+    this._clickActive = false;
+    /** When true the stage keeps updating this model but neither draws nor
+     *  hit-tests it. Survives reloads (owned by the scene, not the asset). */
+    this.hidden = false;
+    /** Part names (Spine slot names / Live2D part ids) not drawn or
+     *  hit-tested; kept across reloads, unknown names are ignored. */
+    this.hiddenParts = new Set();
+    /** Spine slots resolved from hiddenParts for the loaded skeleton, and a
+     *  same-length scratch array holding their attachments during draw. */
+    this._hiddenSlots = [];
+    this._hiddenStash = [];
+    /** Decoded companion of the loaded Spine variant (see `companion`). */
+    this._companion = null;
+
+    this._loadToken = 0;
+    this.loadId = 0;
+    this.onAnimationsChanged = null;
+    this.onStatus = null;
+  }
+
+  get premultipliedAlpha() {
+    if (!this.atlas || !this.atlas.pages.length) return false;
+    const page = this.atlas.pages[0];
+    // 4.x pages carry a parsed `pma`; 3.x pages do not, so fall back to the
+    // value parsed from the atlas text in load().
+    if (typeof page.pma === "boolean") return page.pma;
+    return this._pmaFallback ?? false;
+  }
+
+  /**
+   * In:   none.
+   * Out:  the decoded, deep-frozen `.spinal.json` companion of the loaded Spine
+   *       variant (format in companion-format.js), or null when absent, broken,
+   *       not loaded yet, or the model holds no Spine skeleton.
+   * Why:  hitboxes, actions and default part toggles travel with the model
+   *       (B-030); nobody may change them through the model.
+   */
+  get companion() {
+    return this._companion;
+  }
+
+  /**
+   * In:   entry { skel, atlas, companion? } asset paths; this.gl must be set.
+   * Out:  Promise resolved once the skeleton is ready (or superseded); status
+   *       objects: loading/parsingSkeleton/loaded (kind "spine") or typed error.
+   *       The optional companion is fetched in parallel and set on `companion`
+   *       after "loaded" (never delays it; failures only log a code).
+   * Why:  one SpineModel is reused across variant/character changes, so a
+   *       reload re-resolves the kept hidden parts against the new skeleton.
+   * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
+   */
+  async load(entry) {
+    const token = ++this._loadToken;
+    this._setStatus({ code: "loading", kind: "spine" });
+    const companionJob = typeof entry?.companion === "string" ? loadCompanion(entry.companion) : null;
+    try {
+      const [skelRes, atlasRes] = await Promise.all([fetch(assetUrl(entry.skel)), fetch(assetUrl(entry.atlas))]);
+      if (!skelRes.ok) {
+        throw new RuntimeLoadError({ errorCode: "httpFetchFailed", path: entry.skel, httpStatus: skelRes.status });
+      }
+      if (!atlasRes.ok) {
+        throw new RuntimeLoadError({ errorCode: "httpFetchFailed", path: entry.atlas, httpStatus: atlasRes.status });
+      }
+      if (token !== this._loadToken) return;
+
+      const skeletonBytes = new Uint8Array(await skelRes.arrayBuffer());
+      const atlasText = await atlasRes.text();
+
+      // Content sniff: .skel files are normally Spine binary, but many game
+      // folders ship JSON skeletons — sometimes misnamed with a .skel
+      // extension — so decide from the payload, not the filename.
+      const jsonText = looksLikeJson(skeletonBytes) ? new TextDecoder().decode(skeletonBytes) : null;
+      const { kind, version } = detectSkeleton(skeletonBytes, jsonText ?? "");
+      const runtime = pickRuntime(version);
+      if (token !== this._loadToken) return;
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
+
+      this._disposeModel();
+      this.runtime = runtime;
+      this.runtimeName = runtimeLabelFor(version) || version || "?";
+      this._setStatus({ code: "parsingSkeleton", version, runtime: this.runtimeName });
+
+      const atlas = new runtime.TextureAtlas(atlasText, legacyAtlasTextureLoader(runtime));
+      this._pmaFallback =
+        typeof atlas.pages?.[0]?.pma === "boolean" ? undefined : atlasTextPma(atlasText);
+      await this._loadTextures(atlas, entry.atlas);
+      if (token !== this._loadToken) return;
+
+      const loader = new runtime.AtlasAttachmentLoader(atlas);
+      const data =
+        kind === "json"
+          ? new runtime.SkeletonJson(loader).readSkeletonData(jsonText)
+          : new runtime.SkeletonBinary(loader).readSkeletonData(skeletonBytes);
+      if (token !== this._loadToken) return;
+
+      this.atlas = atlas;
+      this.skeleton = new runtime.Skeleton(data);
+      this.stateData = new runtime.AnimationStateData(data);
+      this.state = new runtime.AnimationState(this.stateData);
+      this.state.timeScale = this.speed;
+      this.animationNames = data.animations.map((a) => a.name);
+      this.camera = new runtime.OrthoCamera(1, 1);
+      this._resolveHiddenSlots();
+
+      this._computeBounds();
+
+      // Default animation: exact "idle", else any name containing "idle",
+      // else the first animation.
+      const wanted =
+        this.animationNames.find((n) => n === "idle") ??
+        this.animationNames.find((n) => n.includes("idle")) ??
+        this.animationNames[0] ??
+        null;
+      this.currentAnimation = wanted;
+      if (wanted) this.state.setAnimation(0, wanted, this.loop);
+      this.playing = !!wanted;
+      this.paused = false;
+
+      this.onAnimationsChanged?.(this.animationNames, wanted);
+      this._setStatus({
+        code: "loaded",
+        kind: "spine",
+        name: this.skeleton.data.name || "",
+        animations: this.animationNames.length,
+      });
+      this.loadId++;
+      companionJob?.then((companion) => {
+        if (token === this._loadToken) this._companion = companion;
+      });
+    } catch (err) {
+      if (token === this._loadToken) {
+        console.error("[SpineModel] load failed:", err);
+        this._companion = null;
+        this._setStatus(loadErrorStatus(err));
+        this.animationNames = [];
+        this.currentAnimation = null;
+        this.playing = false;
+        this.onAnimationsChanged?.(this.animationNames, null);
+        this.loadId++;
+        throw err;
+      }
+      // A newer load superseded this one; silently ignore.
+    }
+  }
+
+  /**
+   * In:   logical image URL and optional normalised PNG edit list.
+   * Out:  Promise resolved once loaded as kind "image" (or superseded); status
+   *       objects: loading/preparing/loaded (kind "image", loaded has url) or typed error.
+   * Why:  edited pixels use the same skeleton as the original, so fit, mirror,
+   *       hit-testing, tint, opacity and layers work unchanged. Edits replay
+   *       (async) before the old model goes, so a superseded load changes nothing.
+   * Side effects / errors: replaces the current model; rejects on load errors.
+   */
+  async loadImageAsset(url, imageEdits) {
+    const token = ++this._loadToken;
+    this._setStatus({ code: "loading", kind: "image" });
+    try {
+      const img = await loadImageElement(url);
+      if (token !== this._loadToken) return;
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
+      this._setStatus({ code: "preparing", kind: "image" });
+      const edited = imageEdits?.ops?.length && isPngAsset(url)
+        ? await replayPngEdits(img, imageEdits, this.gl)
+        : null;
+      if (token !== this._loadToken) {
+        if (edited) edited.width = 0; // release the unused canvas surface
+        return;
+      }
+      this._disposeModel();
+      this.runtime = pickRuntime("4.1");
+      this.runtimeName = "4.1.56";
+      this.kind = "image";
+      this._initStillImage(img, edited);
+      this._setStatus({ code: "loaded", kind: "image", url });
+      this.onAnimationsChanged?.(this.animationNames, null);
+      this.loadId++;
+    } catch (err) {
+      if (token === this._loadToken) {
+        console.error("[SpineModel] image load failed:", err);
+        this._setStatus(loadErrorStatus(err));
+        this.animationNames = [];
+        this.currentAnimation = null;
+        this.playing = false;
+        this.onAnimationsChanged?.(this.animationNames, null);
+        this.loadId++;
+        throw err;
+      }
+    }
+  }
+
+  /**
+   * In:   url of a webm video.
+   * Out:  Promise resolved once loaded as kind "video" (or superseded); status
+   *       objects: loading/preparing/loaded (kind "video", loaded has url) or typed error.
+   * Why:  the muted looping element plays in the background and the
+   *       StageRenderer re-uploads its current frame as the texture each frame.
+   * Side effects / errors: adds an off-screen <video> to the DOM; rejects on load errors.
+   */
+  async loadVideoAsset(url) {
+    const token = ++this._loadToken;
+    this._setStatus({ code: "loading", kind: "video" });
+    try {
+      const video = await loadVideoElement(url);
+      if (token !== this._loadToken) return;
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
+      this._disposeModel();
+      this.runtime = pickRuntime("4.1");
+      this.runtimeName = "4.1.56";
+      this.kind = "video";
+      this.videoEl = video;
+      this._setStatus({ code: "preparing", kind: "video" });
+      this._initFromImageLike(video, video.videoWidth, video.videoHeight);
+      video.play().catch(() => {});
+      this._setStatus({ code: "loaded", kind: "video", url });
+      this.onAnimationsChanged?.(this.animationNames, null);
+      this.loadId++;
+    } catch (err) {
+      if (token === this._loadToken) {
+        console.error("[SpineModel] video load failed:", err);
+        this._setStatus(loadErrorStatus(err));
+        this.animationNames = [];
+        this.currentAnimation = null;
+        this.playing = false;
+        this.onAnimationsChanged?.(this.animationNames, null);
+        this.loadId++;
+        throw err;
+      }
+    }
+  }
+
+  /**
+   * In:   url of an animated GIF.
+   * Out:  Promise resolved once loaded as kind "gif" (or superseded); status
+   *       objects: loading/preparing/loaded (kind "gif", url, frames = count) or typed error.
+   * Why:  gifuct-js patches are painted onto an offscreen canvas the stage
+   *       re-uploads like video. Patches composite by overlay, so GIFs relying
+   *       on partial-frame disposal may keep stale pixels until the loop wraps.
+   * Side effects / errors: replaces the current model; rejects on fetch/decode errors.
+   */
+  async loadGifAsset(url) {
+    const token = ++this._loadToken;
+    this._setStatus({ code: "loading", kind: "gif" });
+    try {
+      const res = await fetch(assetUrl(url));
+      if (!res.ok) throw new RuntimeLoadError({ errorCode: "httpFetchFailed", path: url, httpStatus: res.status });
+      const buffer = await res.arrayBuffer();
+      if (token !== this._loadToken) return;
+
+      const gif = parseGIF(buffer);
+      const frames = decompressFrames(gif, true);
+      if (!frames || !frames.length) throw new RuntimeLoadError({ errorCode: "gifNoFrames", url });
+      if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
+
+      this._disposeModel();
+      this.runtime = pickRuntime("4.1");
+      this.runtimeName = "4.1.56";
+      this.kind = "gif";
+
+      const w = gif.lsd?.width ?? frames[0].dims?.width ?? 1;
+      const h = gif.lsd?.height ?? frames[0].dims?.height ?? 1;
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(w));
+      canvas.height = Math.max(1, Math.round(h));
+
+      this.gifCanvas = canvas;
+      this.gifFrames = frames;
+      this.gifTime = 0;
+      this.gifIndex = 0;
+      this.gifTotal = frames.reduce((sum, f) => sum + ((f.delay || 100) / 1000), 0);
+
+      this._setStatus({ code: "preparing", kind: "gif" });
+      // Frame 0 must be on the canvas before the texture is created/uploaded.
+      this._paintGifFrame(frames[0], true);
+      this._initFromImageLike(canvas, canvas.width, canvas.height);
+      this._uploadTexturePremultiplied(this.texture, canvas);
+
+      // The GIF advances on wall clock via gifTick() (see StageRenderer); the
+      // single-region skeleton has no animations, so mark it playing.
+      this.playing = true;
+      this.paused = false;
+      this.gifLastTick = 0;
+
+      this._setStatus({ code: "loaded", kind: "gif", url, frames: frames.length });
+      this.onAnimationsChanged?.(this.animationNames, null);
+      this.loadId++;
+    } catch (err) {
+      if (token === this._loadToken) {
+        console.error("[SpineModel] GIF load failed:", err);
+        this._setStatus(loadErrorStatus(err));
+        this.animationNames = [];
+        this.currentAnimation = null;
+        this.playing = false;
+        this.onAnimationsChanged?.(this.animationNames, null);
+        this.loadId++;
+        throw err;
+      }
+    }
+  }
+
+  /**
+   * In:   url of a Live2D/Cubism .model3.json.
+   * Out:  Promise resolved once loaded as kind "live2d" (or superseded); status
+   *       objects: loading (live2d), then Live2DModel's own, loaded (live2d) or typed error.
+   * Why:  the model renders into its own offscreen canvas, composited through
+   *       the single-region texture path (like video/GIF) so layout, mirror,
+   *       tint and hit-testing reuse the spine pipeline; kept hidden parts are
+   *       re-applied to the new model.
+   * Side effects / errors: rejects without the Cubism runtime (placeholder).
+   */
+  async loadLive2DAsset(url) {
+    const token = ++this._loadToken;
+    this._setStatus({ code: "loading", kind: "live2d" });
+    try {
+      this._disposeModel();
+      this.runtime = pickRuntime("4.1");
+      this.runtimeName = "4.1.56";
+      this.kind = "live2d";
+      const lm = new Live2DModel();
+      lm.onStatus = (status) => this._setStatus(status);
+      this.live2d = lm;
+      await lm.load(url);
+      if (token !== this._loadToken) return;
+      if (!lm.canvas) throw new RuntimeLoadError({ errorCode: "live2dCanvasMissing" });
+      // Build the single-region skeleton around the offscreen canvas: bounds,
+      // layout, mirror, tint/opacity and hit-testing then come from the normal
+      // image/video pipeline.
+      this._initFromImageLike(lm.canvas, lm.canvas.width, lm.canvas.height);
+      this.kind = "live2d";
+      lm.setHiddenParts(this.hiddenParts);
+      this.playing = true;
+      this.paused = !!lm.paused;
+      // The model's motion files become the sprite's animations (like Spine
+      // skeleton animations), so the editor's Animation/Click selects and the
+      // click/hold behaviour work identically for Live2D sprites.
+      this.animationNames = lm.animNames.slice();
+      this.currentAnimation = lm.currentAnimation;
+      this._setStatus({ code: "loaded", kind: "live2d", url });
+      this.onAnimationsChanged?.(this.animationNames, this.currentAnimation);
+      this.loadId++;
+    } catch (err) {
+      if (token === this._loadToken) {
+        console.error("[SpineModel] Live2D load failed:", err);
+        this._setStatus(loadErrorStatus(err));
+        this.animationNames = [];
+        this.currentAnimation = null;
+        this.playing = false;
+        this.onAnimationsChanged?.(this.animationNames, null);
+        this.loadId++;
+        throw err;
+      }
+    }
+  }
+
+  /** Paint one decoded GIF frame (patch) onto the sprite canvas. gifuct-js
+   *  2.x exposes each patch as a raw RGBA Uint8ClampedArray covering the
+   *  frame's dims area — wrap it in an ImageData before putImageData. */
+  _paintGifFrame(frame, clear) {
+    if (!this.gifCanvas || !frame) return;
+    const ctx = this.gifCanvas.getContext("2d");
+    if (clear) ctx.clearRect(0, 0, this.gifCanvas.width, this.gifCanvas.height);
+    const patch = frame.patch;
+    if (!patch) return;
+    const d = frame.dims || {};
+    const w = d.width || this.gifCanvas.width;
+    const h = d.height || this.gifCanvas.height;
+    if (patch.length !== w * h * 4) return; // defensive: skip malformed frames
+    const img = ctx.createImageData(w, h);
+    img.data.set(patch);
+    ctx.putImageData(img, d.left || 0, d.top || 0);
+  }
+
+  /** In: decoded original image and an optional canvas with replayed pixels.
+   * Out: none; installs a still-image texture and skeleton at the chosen dimensions.
+   * Why: a browser upload failure on edited pixels must not block the original load. */
+  _initStillImage(original, edited) {
+    if (edited) {
+      try {
+        this._initFromImageLike(edited, edited.width, edited.height);
+        this._uploadTexturePremultiplied(this.texture, edited);
+        return;
+      } catch {
+        const { runtime, runtimeName } = this;
+        this._disposeModel();
+        this.runtime = runtime;
+        this.runtimeName = runtimeName;
+        this.kind = "image";
+        edited.width = 0;
+      }
+    }
+    this._initFromImageLike(original, original.naturalWidth, original.naturalHeight);
+    this._uploadTexturePremultiplied(this.texture, original);
+  }
+
+  /**
+   * Build a minimal single-region skeleton around an image-like source
+   * (<img> or <video>): one root bone, one slot, one region attachment.
+   * The atlas/skin JSON is generated from the source's dimensions.
+   */
+  _initFromImageLike(source, w, h) {
+    const runtime = this.runtime;
+    w = Math.max(1, Math.round(w));
+    h = Math.max(1, Math.round(h));
+    const atlasText = [
+      "img.png",
+      `size: ${w}, ${h}`,
+      "format: RGBA8888",
+      "filter: Linear, Linear",
+      "repeat: none",
+      "pma: true",
+      // NOTE: no blank line here — the atlas parser treats a blank line as a
+      // page separator, so the first region must follow the page header
+      // directly (like a real Spine .atlas file).
+      "img",
+      "  rotate: false",
+      "  xy: 0, 0",
+      `  size: ${w}, ${h}`,
+      `  orig: ${w}, ${h}`,
+      "  offset: 0, 0",
+      "  index: -1",
+      "",
+    ].join("\n");
+    const atlas = new runtime.TextureAtlas(atlasText);
+    const texture = new runtime.GLTexture(this.gl, source);
+    atlas.pages[0].setTexture(texture);
+    const loader = new runtime.AtlasAttachmentLoader(atlas);
+    const data = new runtime.SkeletonJson(loader).readSkeletonData(
+      JSON.stringify({
+        skeleton: { hash: "", spine: "4.1.0", width: w, height: h },
+        bones: [{ name: "root" }],
+        slots: [{ name: "img", bone: "root", attachment: "img" }],
+        // 4.1's SkeletonJson expects skins as an ARRAY of skin objects.
+        skins: [
+          { name: "default", attachments: { img: { img: { width: w, height: h, type: "region" } } } },
+        ],
+      })
+    );
+    this.atlas = atlas;
+    this.texture = texture;
+    this.skeleton = new runtime.Skeleton(data);
+    this.stateData = new runtime.AnimationStateData(data);
+    this.state = new runtime.AnimationState(this.stateData);
+    this.state.timeScale = this.speed;
+    this.animationNames = [];
+    this.currentAnimation = null;
+    this.playing = false;
+    this.paused = false;
+    this.camera = new runtime.OrthoCamera(1, 1);
+    this._computeBounds();
+  }
+
+  /**
+   * Re-upload an image/video texture with premultiplied alpha. The shared
+   * canvas and the spine characters use a premultiplied-alpha pipeline, so
+   * straight-alpha images/videos must be premultiplied at upload or their
+   * translucent edges would composite incorrectly.
+   */
+  _uploadTexturePremultiplied(texture, source) {
+    if (!texture || !this.gl) return;
+    const gl = this.gl;
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    try {
+      texture.update(false);
+    } finally {
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    }
+  }
+
+  /**
+   * In:   parsed Spine atlas and its logical asset path.
+   * Out:  Promise that resolves once textures are attached, or rejects on failure.
+   * Why:  every atlas page needs a real texture before drawing its regions.
+   */
+  async _loadTextures(atlas, atlasUrl) {
+    const baseDir = atlasUrl.slice(0, atlasUrl.lastIndexOf("/") + 1);
+    await Promise.all(
+      atlas.pages.map(
+        (page) =>
+          new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => {
+              try {
+                const texture = new this.runtime.GLTexture(this.gl, image);
+                // Wires the texture onto the page AND (for the 3.x runtimes)
+                // every region, which the renderer reads from directly.
+                attachPageTexture(page, texture, atlas);
+                resolve();
+              } catch (err) {
+                reject(err);
+              }
+            };
+            image.onerror = () =>
+              reject(new RuntimeLoadError({ errorCode: "spineTextureLoadFailed", path: baseDir + page.name }));
+            try { image.src = assetUrl(baseDir + page.name); } catch (err) { reject(err); }
+          })
+      )
+    );
+  }
+
+  _computeBounds() {
+    const s = this.skeleton;
+    s.setToSetupPose();
+    s.updateWorldTransform(this._physics("reset"));
+    const offset = new this.runtime.Vector2();
+    const size = new this.runtime.Vector2();
+    s.getBounds(offset, size);
+    this.bounds = { x: offset.x, y: offset.y, w: size.x, h: size.y };
+    // Setup-pose bone positions: speech bubbles that follow a bone move by
+    // how far it is from here.
+    this.setupBones = new Map(s.bones.map((b) => [b.data.name, { x: b.worldX, y: b.worldY }]));
+  }
+
+  /** Bone names of a Spine skeleton (none for media sprites). */
+  get boneNames() {
+    return this.kind === "spine" && this.skeleton ? this.skeleton.bones.map((b) => b.data.name) : [];
+  }
+
+  /**
+   * In:   none.
+   * Out:  part names: Spine slot names in setup order, Live2D part ids, or
+   *       [] for media sprites and models that are not loaded.
+   * Why:  parts are what the scene can hide or lock inside one sprite.
+   */
+  get partNames() {
+    if (this.kind === "live2d") return this.live2d?.partIds ?? [];
+    return this.kind === "spine" && this.skeleton ? this.skeleton.data.slots.map((s) => s.name) : [];
+  }
+
+  /**
+   * In:   names (iterable of part-name strings; unknown names are kept).
+   * Out:  none.
+   * Why:  hides parts without touching the pose, so it works while paused and
+   *       survives reloads (names are re-resolved on every load).
+   * Side effects: updates the Live2D part opacities when kind is "live2d".
+   */
+  setHiddenParts(names) {
+    this.hiddenParts = new Set(names);
+    this._resolveHiddenSlots();
+    if (this.kind === "live2d") this.live2d?.setHiddenParts(this.hiddenParts);
+  }
+
+  /**
+   * In:   none (uses hiddenParts and the loaded skeleton).
+   * Out:  none; refills _hiddenSlots and sizes the _hiddenStash scratch array.
+   * Why:  draw() must not search slots by name or allocate every frame.
+   */
+  _resolveHiddenSlots() {
+    const names = this.hiddenParts;
+    this._hiddenSlots =
+      this.kind === "spine" && this.skeleton && names.size
+        ? this.skeleton.slots.filter((slot) => names.has(slot.data.name))
+        : [];
+    this._hiddenStash = new Array(this._hiddenSlots.length).fill(null);
+  }
+
+  /** Model world space -> canvas CSS pixels (inverse of screenToWorld). */
+  worldToScreen(wx, wy, canvasW, canvasH) {
+    if (!this.camera) return null;
+    const cam = this.camera;
+    const vw = Math.abs(cam.viewportWidth);
+    const vh = cam.viewportHeight;
+    const zoom = cam.zoom;
+    if (!vw || !vh || !zoom) return null;
+    const cw = canvasW || 1;
+    const x = ((wx - (cam.position.x - (zoom * vw) / 2)) / (zoom * vw)) * cw;
+    const y = (canvasH || 1) - ((wy - (cam.position.y - (zoom * vh) / 2)) / (zoom * vh)) * (canvasH || 1);
+    return { x: this.mirror ? cw - x : x, y };
+  }
+
+  /** How far (CSS px) a bone has moved on screen from its setup pose. */
+  boneScreenOffset(name, canvasW, canvasH) {
+    if (this.kind !== "spine" || !name) return null;
+    const bone = this.skeleton?.findBone?.(name);
+    const setup = this.setupBones?.get(name);
+    if (!bone || !setup) return null;
+    const now = this.worldToScreen(bone.worldX, bone.worldY, canvasW, canvasH);
+    const then = this.worldToScreen(setup.x, setup.y, canvasW, canvasH);
+    return now && then ? { x: now.x - then.x, y: now.y - then.y } : null;
+  }
+
+  /** Advance the animation state (spine only — GIFs advance on wall clock,
+   *  Live2D advances its own motion manager). */
+  update(delta) {
+    if (this.kind === "live2d") {
+      this.live2d?.update(delta);
+      return;
+    }
+    if (!this.state || !this.skeleton || this.paused || !this.playing) return;
+    this.state.update(delta);
+    this.state.apply(this.skeleton);
+    // 4.2 physics constraints advance on the skeleton's own clock; older
+    // runtimes ignore both the clock and the extra argument.
+    this.skeleton.update?.(delta);
+    this.skeleton.updateWorldTransform(this._physics("update"));
+  }
+
+  /** Spine 4.2 Physics mode (`update`/`reset`), undefined on older runtimes. */
+  _physics(mode) {
+    return this.runtime?.Physics?.[mode];
+  }
+
+  /**
+   * Advance the GIF clock using the real elapsed wall time between render
+   * frames (the caller passes the rAF timestamp). GIF playback therefore
+   * tracks real time even when the render loop is throttled (e.g. headless
+   * Firefox), matching how video sprites behave.
+   */
+  gifTick(nowMs) {
+    if (this.kind !== "gif" || !this.gifFrames || !this.gifCanvas) return;
+    if (!this.gifLastTick) this.gifLastTick = nowMs;
+    const dt = Math.max(0, (nowMs - this.gifLastTick) / 1000);
+    this.gifLastTick = nowMs;
+    if (dt > 0 && this.playing && !this.paused) {
+      this.gifTime += dt * (Number.isFinite(this.speed) ? this.speed : 1);
+      if (this.gifTotal > 0 && this.gifTime >= this.gifTotal) {
+        if (this.loop) {
+          this.gifTime %= this.gifTotal;
+        } else {
+          this.gifTime = this.gifTotal - 0.001; // hold the last frame
+        }
+      }
+    } else if (this.paused) {
+      this.gifLastTick = nowMs; // no catch-up jump when resumed
+    }
+
+    const t = Math.max(0, this.gifTime);
+    const frames = this.gifFrames;
+    let acc = 0;
+    let idx = frames.length - 1;
+    for (let i = 0; i < frames.length; i++) {
+      const d = (frames[i].delay || 100) / 1000;
+      if (acc + d > t || (i === frames.length - 1 && acc <= t)) {
+        idx = i;
+        break;
+      }
+      acc += d;
+    }
+    if (idx !== this.gifIndex) {
+      this.gifIndex = idx;
+      this._paintGifFrame(frames[idx], idx === 0);
+    }
+  }
+
+  /**
+   * In:   renderer (SceneRenderer of this model's runtime).
+   * Out:  none; draws the current pose with this model's camera.
+   * Why:  hidden slots get a null attachment only for the draw call and are
+   *       restored after, so the pose, deform and animation are untouched
+   *       (works while paused); no extra work when nothing is hidden.
+   */
+  draw(renderer) {
+    if (!renderer || !this.skeleton || !this.camera) return;
+    const hidden = this._hiddenSlots;
+    const stash = this._hiddenStash;
+    // Assign the `attachment` field directly (all runtimes 3.7–4.2 read it via
+    // getAttachment): setAttachment() would also clear deform/sequence state.
+    for (let i = 0; i < hidden.length; i++) {
+      stash[i] = hidden[i].attachment;
+      hidden[i].attachment = null;
+    }
+    try {
+      renderer.camera = this.camera;
+      renderer.begin();
+      renderer.drawSkeleton(this.skeleton, this.premultipliedAlpha);
+      renderer.end();
+    } finally {
+      for (let i = 0; i < hidden.length; i++) {
+        hidden[i].attachment = stash[i];
+        stash[i] = null;
+      }
+    }
+  }
+
+  /**
+   * Fit the model body (~FIT_MARGIN of the fit frame) centred at
+   * (portionCenterX, portionCenterY) in viewport CSS pixels. The camera
+   * viewport is the full canvas, so content may extend beyond the fitted
+   * frame and overlap neighbours (only the canvas edge clips).
+   * @param {number} scale multiplier (>1 enlarges the sprite)
+   */
+  layout(viewportW, viewportH, portionW, portionH, portionCenterX, portionCenterY, scale = 1) {
+    if (!this.camera || !this.skeleton) return;
+    const { w, h } = this.bounds;
+    if (w <= 0 || h <= 0 || viewportW <= 0 || viewportH <= 0) return;
+    const zoom =
+      Math.max(w / (FIT_MARGIN * portionW), h / (FIT_MARGIN * portionH)) / scale;
+    this._placeCamera(viewportW, viewportH, portionCenterX, portionCenterY, zoom);
+  }
+
+  /**
+   * Position the camera so the model's body fits an exact on-screen size
+   * (widthPx × heightPx, in CSS pixels) centred at (centerX, centerY), scaled
+   * by `scale` (default 1). Every sprite uses this once it has an explicit
+   * layout (user-moved/resized, or the frozen default fit) — it never
+   * re-flows or re-fits automatically.
+   */
+  layoutPinned(viewportW, viewportH, centerX, centerY, widthPx, heightPx, scale = 1) {
+    if (!this.camera || !this.skeleton) return;
+    const { w, h } = this.bounds;
+    if (w <= 0 || h <= 0 || viewportW <= 0 || viewportH <= 0) return;
+    const zoom = Math.max(w / Math.max(widthPx * scale, 1), h / Math.max(heightPx * scale, 1));
+    this._placeCamera(viewportW, viewportH, centerX, centerY, zoom);
+  }
+
+  /**
+   * In:   viewport size, on-screen centre (centerX, centerY) for the body
+   *       centre, all in CSS px; zoom (world units per px / viewport width).
+   * Out:  none; sets the camera viewport, zoom and position.
+   * Why:  shared by layout/layoutPinned. A mirrored camera has a negative
+   *       viewport width, which reflects the image about the canvas centre;
+   *       aiming at the reflected screen x (viewportW - centerX) puts the body
+   *       centre at centerX either way, so mirroring flips the sprite about
+   *       its own centre and layoutConfig.x is the on-screen centre (B-025).
+   */
+  _placeCamera(viewportW, viewportH, centerX, centerY, zoom) {
+    const { x, y, w, h } = this.bounds;
+    const cam = this.camera;
+    // The renderer recomputes the camera every frame, so the sign stays applied.
+    cam.viewportWidth = this.mirror ? -viewportW : viewportW;
+    cam.viewportHeight = viewportH;
+    cam.zoom = zoom;
+    const sx = this.mirror ? viewportW - centerX : centerX;
+    const camX = x + w / 2 - (sx / viewportW - 0.5) * (zoom * viewportW);
+    const camY = y + h / 2 - (0.5 - centerY / viewportH) * (zoom * viewportH);
+    cam.position.set(camX, camY, 0);
+    cam.update();
+  }
+
+  /**
+   * In:   mirror (truthy = flipped left-right).
+   * Out:  none; flips the rendered image (and hit-testing) horizontally.
+   * Why:  B-025: the flip is about the body's own centre, so the on-screen box
+   *       stays where it is (same size) without a relayout; layout/layoutPinned
+   *       keep it there afterwards.
+   */
+  setMirror(mirror) {
+    mirror = !!mirror;
+    if (this.mirror === mirror) return;
+    this.mirror = mirror;
+    if (this.camera) {
+      // The negative viewport width reflects about the canvas centre; also
+      // reflect the camera about the body centre so the body stays in place.
+      const b = this.bounds;
+      if (b && b.w > 0) this.camera.position.x = 2 * (b.x + b.w / 2) - this.camera.position.x;
+      this.camera.viewportWidth = -this.camera.viewportWidth;
+      this.camera.update();
+    }
+  }
+
+  /**
+   * Apply a tint colour (hex), opacity (0..1), brightness (0..2) and
+   * per-channel RGB multipliers (0..2) to the whole skeleton. The final
+   * channel value is `tint channel × channel multiplier × brightness`,
+   * clamped to 0..1 (matching the framebuffer clamp at draw time).
+   */
+  setColor(tintHex, opacity, brightness = 1, rMul = 1, gMul = 1, bMul = 1) {
+    if (!this.skeleton) return;
+    const c = this.skeleton.color;
+    let r = 1;
+    let g = 1;
+    let b = 1;
+    if (tintHex) {
+      const n = parseInt(String(tintHex).slice(1), 16);
+      if (!Number.isNaN(n)) {
+        r = ((n >> 16) & 255) / 255;
+        g = ((n >> 8) & 255) / 255;
+        b = (n & 255) / 255;
+      }
+    }
+    const bri = Number.isFinite(brightness) ? brightness : 1;
+    const mul = (v) => (Number.isFinite(v) ? v : 1);
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+    c.set(
+      clamp(r * mul(rMul) * bri),
+      clamp(g * mul(gMul) * bri),
+      clamp(b * mul(bMul) * bri),
+      opacity
+    );
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Playback controls
+   * ------------------------------------------------------------------ */
+
+  setAnimation(name, loop = this.loop) {
+    if (this.kind === "live2d") {
+      if (!this.live2d || !this.live2d.animNames.includes(name)) return false;
+      this.currentAnimation = name;
+      this.live2d.setMainAnimation(name); // async; load failures warn and no-op
+      this.playing = true;
+      this.paused = false;
+      return true;
+    }
+    if (!this.state || !this.animationNames.includes(name)) return false;
+    this.currentAnimation = name;
+    this.loop = loop;
+    this._clickActive = false;
+    this.state.setAnimation(0, name, loop);
+    this.playing = true;
+    this.paused = false;
+    return true;
+  }
+
+  togglePause() {
+    if (this.kind === "live2d") {
+      if (!this.live2d) return false;
+      this.paused = !this.paused;
+      this.live2d.paused = this.paused;
+      return this.paused;
+    }
+    if (!this.state) return false;
+    this.paused = !this.paused;
+    if (!this.paused && this.currentAnimation) this.playing = true;
+    return this.paused;
+  }
+
+  restart() {
+    if (this.kind === "live2d") {
+      if (!this.live2d) return false;
+      const ok = this.live2d.restartMain();
+      if (ok) {
+        this.playing = true;
+        this.paused = false;
+        this.live2d.paused = false;
+      }
+      return ok;
+    }
+    if (!this.state || !this.currentAnimation) return false;
+    this._clickActive = false;
+    this.state.setAnimation(0, this.currentAnimation, this.loop);
+    this.playing = true;
+    this.paused = false;
+    return true;
+  }
+
+  setLoop(loop) {
+    this.loop = !!loop;
+    const track = this.state?.tracks[0];
+    if (track) track.loop = this.loop;
+  }
+
+  setSpeed(speed) {
+    this.speed = Number(speed);
+    if (this.state) this.state.timeScale = this.speed;
+  }
+
+  /** Loop a "click" animation while held; main animation resumes on stop. */
+  startClickAnimation(name) {
+    if (this.kind === "live2d") {
+      if (!this.live2d || !this.live2d.animNames.includes(name)) return false;
+      this.live2d.startClickAnimation(name); // async; failures warn and no-op
+      this.playing = true;
+      this.paused = false;
+      return true;
+    }
+    if (!this.state || !this.currentAnimation) return false;
+    if (!this.animationNames.includes(name)) return false;
+    if (name === this.currentAnimation) return true;
+    this._clickActive = true;
+    this.state.setAnimation(0, name, true);
+    this.playing = true;
+    this.paused = false;
+    return true;
+  }
+
+  /** End the held click animation gracefully (finish the current instance). */
+  stopClickAnimation() {
+    if (this.kind === "live2d") {
+      if (!this.live2d) return false;
+      this.live2d.stopClickAnimation();
+      return true;
+    }
+    if (!this.state || !this.currentAnimation) return false;
+    if (!this._clickActive) return true;
+    this._clickActive = false;
+    const track = this.state.tracks[0];
+    if (track) {
+      track.loop = false;
+      this.state.addAnimation(0, this.currentAnimation, this.loop, 0);
+    }
+    this.playing = true;
+    this.paused = false;
+    return true;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Hit testing (screen coords in canvas CSS pixels)
+   * ------------------------------------------------------------------ */
+
+  /** Model's screen-space bounding rect for the given canvas size. */
+  modelRect(canvasW, canvasH) {
+    if (!this.skeleton || !this.camera) return null;
+    const vw = Math.abs(this.camera.viewportWidth); // sign encodes mirroring
+    const vh = this.camera.viewportHeight;
+    const zoom = this.camera.zoom;
+    if (!vw || !vh || !zoom) return null;
+    const camX = this.camera.position.x;
+    const camY = this.camera.position.y;
+    const left = camX - (zoom * vw) / 2;
+    const bottom = camY - (zoom * vh) / 2;
+    const cw = canvasW || 1;
+    const ch = canvasH || 1;
+    const { x, y, w, h } = this.bounds;
+    if (w <= 0 || h <= 0) return null;
+    const toX = (wx) => ((wx - left) / (zoom * vw)) * cw;
+    const toY = (wy) => ch - ((wy - bottom) / (zoom * vh)) * ch;
+    if (this.mirror) {
+      // Horizontally mirrored: the model's left edge appears on the right.
+      return { left: cw - toX(x + w), right: cw - toX(x), top: toY(y + h), bottom: toY(y) };
+    }
+    return { left: toX(x), right: toX(x + w), top: toY(y + h), bottom: toY(y) };
+  }
+
+  /** Tight hit test against the visible attachment geometry (current pose). */
+  hitTest(x, y, canvasW, canvasH) {
+    const w = this.screenToWorld(x, y, canvasW, canvasH);
+    if (!w) return false;
+    return this._pointInSkeleton(w.x, w.y);
+  }
+
+  /** Convert canvas CSS-pixel coordinates to the model's world space. */
+  screenToWorld(x, y, canvasW, canvasH) {
+    if (!this.camera) return null;
+    const cam = this.camera;
+    const vw = Math.abs(cam.viewportWidth); // sign encodes mirroring
+    const vh = cam.viewportHeight;
+    const zoom = cam.zoom;
+    if (!vw || !vh || !zoom) return null;
+    const left = cam.position.x - (zoom * vw) / 2;
+    const bottom = cam.position.y - (zoom * vh) / 2;
+    const cw = canvasW || 1;
+    // Mirroring reflects the screen X axis around the canvas centre.
+    const sx = this.mirror ? cw - x : x;
+    return {
+      x: left + (sx / cw) * (zoom * vw),
+      y: bottom + (1 - y / (canvasH || 1)) * (zoom * vh),
+    };
+  }
+
+  /**
+   * In:   wx, wy world-space point.
+   * Out:  true if it lies inside any visible attachment polygon.
+   * Why:  tight hit test on the current pose; hidden parts are not visible,
+   *       so they never catch clicks.
+   */
+  _pointInSkeleton(wx, wy) {
+    const skeleton = this.skeleton;
+    const runtime = this.runtime;
+    if (!skeleton || !runtime) return false;
+    const hidden = this._hiddenSlots;
+    if (skeleton.color && skeleton.color.a <= 0) return false;
+
+    const isRegion = (a) => runtime.RegionAttachment && a instanceof runtime.RegionAttachment;
+    const isMesh = (a) =>
+      (runtime.MeshAttachment && a instanceof runtime.MeshAttachment) ||
+      (runtime.SkinnedMeshAttachment && a instanceof runtime.SkinnedMeshAttachment);
+
+    let world = null;
+    for (const slot of skeleton.slots) {
+      if (!slot.bone || !slot.bone.active) continue;
+      if (hidden.length && hidden.includes(slot)) continue;
+      const attachment = slot.getAttachment ? slot.getAttachment() : slot.attachment;
+      if (!attachment) continue;
+      if (slot.color && slot.color.a <= 0) continue;
+
+      let vertexCount = 0;
+      if (isRegion(attachment)) {
+        if (!world) world = new Float32Array(8);
+        attachment.computeWorldVertices(slot, world, 0, 2);
+        vertexCount = 4;
+      } else if (isMesh(attachment)) {
+        const count = attachment.worldVerticesLength || 0;
+        if (count < 6) continue;
+        if (!world || world.length < count) world = new Float32Array(count);
+        attachment.computeWorldVertices(slot, 0, count, world, 0, 2);
+        vertexCount = count / 2;
+      } else {
+        continue; // bounding box / path / point / clipping — not rendered
+      }
+      if (pointInPolygon(wx, wy, world, vertexCount)) return true;
+    }
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Teardown
+   * ------------------------------------------------------------------ */
+
+  /**
+   * In:   none.
+   * Out:  none; frees the loaded asset and resets playback state.
+   * Why:  called before every load; `hidden` and `hiddenParts` are kept
+   *       because they belong to the scene, only the resolved slots go. The
+   *       companion belongs to the asset, so it goes too.
+   */
+  _disposeModel() {
+    this._companion = null;
+    this._hiddenSlots = [];
+    this._hiddenStash = [];
+    if (this.videoEl) {
+      try {
+        this.videoEl.pause();
+        this.videoEl.removeAttribute("src");
+        this.videoEl.load();
+        this.videoEl.remove();
+      } catch (err) {
+        console.warn("video dispose failed:", err);
+      }
+      this.videoEl = null;
+    }
+    this.gifCanvas = null;
+    this.gifFrames = null;
+    this.gifTime = 0;
+    this.gifIndex = 0;
+    this.gifTotal = 0;
+    this.gifLastTick = 0;
+    if (this.live2d) {
+      try {
+        this.live2d.dispose();
+      } catch (err) {
+        console.warn("live2d dispose failed:", err);
+      }
+      this.live2d = null;
+    }
+    this.texture = null;
+    this.kind = "spine";
+    if (this.atlas) {
+      for (const page of this.atlas.pages) {
+        if (page.texture && typeof page.texture.dispose === "function") {
+          try {
+            page.texture.dispose();
+          } catch (err) {
+            console.warn("texture dispose failed:", err);
+          }
+        }
+      }
+      this.atlas = null;
+    }
+    this.skeleton = null;
+    this.state = null;
+    this.stateData = null;
+    this.camera = null;
+    this.runtime = null;
+    this.runtimeName = null;
+    this.animationNames = [];
+    this.currentAnimation = null;
+    this.playing = false;
+    this.paused = false;
+    this._clickActive = false;
+  }
+
+  dispose() {
+    this._loadToken++;
+    this._disposeModel();
+  }
+
+  /**
+   * In:   status ({ code, ...data }; codes in src/runtime/SUMMARY.md).
+   * Out:  none; forwards it to `onStatus` when set.
+   * Why:  the runtime reports load progress as data; the editor turns it
+   *       into words (no user-facing text in the runtime).
+   */
+  _setStatus(status) {
+    if (this.onStatus) this.onStatus(status);
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * SpinePlayer — self-contained player (own canvas), used for thumbnails
+ * ------------------------------------------------------------------ */
+
+export class SpinePlayer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.gl = null;
+    this.renderer = null;
+    this.model = new SpineModel();
+    this._raf = 0;
+    this._lastTime = 0;
+    this._disposed = false;
+    this.onAnimationsChanged = null;
+    this.model.onAnimationsChanged = (names, sel) =>
+      this.onAnimationsChanged && this.onAnimationsChanged(names, sel);
+  }
+
+  /**
+   * In:   Spine variant entry ({ skel, atlas }).
+   * Out:  Promise that resolves once the player starts drawing, or rejects on load failure.
+   * Why:  thumbnails use their own renderer and can reuse it across assets;
+   *       they never need the companion, so it is not fetched.
+   */
+  async load(entry) {
+    this._initGL();
+    this.model.gl = this.gl;
+    await this.model.load({ skel: entry.skel, atlas: entry.atlas });
+    this.resize();
+    this._startLoop();
+  }
+
+  /**
+   * In:   none; uses the thumbnail canvas.
+   * Out:  none; initializes and clears WebGL once, or throws if unsupported.
+   * Why:  subsequent thumbnails reuse this canvas's context.
+   */
+  _initGL() {
+    if (this.gl) return;
+    const gl =
+      this.canvas.getContext("webgl", WEBGL_OPTS) ||
+      this.canvas.getContext("experimental-webgl", WEBGL_OPTS);
+    if (!gl) throw new RuntimeLoadError({ errorCode: "webglUnavailable" });
+    this.gl = gl;
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  _createRenderer() {
+    if (!this.model.runtime) return;
+    const ManagedWebGLRenderingContext = this.model.runtime.ManagedWebGLRenderingContext;
+    const context = new ManagedWebGLRenderingContext(this.gl);
+    this.renderer = new this.model.runtime.SceneRenderer(this.canvas, context);
+  }
+
+  resize() {
+    if (!this.model.runtime) return;
+    if (!this.renderer) this._createRenderer();
+    if (!this.renderer) return;
+    this.renderer.resize(this.model.runtime.ResizeMode.Expand);
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    this.model.layout(w, h, w, h, w / 2, h / 2); // single sprite fills the canvas
+  }
+
+  _startLoop() {
+    if (this._raf || this._disposed) return;
+    this._lastTime = performance.now();
+    const tick = (now) => {
+      if (!this._raf || this._disposed) return;
+      const delta = Math.min((now - this._lastTime) / 1000, 0.1);
+      this._lastTime = now;
+      this.model.update(delta);
+      this.renderFrame();
+      this._raf = requestAnimationFrame(tick);
+    };
+    this._raf = requestAnimationFrame(tick);
+  }
+
+  /**
+   * In:   none.
+   * Out:  none; clears the canvas and draws the model's current pose once.
+   * Why:  the loop's per-frame draw, also called directly by thumbnailers that
+   *       need a frame on the canvas right now (no-op until a skeleton loads).
+   */
+  renderFrame() {
+    if (!this.gl || !this.renderer || !this.model.skeleton) return;
+    const gl = this.gl;
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this.model.draw(this.renderer);
+  }
+
+  // Delegate playback API to the model.
+  get animationNames() {
+    return this.model.animationNames;
+  }
+  get currentAnimation() {
+    return this.model.currentAnimation;
+  }
+  get skeleton() {
+    return this.model.skeleton;
+  }
+  get state() {
+    return this.model.state;
+  }
+  get speed() {
+    return this.model.speed;
+  }
+  get loop() {
+    return this.model.loop;
+  }
+  get paused() {
+    return this.model.paused;
+  }
+  get playing() {
+    return this.model.playing;
+  }
+  get loadId() {
+    return this.model.loadId;
+  }
+  setAnimation(name, loop) {
+    return this.model.setAnimation(name, loop);
+  }
+  togglePause() {
+    return this.model.togglePause();
+  }
+  restart() {
+    return this.model.restart();
+  }
+  setLoop(loop) {
+    this.model.setLoop(loop);
+  }
+  setSpeed(speed) {
+    this.model.setSpeed(speed);
+  }
+  startClickAnimation(name) {
+    return this.model.startClickAnimation(name);
+  }
+  stopClickAnimation() {
+    return this.model.stopClickAnimation();
+  }
+  hitTest(x, y) {
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    return this.model.hitTest(x, y, w, h);
+  }
+
+  /**
+   * In:   none.
+   * Out:  none; stops the loop and frees the model, its textures and the renderer.
+   * Why:  lets one player (and its canvas/GL context) be reused for the next
+   *       load, e.g. a thumbnail queue; load() starts the loop again.
+   */
+  unload() {
+    this._raf && cancelAnimationFrame(this._raf);
+    this._raf = 0;
+    this.model.dispose();
+    if (this.renderer) {
+      try {
+        this.renderer.dispose();
+      } catch (err) {
+        console.warn("renderer dispose failed:", err);
+      }
+      this.renderer = null;
+    }
+  }
+
+  /**
+   * In:   none.
+   * Out:  none; unloads and marks the player disposed (the loop never restarts).
+   * Why:  final teardown, unlike unload() which allows another load().
+   */
+  dispose() {
+    this._disposed = true;
+    this.unload();
+  }
+
+  canvasPixels() {
+    if (!this.gl) return null;
+    const gl = this.gl;
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    if (!w || !h) return null;
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let drawn = 0;
+    for (let i = 3; i < buf.length; i += 4) if (buf[i] > 0) drawn++;
+    return { w, h, drawn, total: w * h };
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * StageRenderer — many models on one shared canvas
+ * ------------------------------------------------------------------ */
+
+export class StageRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.gl = null;
+    /** runtime -> { renderer, runtime } — one SceneRenderer per runtime. */
+    this.renderers = new Map();
+    /** SpineModels in stable insertion order. */
+    this.models = [];
+    /** SpineModels in z-order — later drawn on top ("last moved" wins). */
+    this._drawOrder = [];
+    this._raf = 0;
+    this._lastTime = 0;
+    this._disposed = false;
+  }
+
+  /**
+   * In:   none; uses the shared stage canvas.
+   * Out:  none; initializes and clears WebGL once, or throws if unsupported.
+   * Why:  all stage models draw into the same context.
+   */
+  _ensureGL() {
+    if (this.gl) return;
+    const gl =
+      this.canvas.getContext("webgl", WEBGL_OPTS) ||
+      this.canvas.getContext("experimental-webgl", WEBGL_OPTS);
+    if (!gl) throw new RuntimeLoadError({ errorCode: "webglUnavailable" });
+    this.gl = gl;
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  _rendererFor(runtime) {
+    let entry = this.renderers.get(runtime);
+    if (!entry) {
+      const ManagedWebGLRenderingContext = runtime.ManagedWebGLRenderingContext;
+      const context = new ManagedWebGLRenderingContext(this.gl);
+      const renderer = new runtime.SceneRenderer(this.canvas, context);
+      // Size the renderer to the canvas immediately: a freshly created
+      // SceneRenderer otherwise keeps the default 300×150 backing store until
+      // the next resize(), which never arrives for a single-sprite scene.
+      renderer.resize(runtime.ResizeMode.Expand);
+      entry = { renderer, runtime };
+      this.renderers.set(runtime, entry);
+    }
+    return entry.renderer;
+  }
+
+  addModel(model) {
+    this._ensureGL();
+    model.gl = this.gl;
+    this.models.push(model);
+    this._drawOrder.push(model);
+    this.resize();
+    this._startLoop();
+  }
+
+  removeModel(model) {
+    const i = this.models.indexOf(model);
+    if (i >= 0) this.models.splice(i, 1);
+    const di = this._drawOrder.indexOf(model);
+    if (di >= 0) this._drawOrder.splice(di, 1);
+    model.dispose();
+    this.resize();
+    if (!this.models.length) {
+      // The render loop stops with the last model, so nothing else would
+      // repaint the canvas: clear it now or the removed sprite stays on screen.
+      this._stopLoop();
+      this._clearCanvas();
+    }
+  }
+
+  _clearCanvas() {
+    if (!this.gl) return;
+    const gl = this.gl;
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
+
+  /**
+   * Move a model to the top of its OWN layer (rendered last within the layer).
+   * Layers stack by the order given to applyLayerOrder(); a sprite can never
+   * pass over sprites in a higher layer.
+   */
+  bringToFront(model) {
+    const i = this._drawOrder.indexOf(model);
+    if (i < 0) return;
+    const layer = model.layer;
+    // Find the contiguous run of models in the same layer (the draw order is
+    // kept grouped per layer by applyLayerOrder()).
+    let runStart = i;
+    let runEnd = i;
+    while (runStart > 0 && this._drawOrder[runStart - 1].layer === layer) runStart--;
+    while (runEnd < this._drawOrder.length - 1 && this._drawOrder[runEnd + 1].layer === layer) runEnd++;
+    if (i === runEnd) return; // already top of its layer
+    this._drawOrder.splice(i, 1);
+    this._drawOrder.splice(runEnd, 0, model);
+  }
+
+  /**
+   * Rebuild the draw order from a bottom→top list of layer ids, preserving the
+   * relative (last-moved) order of the models within each layer.
+   */
+  applyLayerOrder(layerIds) {
+    const ordered = [];
+    for (const layerId of layerIds) {
+      for (const m of this._drawOrder) {
+        if (m.layer === layerId) ordered.push(m);
+      }
+    }
+    // Any model whose layer is missing from the list goes on top (fallback).
+    for (const m of this._drawOrder) {
+      if (!ordered.includes(m)) ordered.push(m);
+    }
+    this._drawOrder = ordered;
+  }
+
+  /** Models in z-order, bottom to top (topmost last). */
+  drawOrder() {
+    return this._drawOrder.slice();
+  }
+
+  /**
+   * Replace the z-order. `models` must be a permutation of the current models;
+   * invalid input is ignored so a stale save can't corrupt the stage.
+   */
+  setDrawOrder(models) {
+    if (!Array.isArray(models) || models.length !== this.models.length) return;
+    const set = new Set(models);
+    if (set.size !== this.models.length) return;
+    for (const m of this.models) {
+      if (!set.has(m)) return;
+    }
+    this._drawOrder = models.slice();
+  }
+
+  resize() {
+    if (!this.gl) return;
+    for (const { renderer, runtime } of this.renderers.values()) {
+      renderer.resize(runtime.ResizeMode.Expand);
+    }
+    this._layoutAll();
+  }
+
+  /**
+   * In: stage canvas and the models' layout configurations.
+   * Out: no return value; positions model cameras and freezes the first fit.
+   * Why: canvas resizes and other sprites must not alter a saved placement.
+   * A sprite that has never been touched is given ONE
+   * default centred fit when its bounds first become available, which is then
+   * frozen into canvas fractions (x/y centre + fw/fh size) exactly like a
+   * user-pinned sprite. From then on (siblings added/removed, window resized)
+   * every sprite keeps its own layout and only scales proportionally with the
+   * canvas. Users arrange sprites explicitly in edit mode.
+   */
+  _layoutAll() {
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    for (const m of this.models) {
+      const cfg = m.layoutConfig || {};
+      const x = cfg.x != null ? cfg.x : 0.5;
+      const y = cfg.y != null ? cfg.y : 0.5;
+      if (cfg.fw != null && cfg.fh != null) {
+        // Pinned (user-moved/resized, or the frozen default below): fixed
+        // fractions — the sprite never re-flows and never refits.
+        m.layoutPinned(w, h, x * w, y * h, cfg.fw * w, cfg.fh * h, cfg.scale || 1);
+        continue;
+      }
+      if (!m.skeleton || !m.camera) continue; // still loading — retried on the next resize
+      // Never-touched sprite: fit it once to the canvas (the classic
+      // single-sprite look), then freeze that fit into fractions.
+      const scale = cfg.scale || 1;
+      m.layout(w, h, w, h, x * w, y * h, scale);
+      const r = m.modelRect(w, h);
+      if (r) {
+        cfg.x = (r.left + r.right) / (2 * w); // on-screen centre, mirrored or not
+        cfg.y = (r.top + r.bottom) / (2 * h);
+        cfg.fw = (r.right - r.left) / (w * scale);
+        cfg.fh = (r.bottom - r.top) / (h * scale);
+      }
+    }
+  }
+
+  _startLoop() {
+    if (this._raf || this._disposed) return;
+    this._lastTime = performance.now();
+    const tick = (now) => {
+      if (!this._raf || this._disposed) return;
+      const delta = Math.min((now - this._lastTime) / 1000, 0.1);
+      this._lastTime = now;
+      this._frame(now, delta);
+      this._raf = requestAnimationFrame(tick);
+    };
+    this._raf = requestAnimationFrame(tick);
+  }
+
+  _stopLoop() {
+    if (this._raf) {
+      cancelAnimationFrame(this._raf);
+      this._raf = 0;
+    }
+  }
+
+  /**
+   * In:   now (rAF timestamp, ms), delta (seconds since the last frame).
+   * Out:  none; clears the canvas and advances + draws every model.
+   * Why:  one shared loop for all sprites; hidden models still advance (so
+   *       they are in sync when shown) but skip texture upload and drawing.
+   * Performance-critical: runs every frame for every sprite; no allocations.
+   */
+  _frame(now, delta) {
+    if (!this.gl) return;
+    const gl = this.gl;
+    // Cubism's mask rendering mutates gl.clearColor (white) without restoring
+    // it — reassert transparent before each clear or the stage turns white.
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    for (const model of this._drawOrder) {
+      model.update(delta);
+      // GIF sprites advance on wall clock (robust to rAF throttling).
+      if (model.kind === "gif") model.gifTick(now || performance.now());
+      // Live2D sprites render into their own offscreen Cubism canvas each
+      // frame; the canvas is then re-uploaded as the sprite texture below.
+      if (model.kind === "live2d") model.live2d?.render();
+      if (model.hidden) continue;
+      // Refresh animated media textures every frame before drawing: <video>
+      // frames, the GIF canvas, and the Live2D offscreen canvas.
+      const animatedSource =
+        model.kind === "video"
+          ? model.videoEl
+          : model.kind === "gif"
+            ? model.gifCanvas
+            : model.kind === "live2d"
+              ? model.live2d?.canvas ?? null
+              : null;
+      if (model.texture && animatedSource) {
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        try {
+          model.texture.update(false);
+        } finally {
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        }
+      }
+      const renderer = model.runtime ? this._rendererFor(model.runtime) : null;
+      if (renderer) model.draw(renderer);
+    }
+  }
+
+  /** Draw one frame synchronously (tests / screenshots). */
+  renderOnce() {
+    this._frame(0, 0);
+  }
+
+  /**
+   * In:   x, y canvas-relative CSS pixels.
+   * Out:  topmost visible model under the point, or null.
+   * Why:  hidden models are not drawn, so clicks pass through them.
+   */
+  hitTest(x, y) {
+    const w = this.canvas.clientWidth || 1;
+    const h = this.canvas.clientHeight || 1;
+    for (let i = this._drawOrder.length - 1; i >= 0; i--) {
+      const model = this._drawOrder[i];
+      if (!model.hidden && model.hitTest(x, y, w, h)) return model;
+    }
+    return null;
+  }
+
+  canvasPixels() {
+    if (!this.gl) return null;
+    const gl = this.gl;
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    if (!w || !h) return null;
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let drawn = 0;
+    for (let i = 3; i < buf.length; i += 4) if (buf[i] > 0) drawn++;
+    return { w, h, drawn, total: w * h };
+  }
+
+  /** Colour-weighted sum over the whole framebuffer — a cheap signature that
+   *  changes whenever ANY pixel changes (used to detect animation). */
+  pixelSignature() {
+    if (!this.gl) return null;
+    const gl = this.gl;
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    if (!w || !h) return null;
+    const buf = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    let sum = 0;
+    for (let i = 0; i < buf.length; i += 4) {
+      sum += buf[i] * 3 + buf[i + 1] * 5 + buf[i + 2] * 7;
+    }
+    return sum;
+  }
+
+  dispose() {
+    this._disposed = true;
+    this._stopLoop();
+    for (const { renderer } of this.renderers.values()) {
+      try {
+        renderer.dispose();
+      } catch (err) {
+        console.warn("stage renderer dispose failed:", err);
+      }
+    }
+    this.renderers.clear();
+    for (const m of this.models) m.dispose();
+    this.models = [];
+    this._drawOrder = [];
+  }
+}

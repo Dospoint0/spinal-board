@@ -1,7 +1,7 @@
 // Desktop and build-time filesystem adapter for the shared library scanner.
 import { readdirSync, existsSync, openSync, readSync, closeSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { createLibraryScanner } from "../src/library-scan.js";
+import { createLibraryScanner } from "../src/library/library-scan.js";
 
 function list(fsDir) {
   const files = [];

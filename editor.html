@@ -44,12 +44,20 @@
 
     <div id="main-row">
       <main id="stage">
-        <canvas id="stage-canvas"></canvas>
+        <!-- Stage view: #stage-scroll scrolls the zoomed stage; #stage-content
+             holds everything drawn in stage px (canvas, background, speech
+             bubbles, edit and guide overlays) and is zoomed as one box
+             (src/editor/view-zoom/, view only). -->
+        <div id="stage-scroll">
+          <div id="stage-content">
+            <canvas id="stage-canvas"></canvas>
+            <div id="guides-overlay" class="hidden" title="Target wallpaper aspect ratio"></div>
+          </div>
+        </div>
         <!-- Empty-stage guide (filled in by main.js). -->
         <div id="stage-empty" class="stage-empty hidden"></div>
-        <div id="guides-overlay" class="hidden" title="Target wallpaper aspect ratio"></div>
         <!-- Panel tabs: show or hide the top bar, the bottom bar and the
-             settings panel (src/main.js, remembered per screen layout). On
+             settings panel (src/editor/main.js, remembered per screen layout). On
              phones in landscape the board gets the room back; on desktops
              they work the same way. H hides or shows them all. -->
         <nav id="ui-tabs" class="ui-tabs" aria-label="Show or hide editor panels">
@@ -172,11 +180,12 @@
 
           <section class="panel-section">
             <h3>Transform</h3>
-            <label class="field slider-field">
-              <span>Scale</span>
-              <input type="range" id="scale-range" min="0.1" max="5" step="0.05" value="1" title="Scale the sprite (0.1–5×)" />
-              <output id="scale-value">1.00×</output>
-            </label>
+            <div class="field slider-field">
+              <label for="scale-range">Scale</label>
+              <input type="range" id="scale-range" min="0.1" max="5" step="0.01" value="1" title="Scale the sprite (0.1–5×)" />
+              <input type="number" id="scale-number" aria-label="Scale" min="0.1" max="5" step="0.01" value="1.00" />
+            </div>
+            <output id="scale-value" for="scale-range scale-number" hidden></output>
             <label class="field slider-field">
               <span>Opacity</span>
               <input type="range" id="opacity-range" min="0" max="100" value="100" title="Sprite transparency" />
@@ -304,6 +313,11 @@
           <option value="1/1">1:1</option>
         </select>
       </label>
+      <!-- PLACEHOLDER: not designed. View-only stage zoom, 10–800 %
+           (src/editor/view-zoom/); also Ctrl + wheel over the stage and
+           Ctrl + "+" / "-" / "0" (0 = Fit = 100 %). -->
+      <label>Zoom <input id="zoom-input" type="number" min="10" max="800" step="10" value="100" /></label>
+      <button id="zoom-fit" type="button">Fit</button>
       <button id="preview-btn" type="button" class="toggle-btn" title="View the wallpaper fullscreen without the editor UI (Esc to exit) [F]">Preview</button>
       <button id="export-btn" type="button" title="Export the current scene as a Wallpaper Engine / Octos folder package">Export</button>
       <button id="open-folder-btn" type="button" class="toggle-btn" disabled title="Open the exported package folder in your file manager">Open folder</button>
@@ -359,7 +373,7 @@
 
   <!-- "No AI-generated assets" statement: shown once per browser on first
        load (localStorage spinalBoard.disclaimerSeen) and reopenable from the
-       Credits dialog. Wired by src/site-chrome.js. -->
+       Credits dialog. Wired by src/editor/chrome/site-chrome.js. -->
   <div id="disclaimer-dialog" class="credits disclaimer hidden" role="dialog" aria-modal="true" aria-labelledby="disclaimer-title" aria-describedby="disclaimer-text">
     <div class="credits-panel disclaimer-panel">
       <div class="credits-header">

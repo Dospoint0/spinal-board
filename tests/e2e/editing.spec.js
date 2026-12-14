@@ -72,7 +72,7 @@ test("backgrounds: colour, image file, video; guides; preview; delete key", asyn
   // Custom colour.
   await page.locator("#background-color").evaluate((el) => { el.value = "#ff00ff"; el.dispatchEvent(new Event("input")); });
   await expect
-    .poll(() => evalIn(page, `getComputedStyle(document.getElementById("stage")).backgroundColor`))
+    .poll(() => evalIn(page, `getComputedStyle(document.getElementById("stage-content")).backgroundColor`))
     .toBe("rgb(255, 0, 255)");
 
   // Device image (a tiny generated PNG through the file input).

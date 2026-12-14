@@ -2,11 +2,11 @@
 /**
  * esbuild configuration for the three bundled targets:
  *
- *   editor            — the generator UI (entry: src/main.js, loaded by index.html)
+ *   editor            — the generator UI (entry: src/editor/main.js, loaded by index.html)
  *   template          — the DEV/live wallpaper runtime (wallpaper.html in the
  *                       repo; URL-override / saved-scene modes)
  *   template-static   — the STATIC runtime shipped inside every exported
- *                       package (entry: src/export-wallpaper.js; loads only
+ *                       package (entry: src/wallpaper/export-wallpaper.js; loads only
  *                       the baked #lwpg-scene — no manifest, no storage)
  *
  * Shared rules:
@@ -24,19 +24,19 @@ import { build, context } from "esbuild";
 
 const TARGETS = {
   editor: {
-    entryPoints: ["src/main.js"],
+    entryPoints: ["src/editor/main.js"],
     outfile: "dist/editor/editor.js",
   },
   template: {
     // Dev/live wallpaper runtime (wallpaper.html in the repo): URL-override /
     // saved-scene modes. NOT what exports ship.
-    entryPoints: ["src/wallpaper.js"],
+    entryPoints: ["src/wallpaper/wallpaper.js"],
     outfile: "dist/template/wallpaper.js",
   },
   "template-static": {
     // Static runtime for EXPORTED packages: loads only the baked #lwpg-scene
     // JSON — no manifest import, no localStorage/IndexedDB/URL-override code.
-    entryPoints: ["src/export-wallpaper.js"],
+    entryPoints: ["src/wallpaper/export-wallpaper.js"],
     outfile: "dist/template-static/wallpaper.js",
   },
 };

@@ -7,7 +7,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { bootEditor } from "./helpers.js";
 import { buildPackage } from "../../scripts/export-package.mjs";
-import { normaliseBubble, bubbleFontFiles } from "../../src/bubble-config.js";
+import { normaliseBubble, bubbleFontFiles } from "../../src/runtime/bubble-config.js";
 
 const liveText = (page) => page.locator(".sb-bubble:not(.sb-out) .sb-text");
 

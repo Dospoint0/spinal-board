@@ -279,6 +279,29 @@ button:active {
   overflow: hidden;
 }
 
+/* Stage view zoom (B-038, src/editor/view-zoom/): functional rules only, no
+   design. #stage-scroll lets a zoomed-in stage scroll. #stage-content keeps
+   the stage content at its unzoomed size (JS sets its width, height and
+   transform) and clips it to the stage, as #stage did before. isolation keeps
+   the paint order the same at every zoom: stage content under the stage's own
+   UI (panel tabs, empty-stage card, perspective panel). */
+#stage-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+#stage-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  transform-origin: 0 0;
+  isolation: isolate;
+}
+
 /* Right-side element settings panel */
 #settings-panel {
   flex: 0 0 300px;
@@ -2440,12 +2463,15 @@ button.danger {
   margin-top: 6px;
 }
 
-#scale-value.pose-scale {
-  min-width: 0;
-  white-space: normal;
+#scale-number {
+  inline-size: 8ch;
 }
 
 /* Feet above the horizon: the size is kept and the sprite flagged. */
+.edit-overlay.warning-only {
+  border-color: transparent;
+}
+
 .edit-overlay.warning-only > * {
   display: none;
 }
@@ -2491,8 +2517,8 @@ button.danger {
 
 /* ===== Panel tabs + responsive layouts ======================================
    #ui-tabs (top-right of the board) shows/hides the top bar, the bottom bar
-   and the settings panel; src/main.js keeps one state per layout.
-   Layout media queries must match LAYOUT_QUERIES in src/main.js:
+   and the settings panel; src/editor/main.js keeps one state per layout.
+   Layout media queries must match LAYOUT_QUERIES in src/editor/main.js:
      portrait  — (orientation: portrait) and (max-width: 900px)
      landscape — (orientation: landscape) and (max-height: 560px)
    ========================================================================== */

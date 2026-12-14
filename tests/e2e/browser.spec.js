@@ -1,29 +1,23 @@
+/**
+ * Browser-only editor, local folder access and ZIP playback regressions.
+ *
+ * INDEX
+ *   tinyWav        generate a voice clip for a ZIP export
+ *   savedLibrary   inspect how a chosen folder was stored
+ *   Export tests: local Spine, PNG-only replay, bundled CC0 demo
+ *   Storage tests: quota fallback, folder handles, Chromium copy fallback
+ *   Demo scene test: open from the empty-stage welcome card
+ */
 import { test, expect } from "playwright/test";
 import { chromium } from "playwright";
 import { readFile, mkdir, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { renderedPixels } from "./helpers.js";
+import { renderedPixels, importSceneSprites, expectEditedPngWallpaper, serveStatic } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
-const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", json: "application/json", png: "image/png", jpg: "image/jpeg", ogg: "audio/ogg", woff2: "font/woff2", md: "text/markdown" };
 const artifact = /^(?:index\.html|wallpaper\.html|style\.css|dist\/(?:editor\/editor|template(?:-static)?\/wallpaper)\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE)|assets\/(?:[\w-]+\/)*[\w.-]+)$/;
 const HERO40_FILES = ["hero40_00.skel", "hero40_00.atlas", "hero40_cover_00.skel", "hero40_cover_00.atlas", "spineboy.png"];
-
-// Emulate project Pages under a subpath, with no API or access to the fixture library.
-async function serveStatic(page, base, root, allow, requests) {
-  await page.route(`${base}**`, async (route) => {
-    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(base).pathname.length)) || "index.html";
-    requests.push([route.request().method(), path]);
-    if (!allow(path)) return route.fulfill({ status: 404 });
-    try {
-      const body = await readFile(resolve(root, path));
-      await route.fulfill({ body, contentType: TYPES[path.split(".").at(-1)] || "application/octet-stream" });
-    } catch {
-      await route.fulfill({ status: 404 });
-    }
-  });
-}
 
 function tinyWav() {
   const wave = Buffer.alloc(44 + 8000);
@@ -97,6 +91,39 @@ test("static editor imports a local Spine folder, remembers it and downloads an 
   });
   expect(drawn).toBeGreaterThan(500);
   expect(playbackRequests.every(([, path]) => !path.startsWith("api/"))).toBe(true);
+});
+
+/** In: static editor page, browser context, and per-test ZIP output paths.
+ * Out: assertions for PNG-only browser packaging and static playback.
+ * Why: a browser ZIP must include all resources to replay edits without the editor or API. */
+test("B-021: browser ZIP export of an edited PNG alone draws offline", async ({ page, context }, testInfo) => {
+  await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
+  await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+  await page.goto(SITE);
+  const chooser = page.waitForEvent("filechooser");
+  await page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" }).click();
+  await (await chooser).setFiles(resolve("tests/fixtures/media"));
+  const characterId = "sample.png";
+  await page.waitForFunction((id) => window.__spineViewer?.CHARACTERS.some((c) => c.id === id), characterId);
+  const imageEdits = { v: 1, ops: [{ op: "crop", x: 24, y: 24, w: 24, h: 48 }] };
+  await importSceneSprites(page, "B-021 browser PNG replay", [{ characterId, imageEdits }]);
+  await page.waitForFunction(() => !!window.__spineViewer.player?.skeleton);
+  const closePicker = page.locator("#picker-close");
+  if (await closePicker.isVisible()) await closePicker.click();
+  const downloading = page.waitForEvent("download");
+  await page.locator("#export-btn").click();
+  const zip = testInfo.outputPath("png-replay.zip");
+  await (await downloading).saveAs(zip);
+  const extracted = testInfo.outputPath("png-replay");
+  await mkdir(extracted, { recursive: true });
+  execFileSync("unzip", ["-q", zip, "-d", extracted]);
+
+  const wallpaper = await context.newPage();
+  const offline = "https://wallpaper.test/";
+  await wallpaper.route("**/*", (route) => route.abort());
+  await serveStatic(wallpaper, offline, extracted, (path) => !path.includes(".."), []);
+  await wallpaper.goto(offline);
+  await expectEditedPngWallpaper(wallpaper, imageEdits, 0.5);
 });
 
 test("static editor can use and export the bundled CC0 demo without a local library", async ({ page, context }, testInfo) => {
