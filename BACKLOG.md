@@ -21,14 +21,6 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1: B-028, B-029, B-030, B-038 (parallel, one module set each). Phase 2: bubble zoom fix, B-031a, B-032a, B-034a–B-036a runtime parts, B-033 runtime part, B-010. Phase 3: editor UI (B-039, B-031b, B-033, B-034b, B-037).
 
-### B-038: Overall stage zoom (view only)
-From: owner layout direction (D1) 2026-12-14.
-Type: feature | Status: ready | Size: M
-Modules: `src/editor/` (`stage/`, `chrome/`, `main.js` key router), editor HTML (both pages)
-What: zoom the editor's view of the stage without changing the scene, export or saved layout: field/slider + fit button (PLACEHOLDER controls until B-039 places them in the strip), Ctrl + wheel over the stage, Ctrl +/-/0 (plain +/- still scale the selected sprite). Pointer editing, overlays, guides and bubbles stay aligned while zoomed.
-Done when: zooming leaves the scene file byte-identical; dragging a sprite while zoomed moves it by the same scene amount as at 100%; guide overlay stays aligned; keyboard and wheel paths tested; full suite passes.
-Needs: nothing | Depends on: none
-
 ### B-031: Sprite rotation
 From: owner D2 answers 2026-12-14.
 Type: feature | Status: ready (a) / waits on B-039 (b) | Size: M
@@ -167,6 +159,13 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-038: Overall stage zoom (view only)
+From: owner layout direction (D1) 2026-12-14.
+Type: feature | Status: done | Size: M
+Changed: new `src/editor/view-zoom/` (CSS scale on `#stage-content` inside a scrolling `#stage-scroll`; one `clientToStage` conversion used by stage editing and the perspective tool). Field 10–800 % + Fit (PLACEHOLDER controls in the bottom bar), Ctrl/Cmd + wheel around the pointer, Ctrl +/−/0 (0 = Fit = 100 %); browser page zoom blocked. Never saved; resets to Fit on scene load; preview and exports ignore it. Restructure first (stage content moved into one box, no visible change at 100 %).
+Checked 2026-12-14: new `zoom.spec.js` 6/6 (byte-identical scene file, keys, wheel anchor, drag at 200 %, overlay alignment at 50 %/200 %, scene reset). Phase 1 merged: full suite with Electron 160/160.
+Follow-ups: speech bubbles measure and drag in screen px while zoomed (runtime fix, Phase 2); overlay handles scale with zoom (design question); Electron menu zoom shortcuts not checked.
 
 ### B-030: `.spinal.json` v1 read path
 From: B-022 (owner chose inline steps per trigger, 2026-12-14).

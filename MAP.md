@@ -26,13 +26,14 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 | `src/pixel-editing/` | DOM-free validation and replay of per-sprite image edit lists on raw RGBA buffers | none |
 | `src/export/` | Browser-side wallpaper ZIP packaging | `src/runtime/`, `src/library/` |
 | `src/wallpaper/` | Wallpaper entries (live page and exported package) | `src/runtime/`, `src/library/` |
-| `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
+| `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, view-zoom, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
 | `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/bubble-config.js`, Node APIs |
 | `electron/` | Desktop process, local server lifecycle, native folder bridge | `scripts/serve.mjs`, Electron |
 | `tests/` | Browser, desktop and pure-function regression coverage | Built editor, local server and public sample fixtures |
 
 ## Common tasks -> where to start
 - Any editor control -> `src/editor/SUMMARY.md`, then the sub-module's `SUMMARY.md` (e.g. `src/editor/layers/`)
+- Stage view zoom or pointer → stage coordinates -> `src/editor/view-zoom/SUMMARY.md`
 - Playback, rendering, click animations or bubbles -> `src/runtime/SUMMARY.md`
 - Hitbox shapes and hit-testing -> `src/drawing/SUMMARY.md`
 - Image edit-list format and replay -> `src/pixel-editing/SUMMARY.md`
