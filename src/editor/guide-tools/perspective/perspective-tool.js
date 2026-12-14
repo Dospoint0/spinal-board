@@ -4,7 +4,9 @@
  *  - A floating "Perspective" panel (footer button) where guides are added:
  *    side lines (8 points), height posts (the 4-point mode is two posts),
  *    ground rectangles (optional real size) and eye-test references (a placed
- *    character of known height, sized by eye).
+ *    character of known height, sized by eye). On an empty backdrop
+ *    (transparent or colour) opening the panel with no guides applies the
+ *    eye-level preset, and a preset select switches presets (B-011).
  *  - An SVG overlay on the stage that draws the guides, the solved horizon
  *    and a height ruler under the mouse; guide points are draggable.
  *  - Character auto-sizing: every sprite's height follows where its feet are
@@ -45,6 +47,7 @@ import { clampCharScale, clampOverride } from "../../../guides/perspective.js";
 import { createToolState, UNITS_KEY, writeJson, clone } from "./tool-state.js";
 import { createPerspectiveModel } from "./perspective-model.js";
 import { createAutoSizing } from "./auto-sizing.js";
+import { createPresetGuides } from "./preset-guides.js";
 import { createGuidePanel } from "./guide-panel.js";
 import { createGuideOverlay } from "./guide-overlay.js";
 import { createCalibrationInteraction } from "./calibration-interaction.js";
@@ -81,6 +84,8 @@ export function initPerspective(ctx) {
     updateEditOverlays: ctx.updateEditOverlays,
     syncSpritePanel: () => spriteSection.syncSpritePanel(),
   });
+  // No DOM or listeners: created here so the panel gets it directly.
+  const presets = createPresetGuides({ scene, state, model, guidesChanged });
   const panel = createGuidePanel({
     stage,
     scene,
@@ -91,6 +96,7 @@ export function initPerspective(ctx) {
     state,
     model,
     sizing,
+    presets,
     recompute,
     guidesChanged,
     renderOverlay: () => overlay.renderOverlay(),
@@ -296,6 +302,10 @@ export function initPerspective(ctx) {
       },
       get source() {
         return model.effective().source;
+      },
+      /** Preset id the scene's guides still equal (preset-guides.js), or null. */
+      get presetId() {
+        return presets.matchingPresetId();
       },
       get frame() {
         return model.frame();

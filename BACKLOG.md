@@ -4,53 +4,59 @@ Original notes are preserved below from `TODO.MD`; items marked done include the
 
 ## Questions for the owner
 
-Q1–Q6 were answered on 2026-12-14 and are recorded in `DECISIONS.md`. Still open; work continues around them:
+Answered 2026-12-14 and recorded in `DECISIONS.md`: Live2D scope, saving edited models (folder, backups, website, ZIP fallback), companion file first (C, then A), hitboxes, layout direction, asset configurer mode entry, lock rules, presets, drawing modules, runtime interface (B-016). Still open; work continues around them:
 
-### Clarification needed: animation authoring details (B-009)
-(a) The first-release scope says "spine elements". Are Live2D models out of scope for the first release?
-(b) When baking into model assets, should the original files be modified in place, or should a copy be written next to them (or into an export folder)?
+### Clarification needed: is the standalone viewer (B-010) the asset configurer mode on its own page?
+Context: asset configurer mode shows one asset on a coloured/transparent background with the asset tools on the right. B-010 asks for a standalone `viewer.html`. If they are the same thing, one implementation serves both.
 
-### Design input needed: new editor sections (B-006, B-007, B-008, B-009)
-Owner direction so far: keep the existing designs and pixel-art design language with its two colour themes. Still needed: where each new section sits and which controls it shows.
-- **D1 Guides section (B-006).** Data: guide sets, backdrop calibration, active guide. Actions: place, edit, cycle and reset guides. States: no backdrop, invalid perspective, empty-background presets.
-- **D2 Quick-edit section (B-006).** Data: selected sprite's scale, position, layer, animation, variant, bubble and audio. Actions: edit the selected sprite. States: no selection, locked element, unsupported model.
-- **D3 Layers/elements panel (B-007).** Data: layer list, sprites per layer, model parts per sprite, lock/visibility flags. Actions: rename, reorder, lock, hide. States: empty scene, all hidden, locked selection.
-- **D4 Viewport inspection (B-008).** Data: a view camera (zoom, rotate) separate from scene transforms. Actions: zoom, rotate, reset view, colour, crop, assign hit regions to bubble/animation actions. States: unsupported runtime capability, unsaved edits.
-- **D5 Animation authoring (B-009).** Data: animation list, sequence steps, idle targets, model parts. Actions: build a click sequence, toggle parts, preview, save into the asset. States: empty sequence, unsupported runtime, unsaved.
+### Clarification needed: three perspective paths on a locked sprite
+Lock now blocks drag, resize, keys, scale control and auto-size. These still act on a locked sprite (none moves or resizes it on screen):
+1. "Set scale from selected" folds the sprite's character scale into the guide calibration and resets its character scale to 1.
+2. Eye test / head-feet calibration rewrite its stored layout numbers (same on-screen box) and reset its character scale.
+3. Mirror (an inspector edit) clears its ground anchor.
+For each: leave as is, or refuse on a locked sprite.
 
-### Decision needed: how the editor reaches runtime internals (B-016)
-Context: the editor calls `SpinePlayer._render`/`_disposeModel` (picker thumbnails) and `SceneController._playAudioUrl` (audio preview), and reads `scene.stageRenderer` and `sprite.model.modelRect/layoutConfig/mirror`. None of these are in `src/runtime/SUMMARY.md`'s public interface.
-Constraints: no behavior change; `StageRenderer` is performance-critical.
-
-| | A: Add named public methods to runtime (standard practice) | B: Declare the members already used as public | C: Move thumbnail rendering into runtime |
-|---|---|---|---|
-| What it is | e.g. `SpinePlayer.renderSnapshot()`, `SceneController.playAudioUrl()`, `stageRenderer` accessors; editor switches to them | List the current members in the runtime interface; no code change | Runtime exposes `renderThumbnail(character)`; audio and stage members handled as in A |
-| How common | Default when a module boundary is enforced | Common in small codebases | Common when one consumer drives a feature |
-| Effort to implement | Low–medium | Very low | Medium |
-| Agent token cost, now | ~8–12k | ~1–2k | ~12–18k |
-| Agent token cost, ongoing | Low | Low, but underscore names suggest "private" to readers | Low |
-| Maintenance and readability | Clear contract | Contract includes leading-underscore names | Thumbnail logic lives with the renderer |
-| Reversibility | Easy | Easy | Moderate |
-| Main risk | Small API surface growth | Internal refactors break the editor silently | Runtime grows a picker-specific concern |
-
-### Design input needed: empty-backdrop presets (B-011)
-Data needed from owner: preset guide geometry and camera views. Flow: whether presets apply automatically or only when chosen. "Empty" covers both transparent and solid-colour backdrops (decided).
+### Design input still needed (layout direction given 2026-12-14; details per section)
+Direction: Photoshop locations first, Blender where Photoshop has no default; scenes and library picker top left; guides and overall zoom in a bottom-left strip whose button pops out the guides panel; asset configurer mode swaps the right-side tools and shows only the asset. Still needed when each section is built: which controls each section shows and their order (D1 guides panel, D2 quick-edit/properties, D3 layers/elements rows with visibility, lock and edit buttons, D4 asset configurer tools, D5 animation authoring). PNG tool list depends on B-021 library approval.
 
 ## Ready
 
-### B-018: Runtime builds user-facing status text
-From: found by agent (B-007a).
+### B-023: Runtime-thrown error messages are English text
+From: found by agent (B-018).
 Type: refactor | Status: ready | Size: S
-Modules: `src/runtime/` (`SpineModel._setStatus` callers in `spine-player.js`, `live2d.js`, `SceneController.loadSprite`), `src/editor/` (where `status` events are shown)
-What: the runtime emits English sentences such as "Loading…", "Parsing skeleton (Spine 4.1, runtime …)…" and `Variant "x" is not available for …`. Emit status codes plus data instead (like B-017), and turn them into the same text in the editor.
-Done when: `src/runtime/` holds no user-facing text for status; the editor shows identical text (pinned by a test); full suite passes.
-Needs: nothing | Depends on: B-007a (same module; one agent per module at a time)
+Modules: `src/runtime/` (thrown `Error`s in `spine-player.js`, `live2d.js`, `runtime-loader.js`), `src/editor/status-text.js`
+What: the `error` status carries `message`, often an English sentence the runtime throws itself ("Cannot fetch {path} (HTTP {n})", "No frames found in {url}", "Cubism runtime is not installed (see vendor/cubism/README.md)"). Give runtime-thrown errors a code plus data; keep browser messages as data.
+Done when: runtime throws no user-facing sentences; editor shows identical text (pinned); full suite passes.
+Needs: nothing | Depends on: none
+
+### B-024: Bubble sample text lives in the runtime
+From: found by agent (B-018).
+Type: refactor | Status: ready | Size: S
+Modules: `src/runtime/bubble-config.js` (`BUBBLE_SAMPLE_TEXT`), `scripts/export-package.mjs`, `src/editor/inspector/`
+What: user-facing sample text sits in a logic module. Move it to the editor (and check whether export needs it at all).
+Done when: no user-facing text in `bubble-config.js`; bubble and export specs pass.
+Needs: nothing | Depends on: none
+
+### B-022: Save edited assets (companion file, folders, backups)
+From: owner answers 2026-12-14.
+Type: feature | Status: ready (storage parts) | Size: L
+Modules: `scripts/serve.mjs` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor (PLACEHOLDER controls)
+What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (Option C; JSON skeleton rewrite later). Save to a separate folder (picked once, remembered) or in place with a backup per save (undo steps back; deleted when the server stops; website: browser private storage, swept at next start). Browsers without folder access download a ZIP.
+Done when: specified per step before coding (schema, read path, write path, backups).
+Needs: nothing for schema/read path | Depends on: B-020 (hitbox shapes)
 
 ## In progress
 
 None.
 
 ## Parked
+
+### B-021: PNG image-editing toolset
+From: owner answer 2026-12-14.
+Type: feature | Status: needs-decision | Size: L
+Modules: pixel-painting module (planned), `src/runtime/` (per-sprite crop), asset configurer UI
+What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill, colour-key where cheap; libraries where they exist unless custom is faster. Edits are per-sprite scene settings by default, with an option (with warning) to save to file.
+Needs: library approval (research in progress) and D4 | Depends on: B-022 for saving to file
 
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
@@ -78,11 +84,11 @@ Needs: D4 | Depends on: B-010
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: needs-clarification | Size: L
+Type: feature | Status: needs-design | Size: L
 Modules: `src/runtime/` (model playback, asset writing), `src/editor/`
 What: first release covers click-triggered sequences and toggling individual model parts (Spine elements), saved by baking into model assets (decided 2026-12-14). Reversing and trimming are deferred.
 Done when: an authored sequence/part toggle saves into the asset and plays back from it.
-Needs: clarification (Live2D scope, in-place vs copy), D5 | Depends on: B-010
+Needs: D5 (Live2D out of scope; saving per B-022; hitboxes per B-020, decided 2026-12-14) | Depends on: B-022
 
 ### B-010: Support a standalone Spine viewer
 From TODO: "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
@@ -92,15 +98,34 @@ What: a browser-only viewer entry in this repo, built and released with the edit
 Done when: `viewer.html` opens supported models without starting the scene editor.
 Needs: viewer page layout (part of D4; the runtime boundary is ready since B-001.5) | Depends on: none remaining
 
+## Done
+
+### B-018: Runtime builds user-facing status text
+From: found by agent (B-007a).
+Type: refactor | Status: done | Size: S
+Modules: `src/runtime/` (`SpineModel._setStatus` callers in `spine-player.js`, `live2d.js`, `SceneController.loadSprite`), `src/editor/` (where `status` events are shown)
+What: the runtime emits English sentences such as "Loading…", "Parsing skeleton (Spine 4.1, runtime …)…" and `Variant "x" is not available for …`. Emit status codes plus data instead (like B-017), and turn them into the same text in the editor.
+Done when: `src/runtime/` holds no user-facing text for status; the editor shows identical text (pinned by a test); full suite passes.
+Needs: nothing | Depends on: B-007a (same module; one agent per module at a time)
+Checked 2026-12-14: runtime emits `{ code, ...data }` (`loading`, `parsingSkeleton`, `preparing`, `loaded`, `error`, `variantMissing`); `sprite.statusText` became `sprite.status`; words live in `src/editor/status-text.js`. A script compared all 18 old literals from `git show HEAD:` with the new output: identical. New `status-text.spec.js` pins every template; `degradation.spec.js` (reads "Error") passes. Full Electron run 109/109.
+
 ### B-011: Bundle perspective presets for empty backdrops
 From TODO: "Default perspectives bundled in for empty bg scenes."
-Type: feature | Status: needs-design | Size: M
-Modules: `src/guides/`, `src/editor/` (`effective`, `newScenePerspective`)
-What: add owner-supplied stage-frame guide presets for transparent and solid-colour backdrops without replacing hand-authored guides.
-Done when: presets apply under the approved rules and scene files retain the chosen guides.
-Needs: preset geometry and application rule | Depends on: B-001.4
+Type: feature | Status: done | Size: M
+Modules: `src/guides/` (new `presets.js`), `src/editor/guide-tools/perspective/` (apply on enable, switch)
+What: eye-level, low-angle and high-angle presets (by camera height). Turning perspective on over a transparent/solid backdrop with no guides applies eye-level; the user can switch (PLACEHOLDER control until D1) and adjust the applied guides like normal ones. Hand-authored guides are never replaced automatically.
+Done when: presets solve to their camera height/horizon on 16:9 and 9:16 (Node tests); enabling perspective on an empty backdrop applies eye-level; switching replaces the guides; scene files keep the chosen guides.
+Needs: nothing | Depends on: none
+Checked 2026-12-14: `src/guides/presets.js` (`PERSPECTIVE_PRESETS`: eyeLevel 160 cm / horizon 0.5, lowAngle 50 cm / 0.75, highAngle 300 cm / 0.25; three height posts each, aspect-independent) solves exactly on 16:9, 9:16 and 1:1 (Node tests). Editor: opening the Perspective panel over a transparent/colour backdrop with no guides applies eye level; `#persp-preset` (PLACEHOLDER: not designed; labels "Eye level", "Low angle", "High angle", "Preset") switches; existing guides are kept. Three new tests in `perspective.spec.js` (one import wait fixed: it waited on a transient `#status` text; 8 repeats 56/56). Full Electron run 109/109.
 
-## Done
+### B-020: Shapes/hitbox core module (`src/drawing/`)
+From: owner answer 2026-12-14 (hitboxes drawn with a small drawing tool; separate drawing module).
+Type: feature | Status: done | Size: M
+Modules: new `src/drawing/`
+What: DOM-free shapes (rect, ellipse, polygon, freehand), outlines, simplification, point-in-shape, bone-space transforms. On-screen tools wait on design; pixel painting is a separate later module.
+Done when: module with SUMMARY.md and Node tests (`drawing-math.spec.js`); MAP.md lists it.
+Needs: nothing | Depends on: none
+Checked 2026-12-14: `src/drawing/` (`shapes.js`, `outline.js`, `hit-test.js`, `shape-geometry.js`, `bone-space.js`, SUMMARY.md); `drawing-math.spec.js` 9 tests pass in the suite. 100,000 click tests (bone transform + 400-point freehand) in 65 ms. MAP.md lists the module.
 
 ### B-007b: Lock also blocks scale control and auto-sizing
 From: owner decision 2026-12-14.

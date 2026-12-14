@@ -1,5 +1,5 @@
 # src/guides/
-Responsible for: perspective-guide logic, DOM-free: solving guides into a ground scale, guide data (settings, elements, validation), backdrop-frame coordinates, line geometry for drawing guides, character auto-size maths and depth order.
+Responsible for: perspective-guide logic, DOM-free: solving guides into a ground scale, guide data (settings, elements, validation), backdrop-frame coordinates, line geometry for drawing guides, character auto-size maths, depth order and perspective presets for empty backdrops.
 Not responsible for: the perspective tool's panel, overlay drawing, pointer input or applying sizes to sprites (`src/editor/guide-tools/perspective/`), scene storage.
 How it works: the editor converts stored guide points (u, v) to frame px (`guideElementsInFramePx`) and passes them to `solvePerspective`; the result answers how tall a 1 m upright is at any image point. `autoSizeBox` and `compareDepth` turn that scale into box heights and draw order. Plain data in, plain data out; no imports from `src/editor/` or `src/runtime/`.
 
@@ -11,6 +11,7 @@ How it works: the editor converts stored guide points (u, v) to frame px (`guide
 - `line-geometry.js`: `clipLineToBox`, `lineIntersection`, `guideRaySegment`, `horizonSegment`
 - `auto-size.js`: `MIN_MARKER_GAP`, `characterMarkers`, `dragMarker`, `isDefaultMarkers`, `resolveHeight`, `autoSizeBox`, `uprightHeightPx`
 - `depth-order.js`: `depthNearness`, `compareDepth`
+- `presets.js`: `PERSPECTIVE_PRESETS` (`{id,cameraHeightCm,horizonV}`), `DEFAULT_PRESET_ID`, `PRESET_POST_LAYOUT`, `presetGuides(presetId, newId)` -> post elements (u, v)
 
 ## Files
 | File | Holds |
@@ -22,6 +23,7 @@ How it works: the editor converts stored guide points (u, v) to frame px (`guide
 | `line-geometry.js` | Line clipping, intersection, guide-ray and horizon segments |
 | `auto-size.js` | Height resolution, head/feet markers, sized box height, ruler height |
 | `depth-order.js` | Back-to-front comparator by layer and nearness |
+| `presets.js` | Fixed camera presets (editable numbers) as three floor posts |
 
 ## Depends on
 Nothing.
@@ -31,7 +33,8 @@ Nothing.
 
 ## Gotchas
 - Pose and height wording lives in the editor (`guide-tools/perspective/height-text.js`); return ids and numbers here. `solvePerspective` returns `needs`/`note` codes; their text is `guide-tools/perspective/solver-text.js`.
+- Presets are aspect-independent (level camera: the solve depends on v fractions only); preset ids have no labels here.
 - `autoSizeBox` keeps the original operation order of the formulas; reordering changes floats in the last bits.
 
 ## Tests
-`tests/e2e/perspective-math.spec.js` (solver, units), `tests/e2e/guides-math.spec.js` (the other files); Node-side, run with the Playwright suite.
+`tests/e2e/perspective-math.spec.js` (solver, units), `tests/e2e/guides-math.spec.js` (the other files, presets); Node-side, run with the Playwright suite.

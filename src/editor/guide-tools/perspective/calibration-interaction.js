@@ -5,7 +5,6 @@
  *
  * INDEX
  *   createCalibrationInteraction   factory; adds the listeners, returns the functions below
- *   guideId                        unique id for a new guide element
  *   startPlacing, cancelPlacing    enter / leave guide placement
  *   placePoint                     take one placement click; add the guide when complete
  *   startEyeTest, endEyeTest       enter / leave the eye test for the selected sprite
@@ -19,13 +18,7 @@ import { canvasToUv } from "../../../guides/backdrop-frame.js";
 import { setGuidePoint, guideElementsFromPoints } from "../../../guides/guide-elements.js";
 import { dragMarker, isDefaultMarkers } from "../../../guides/auto-size.js";
 import { RECIPES } from "./placement-recipes.js";
-
-/** In: prefix ("side", "post", "pair", "rect", "eye").
- * Out: a practically unique id string.
- * Why: guide ids must stay unique within a set (validGuideSet). */
-function guideId(prefix) {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-}
+import { guideId } from "./guide-id.js";
 
 /** In: deps { scene, stage, stageCanvas, statusEl, charactersById, getActiveSprite,
  *   pinSprite, updateEditOverlays, playSound, state, model, sizing (auto-sizing.js),

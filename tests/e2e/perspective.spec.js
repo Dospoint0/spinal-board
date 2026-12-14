@@ -1,5 +1,6 @@
 import { test } from "playwright/test";
 import { bootEditor, expect } from "./helpers.js";
+import { PERSPECTIVE_PRESETS } from "../../src/guides/presets.js";
 
 const boxOfActive = (page) => page.evaluate(() => {
   const c = document.querySelector("#stage-canvas");
@@ -182,4 +183,113 @@ test("depth layering stacks sprites by how near the camera their feet stand", as
   // The setting is saved with the scene.
   const file = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
   expect(file.state.perspective.depthOrder).toBe(true);
+});
+
+// B-011: perspective presets on empty backdrops (transparent or colour).
+const presetById = (id) => PERSPECTIVE_PRESETS.find((p) => p.id === id);
+const perspectiveState = (page) => page.evaluate(() => {
+  const p = window.__spineViewer.perspective;
+  return { source: p.source, presetId: p.presetId, guides: p.settings.guides };
+});
+// Horizon (fraction of the frame height) and camera height (cm) of the current
+// solve, measured as in guides-math.spec.js; frame px = canvas px on an empty backdrop.
+const solvedCamera = (page) => page.evaluate(() => {
+  const p = window.__spineViewer.perspective;
+  const solved = p.solved;
+  const f = p.frame;
+  if (!solved?.horizon) return { status: solved?.status };
+  const [a, b, c] = solved.horizon;
+  const x = f.W / 2;
+  const y = f.H * 0.95;
+  const dist = (a * x + b * y + c) / Math.hypot(a, b);
+  return { status: solved.status, tilt: Math.abs(a / b), horizonV: -c / b / f.H, cameraCm: (100 * dist) / p.heightAt(x, y, 100) };
+});
+async function expectPresetSolve(page, id) {
+  const cam = await solvedCamera(page);
+  expect(cam.status).toBe("absolute");
+  expect(cam.tilt).toBeLessThan(1e-6);
+  expect(cam.horizonV).toBeCloseTo(presetById(id).horizonV, 4);
+  expect(cam.cameraCm).toBeCloseTo(presetById(id).cameraHeightCm, 1);
+}
+
+test("turning perspective on over an empty backdrop applies eye level; the preset select switches and the choice is saved", async ({ page }) => {
+  await bootEditor(page);
+  expect(await page.evaluate(() => window.__spineViewer.background.bgMode)).toBe("transparent");
+  expect((await perspectiveState(page)).source).toBe("none");
+
+  await page.locator("#perspective-btn").click();
+  const eye = await perspectiveState(page);
+  expect(eye.source).toBe("scene");
+  expect(eye.presetId).toBe("eyeLevel");
+  expect(eye.guides.elements.map((e) => e.type)).toEqual(["post", "post", "post"]);
+  await expectPresetSolve(page, "eyeLevel");
+  const select = page.getByRole("combobox", { name: "Preset" });
+  await expect(select).toHaveValue("eyeLevel");
+
+  await select.selectOption("lowAngle");
+  const low = await perspectiveState(page);
+  expect(low.presetId).toBe("lowAngle");
+  expect(low.guides.elements.map((e) => e.type)).toEqual(["post", "post", "post"]);
+  const eyeIds = eye.guides.elements.map((e) => e.id);
+  expect(low.guides.elements.some((e) => eyeIds.includes(e.id))).toBe(false);
+  await expectPresetSolve(page, "lowAngle");
+
+  // Turning perspective off and on again keeps the chosen guides.
+  await page.locator("#perspective-btn").click();
+  await page.locator("#perspective-btn").click();
+  expect((await perspectiveState(page)).guides).toEqual(low.guides);
+
+  await page.reload();
+  await page.waitForFunction(() => window.__spineViewer?.perspective?.presetId === "lowAngle");
+  expect((await perspectiveState(page)).guides).toEqual(low.guides);
+
+  const sceneFile = await page.evaluate(() => window.__spineViewer.scenes.fileObject());
+  expect(sceneFile.state.perspective.guides).toEqual(low.guides);
+  const before = await page.evaluate(() => window.__spineViewer.scenes.current());
+  await page.locator("#scenes-import-file").setInputFiles({
+    name: "preset.spinal-scene.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(sceneFile)),
+  });
+  // Wait on the scene switch, not on #status: the imported scene's sprites
+  // load right after and their load status can replace "Imported scene".
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.scenes.current())).not.toBe(before);
+  await expect.poll(() => perspectiveState(page)).toMatchObject({ source: "scene", presetId: "lowAngle" });
+  await expectPresetSolve(page, "lowAngle");
+});
+
+test("no preset is applied over a bundled image backdrop, nor when the backdrop empties while perspective is on", async ({ page }) => {
+  await bootEditor(page);
+  await applyStreet(page);
+  await page.locator("#perspective-btn").click();
+  expect(await perspectiveState(page)).toEqual({ source: "none", presetId: null, guides: null });
+  await expect(page.locator("#persp-preset")).toHaveCount(0);
+
+  await page.locator("#background-select").selectOption("transparent");
+  await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "stage");
+  await expect(page.locator("#persp-preset")).toBeVisible();
+  await expect(page.locator("#persp-preset")).toHaveValue("");
+  expect(await perspectiveState(page)).toEqual({ source: "none", presetId: null, guides: null });
+});
+
+test("turning perspective on keeps a scene's own guides; after clearing them it applies eye level again", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#background-select").selectOption("#ffffff");
+  const own = { elements: [
+    { id: "near", type: "post", foot: { u: .4, v: .8 }, head: { u: .4, v: .5 }, heightCm: 182.88 },
+    { id: "far", type: "post", foot: { u: .6, v: .58 }, head: { u: .6, v: .46 }, heightCm: 182.88 },
+  ] };
+  await page.evaluate((g) => window.__spineViewer.perspective.setGuides(g), own);
+
+  await page.locator("#perspective-btn").click();
+  const kept = await perspectiveState(page);
+  expect(kept.guides).toEqual(own);
+  expect(kept.presetId).toBe(null);
+  await expect(page.locator("#persp-preset")).toHaveValue("");
+
+  await page.evaluate(() => window.__spineViewer.perspective.setGuides({ elements: [] }));
+  await page.locator("#perspective-btn").click();
+  await page.locator("#perspective-btn").click();
+  const again = await perspectiveState(page);
+  expect(again.presetId).toBe("eyeLevel");
+  expect(again.guides.elements).toHaveLength(3);
+  await expectPresetSolve(page, "eyeLevel");
 });

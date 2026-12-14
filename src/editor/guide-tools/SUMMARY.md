@@ -1,5 +1,5 @@
 # src/editor/guide-tools/
-Responsible for: the editor's guide tools: the aspect-ratio frame over the stage (guides select, remembered choice, G-key cycling, frame sizing) and the Perspective tool (`perspective/`: panel, overlay, calibration, applying auto-size and depth order), created and held here.
+Responsible for: the editor's guide tools: the aspect-ratio frame over the stage (guides select, remembered choice, G-key cycling, frame sizing) and the Perspective tool (`perspective/`: panel, overlay, calibration, presets on empty backdrops, applying auto-size and depth order), created and held here.
 Not responsible for: guide maths, sizing and depth formulas (`src/guides/`), sprite editing (`../stage/`), the G key's place in the shortcut order (`onKeyDown` in `../main.js`).
 How it works: `main.js` calls `createGuideTools(deps)` once, right after `createStageInteraction`, and keeps the result as `guideTools`. At boot it calls `restoreGuides()`, then (after the chrome is restored) `initPerspectiveTool()`. Other concerns reach the tool only through `getPerspective()`, which is null before boot. Nothing here imports `main.js`.
 

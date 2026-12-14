@@ -1,8 +1,10 @@
 /**
  * guide-panel.js: the floating "Perspective" panel and its footer button:
  * solve status, scene settings, the add-guide buttons, the guide list and
- * backdrop-default actions; also the panel's own placing / eye-test /
- * calibration step views.
+ * backdrop-default actions, the preset select on empty backdrops (B-011);
+ * also the panel's own placing / eye-test / calibration step views.
+ * Opening the panel applies the default preset when the backdrop and the
+ * guides are empty (preset-guides.js).
  *
  * INDEX
  *   createGuidePanel   factory; builds the button and panel, returns the functions below
@@ -10,6 +12,7 @@
  *   setPanelOpen       open or close the panel (closing ends any placing mode)
  *   statusLine         solve status text and its style class
  *   renderPanel        rebuild the panel for the current state
+ *   presetSelect       PLACEHOLDER preset select (empty backdrops only)
  *   elementRow         one guide in the list: heights/lengths, notes, Redo/Remove
  *   elementTitle       display title of a guide element
  *   backdropLabel      display name of a backdrop key
@@ -19,6 +22,8 @@ import { formatLength } from "./height-text.js";
 import { needsText, noteText } from "./solver-text.js";
 import { h, heightField } from "./panel-fields.js";
 import { RECIPES } from "./placement-recipes.js";
+import { PERSPECTIVE_PRESETS } from "../../../guides/presets.js";
+import { PRESET_LABELS, PRESET_SELECT_LABEL } from "./preset-text.js";
 import { UNITS_KEY, BACKDROP_GUIDES_KEY, KEEP_VISIBLE_KEY, writeJson, clone } from "./tool-state.js";
 
 /** In: el, a guide element.
@@ -41,14 +46,14 @@ function backdropLabel(key) {
 }
 
 /** In: deps { stage, scene, statusEl, footerAnchor, charactersById, getActiveSprite,
- *   state, model, sizing (auto-sizing.js), recompute(), guidesChanged(),
+ *   state, model, sizing (auto-sizing.js), presets (preset-guides.js), recompute(), guidesChanged(),
  *   renderOverlay(), syncSpritePanel(), and late-bound calibration-interaction.js
  *   functions startPlacing, cancelPlacing, startEyeTest, endEyeTest, finishEyeTest, endCalibration }.
  * Out: { panel (element), renderPanel, setPanelOpen }.
  * Why: the panel is the tool's main control surface.
  * Side effects / errors: inserts the footer button and appends the panel to the stage. */
 export function createGuidePanel(deps) {
-  const { stage, scene, statusEl, charactersById, state, model, sizing } = deps;
+  const { stage, scene, statusEl, charactersById, state, model, sizing, presets } = deps;
   const { effective, backdropKey, backdropDefault, ownGuides } = model;
   const { applyAll, syncScaleControl, isDepthOrdering } = sizing;
   const { recompute, guidesChanged, renderOverlay, syncSpritePanel } = deps;
@@ -94,11 +99,16 @@ export function createGuidePanel(deps) {
 
   /** In: open (truthy to open).
    * Out: no return value.
-   * Why: closing the panel also ends placing, eye test and calibration. */
+   * Why: opening the panel turns perspective on, which applies the default
+   *   preset on an empty backdrop with no guides (B-011); closing it also ends
+   *   placing, eye test and calibration.
+   * Side effects / errors: opening may set and persist the scene's guides. */
   function setPanelOpen(open) {
+    const opening = !!open && !state.panelOpen;
     state.panelOpen = !!open;
     panel.classList.toggle("hidden", !state.panelOpen);
     toggleBtn.classList.toggle("active", state.panelOpen);
+    if (opening) presets.applyDefaultPreset();
     if (!state.panelOpen) {
       deps.cancelPlacing();
       deps.endEyeTest();
@@ -324,6 +334,7 @@ export function createGuidePanel(deps) {
       srcRow.append(h("span", { class: "persp-warn", text: " (marked on a different background)" }));
     }
     panel.append(srcRow);
+    if (presets.isEmptyBackdrop()) panel.append(presetSelect());
 
     const visBox = h("input", { type: "checkbox", id: "persp-visible", checked: state.keepVisible });
     visBox.addEventListener("change", () => {
@@ -448,6 +459,24 @@ export function createGuidePanel(deps) {
       );
     }
     if (actions.childNodes.length) panel.append(actions);
+  }
+
+  /** In: none (the scene's guides).
+   * Out: a native <select> of the fixed presets; a blank first option is
+   *   selected while the guides equal no preset.
+   * Why: B-011 lets the user switch presets on an empty backdrop; choosing
+   *   one replaces the scene's guides (preset-guides.js applyPreset). */
+  function presetSelect() {
+    // PLACEHOLDER: not designed (native unstyled select; wording in preset-text.js).
+    const current = presets.matchingPresetId();
+    const select = h(
+      "select",
+      { id: "persp-preset", "aria-label": PRESET_SELECT_LABEL, onchange: () => select.value && presets.applyPreset(select.value) },
+      current ? null : h("option", { value: "" }),
+      PERSPECTIVE_PRESETS.map((p) => h("option", { value: p.id, text: PRESET_LABELS[p.id] }))
+    );
+    select.value = current || "";
+    return select;
   }
 
   /** In: guide element el, source of the guides ("scene" | "backdrop").

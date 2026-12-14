@@ -1,10 +1,10 @@
 /**
  * Unit tests (Node) for the DOM-free guide logic moved out of the editor's
  * perspective tool: guide settings and elements, the backdrop frame, line
- * geometry, auto-sizing maths and depth order.
+ * geometry, auto-sizing maths, depth order and perspective presets.
  */
 import { test, expect } from "playwright/test";
-import { DEFAULT_CHARACTER_HEIGHT_CM, DEFAULT_GUIDE_HEIGHT_CM, OVERRIDE_MAX } from "../../src/guides/perspective.js";
+import { DEFAULT_CHARACTER_HEIGHT_CM, DEFAULT_GUIDE_HEIGHT_CM, OVERRIDE_MAX, solvePerspective } from "../../src/guides/perspective.js";
 import { newScenePerspective, normaliseSettings } from "../../src/guides/guide-settings.js";
 import {
   GUIDE_POINT_PATHS,
@@ -18,6 +18,7 @@ import { imageFrame, stageFrame, uvToCanvas, canvasToUv, uvToFrame, canvasToFram
 import { clipLineToBox, lineIntersection, guideRaySegment, horizonSegment } from "../../src/guides/line-geometry.js";
 import { characterMarkers, dragMarker, isDefaultMarkers, resolveHeight, autoSizeBox, uprightHeightPx } from "../../src/guides/auto-size.js";
 import { depthNearness, compareDepth } from "../../src/guides/depth-order.js";
+import { PERSPECTIVE_PRESETS, DEFAULT_PRESET_ID, presetGuides } from "../../src/guides/presets.js";
 
 const pt = (u, v) => ({ u, v });
 const side = (id) => ({ id, type: "side", side: "left", bottom: [pt(0, 1), pt(0.3, 0.7)], top: [pt(0, 0.5), pt(0.3, 0.4)], heightCm: 180 });
@@ -201,4 +202,39 @@ test("depth order: layers first, then nearness with float tolerance, stable", ()
   expect(order).toEqual(["above", "far", "sameA", "sameB", "near", "nearTop", "unknownLayer"]);
   // Equal nearness: the one lower in the image (bigger y) is in front.
   expect(compareDepth(e("a", 0, 40, 60, 0), e("b", 0, 40, 30, 1))).toBeGreaterThan(0);
+});
+
+test("perspective presets solve to their horizon and camera height on any aspect", () => {
+  expect(PERSPECTIVE_PRESETS.map((p) => p.id)).toEqual(["eyeLevel", "lowAngle", "highAngle"]);
+  expect(DEFAULT_PRESET_ID).toBe("eyeLevel");
+  expect(presetGuides("unknown", () => "x")).toEqual([]);
+  for (const preset of PERSPECTIVE_PRESETS) {
+    for (const [w, h] of [[1920, 1080], [1080, 1920]]) {
+      const ids = [];
+      const els = presetGuides(preset.id, (prefix) => {
+        ids.push(`${preset.id}-${prefix}-${ids.length}`);
+        return ids.at(-1);
+      });
+      expect(els.map((e) => e.id)).toEqual(ids);
+      expect(validGuideSet({ elements: els })).toBe(true);
+      expect(normaliseSettings({ guides: { elements: els } }).guides.elements).toBe(els);
+      // Stored form: every point a { u, v } inside the frame.
+      for (const p of els.flatMap((e) => GUIDE_POINT_PATHS[e.type].map((path) => guidePoint(e, path)))) {
+        expect(Object.keys(p).sort()).toEqual(["u", "v"]);
+        for (const n of [p.u, p.v]) expect(n >= 0 && n <= 1).toBe(true);
+      }
+      const f = stageFrame(w, h);
+      const solved = solvePerspective(guideElementsInFramePx(els, f), { w: f.W, h: f.H });
+      expect(solved.status).toBe("absolute");
+      expect(solved.rollAssumed).toBe(false);
+      const [a, b, c] = solved.horizon;
+      expect(Math.abs(a / b)).toBeLessThan(1e-9); // horizontal horizon
+      expect(-c / b / h).toBeCloseTo(preset.horizonV, 6);
+      // Camera height = distance below the horizon / px per metre at any floor point.
+      const x = w / 2;
+      const y = h * 0.95;
+      const dist = (a * x + b * y + c) / Math.hypot(a, b);
+      expect((100 * dist) / solved.pxPerMeter(x, y)).toBeCloseTo(preset.cameraHeightCm, 4);
+    }
+  }
 });
