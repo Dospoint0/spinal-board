@@ -38,13 +38,7 @@ Data needed from owner: preset guide geometry and camera views. Flow: whether pr
 
 ## Ready
 
-### B-017: Guide solver returns English status text
-From: found by agent (B-015).
-Type: refactor | Status: ready | Size: S
-Modules: `src/guides/perspective.js` (`solvePerspective`), `src/editor/guide-tools/perspective/` (panel status and guide rows)
-What: `solvePerspective` returns user-facing `note` and `needs` sentences (e.g. "Add a guide to start."). Return codes plus numbers (e.g. camera height) instead, and turn them into the same text in the editor.
-Done when: `src/guides/` holds no user-facing text; the panel shows identical text (pinned by a test); perspective specs pass.
-Depends on: none
+None. Everything left waits on the owner (see Questions).
 
 ## In progress
 
@@ -109,6 +103,15 @@ Done when: the editor uses only runtime public interfaces; picker and audio spec
 Needs: decision (runtime interface change) | Depends on: none
 
 ## Done
+
+### B-017: Guide solver returns English status text
+From: found by agent (B-015).
+Type: refactor | Status: done | Size: S
+Modules: `src/guides/perspective.js` (`solvePerspective`), `src/editor/guide-tools/perspective/` (panel status and guide rows)
+What: `solvePerspective` returns user-facing `note` and `needs` sentences (e.g. "Add a guide to start."). Return codes plus numbers (e.g. camera height) instead, and turn them into the same text in the editor.
+Done when: `src/guides/` holds no user-facing text; the panel shows identical text (pinned by a test); perspective specs pass.
+Depends on: none
+Checked 2026-12-14: `solvePerspective` returns codes (`needs`, `elementInfo.note`, plus `cameraHeightM`); the words moved to `src/editor/guide-tools/perspective/solver-text.js`, and the panel and `__spineViewer` debug hook show the same text. A Node sweep of 20,000 random guide sets comparing the old solver text with the new codes and text found 0 mismatches (13 of the 17 codes hit). A new test pins every string the sweep missed. Full Electron run 83/83.
 
 ### B-001: Restructure without changing behavior
 From: owner request to start restructuring before taking on the TODO work.

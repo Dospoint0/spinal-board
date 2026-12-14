@@ -295,14 +295,14 @@ export function rectanglePosts(corners, widthM, lengthM) {
  *
  * @returns {{
  *   status: "empty"|"insufficient"|"relative"|"absolute",
- *   needs: string,               // what is missing (insufficient) or a hint
+ *   needs: string,               // code for what is missing (insufficient) or a hint; "" when none (text: editor solver-text.js)
  *   pxPerMeter: (x:number, y:number, relK?:number) => number,  // frame px per metre of height at foot (x, y); <= 0 above the horizon
  *   horizon: number[]|null,      // [a, b, c] in frame px, a·x + b·y + c = 0
  *   vanishing: Pt[],             // finite vanishing points (frame px)
  *   rollAssumed: boolean,        // a level camera had to be assumed
  *   fit: { posts: number, rms: number|null },
  *   references: Array<{ id, error: number }>,  // eye-test agreement (relative error)
- *   elementInfo: Record<string, { ok: boolean, note?: string }>,
+ *   elementInfo: Record<string, { ok: boolean, note?: string, cameraHeightM?: number }>,  // note is a code
  * }}
  */
 export function solvePerspective(elements, frame) {
@@ -343,7 +343,7 @@ export function solvePerspective(elements, frame) {
       const len = Math.hypot(h[0] - f[0], h[1] - f[1]);
       const hm = (el.heightCm || 0) / 100;
       if (!(len > 1e-6) || !(hm > 0)) {
-        elementInfo[el.id] = { ok: false, note: "zero height" };
+        elementInfo[el.id] = { ok: false, note: "zero-height" };
         continue;
       }
       posts.push({ x: f[0], y: f[1], ratio: len / hm, weight: 1, id: el.id, eyeTest: !!el.eyeTest });
@@ -359,7 +359,7 @@ export function solvePerspective(elements, frame) {
       const [t0, t1] = el.top.map(N);
       const hm = (el.heightCm || 0) / 100;
       if (Math.hypot(b1[0] - b0[0], b1[1] - b0[1]) < 1e-6 || Math.hypot(t1[0] - t0[0], t1[1] - t0[1]) < 1e-6 || !(hm > 0)) {
-        elementInfo[el.id] = { ok: false, note: "points overlap" };
+        elementInfo[el.id] = { ok: false, note: "points-overlap" };
         continue;
       }
       const Lb = lineThrough(b0, b1);
@@ -387,7 +387,7 @@ export function solvePerspective(elements, frame) {
       gap(t1, Lb, false);
       elementInfo[el.id] = added
         ? { ok: true }
-        : { ok: false, note: "the top line must be above the bottom line" };
+        : { ok: false, note: "top-below-bottom" };
     } else if (el.type === "rect") {
       const c = el.corners || [];
       if (c.length < 4 || c.some((p) => !p)) {
@@ -401,7 +401,7 @@ export function solvePerspective(elements, frame) {
         return (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
       });
       if (!(turns.every((v) => v > 1e-8) || turns.every((v) => v < -1e-8))) {
-        elementInfo[el.id] = { ok: false, note: "Mark four distinct corners in order around the rectangle." };
+        elementInfo[el.id] = { ok: false, note: "corner-order" };
         continue;
       }
       addHPoint(cross(lineThrough(n[0], n[1]), lineThrough(n[3], n[2])), el.id);
@@ -413,12 +413,12 @@ export function solvePerspective(elements, frame) {
         const cam = rectanglePosts(n, wm, lm);
         if (cam) {
           for (const p of cam.posts) posts.push({ ...p, weight: 0.6, id: el.id });
-          elementInfo[el.id] = { ok: true, note: `camera ≈ ${cam.cameraHeightM.toFixed(2)} m up` };
+          elementInfo[el.id] = { ok: true, note: "camera-height", cameraHeightM: cam.cameraHeightM };
         } else {
-          elementInfo[el.id] = { ok: true, note: "size ignored: camera could not be recovered from this view" };
+          elementInfo[el.id] = { ok: true, note: "camera-unrecovered" };
         }
       } else {
-        elementInfo[el.id] = { ok: true, note: "no size: relative scaling" };
+        elementInfo[el.id] = { ok: true, note: "no-size" };
       }
     }
   }
@@ -433,7 +433,7 @@ export function solvePerspective(elements, frame) {
     elementInfo,
     pxPerMeter: () => 0,
   };
-  if (empty) return { ...base, status: "empty", needs: "Add a guide to start." };
+  if (empty) return { ...base, status: "empty", needs: "add-guide" };
 
   // Normalised line X -> frame px line.
   const toFrameLine = (X) => [X[0], X[1], X[2] * S - X[0] * cx - X[1] * cy];
@@ -486,8 +486,8 @@ export function solvePerspective(elements, frame) {
         status: "insufficient",
         needs:
           posts.length === 1 && !hpoints.length
-            ? "One height reference is not enough: add a second one nearer or farther away, side lines or a ground rectangle."
-            : "The references are all at the same distance: add one nearer or farther away.",
+            ? "one-reference"
+            : "same-distance",
       };
     }
     // Residuals / reference agreement.
@@ -504,9 +504,9 @@ export function solvePerspective(elements, frame) {
     const horizon = ab > 1e-9 ? toFrameLine(X) : null;
     const eyeTests = references.length;
     let needs = "";
-    if (eyeTests === 1) needs = "Add a second eye-test reference somewhere nearer or farther away to check the first.";
-    else if (!horizon) needs = "Height is calibrated, but the guides do not show a change with depth. Add a receding ground guide for perspective scaling.";
-    else if (rollAssumed) needs = "The horizon was assumed horizontal. Add side lines or a ground rectangle if the camera is tilted sideways.";
+    if (eyeTests === 1) needs = "second-eye-test";
+    else if (!horizon) needs = "no-depth-change";
+    else if (rollAssumed) needs = "level-assumed";
     return {
       ...base,
       status: "absolute",
@@ -521,7 +521,7 @@ export function solvePerspective(elements, frame) {
 
   // Relative: horizon from vanishing information only.
   if (!hpoints.length) {
-    return { ...base, status: "insufficient", needs: "Check the guide points or add a guide at another depth." };
+    return { ...base, status: "insufficient", needs: "check-points" };
   }
   const NtN = [
     [0, 0, 0],
@@ -538,14 +538,14 @@ export function solvePerspective(elements, frame) {
     // A single cue: a level camera passes a horizontal horizon through it.
     const v = eig[0].vector;
     if (Math.abs(v[2]) < 1e-6) {
-      return { ...base, status: "insufficient", needs: "The guide's lines are parallel on screen: the horizon cannot be found. Add a height reference." };
+      return { ...base, status: "insufficient", needs: "parallel-lines" };
     }
     rollAssumed = true;
     X = [0, 1, -v[1] / v[2]];
   }
   X = unit(X);
   if (Math.hypot(X[0], X[1]) < 1e-6) {
-    return { ...base, status: "insufficient", needs: "No perspective found (the guide looks flat). Add height references instead." };
+    return { ...base, status: "insufficient", needs: "flat-guide" };
   }
   // Orient so the marked ground lies BELOW the horizon (positive values).
   const side = groundPts.reduce((s, p) => s + (X[0] * p[0] + X[1] * p[1] + X[2]), 0);
@@ -553,7 +553,7 @@ export function solvePerspective(elements, frame) {
   return {
     ...base,
     status: "relative",
-    needs: "Relative sizes only: the first character you place sets the scale. Add an eye-test reference (a character of known height, sized by eye) for true heights.",
+    needs: "relative-only",
     horizon: toFrameLine(X),
     rollAssumed,
     pxPerMeter: makePx(X, null),

@@ -16,6 +16,7 @@
  */
 import { clampCharScale, clampOverride, OVERRIDE_MIN, OVERRIDE_MAX } from "../../../guides/perspective.js";
 import { formatLength } from "./height-text.js";
+import { needsText, noteText } from "./solver-text.js";
 import { h, heightField } from "./panel-fields.js";
 import { RECIPES } from "./placement-recipes.js";
 import { UNITS_KEY, BACKDROP_GUIDES_KEY, KEEP_VISIBLE_KEY, writeJson, clone } from "./tool-state.js";
@@ -119,7 +120,7 @@ export function createGuidePanel(deps) {
       case "empty":
         return { cls: "", text: "No guides yet. Add one below." };
       case "insufficient":
-        return { cls: "bad", text: `Not solved yet: ${solved.needs}` };
+        return { cls: "bad", text: `Not solved yet: ${needsText(solved)}` };
       case "relative":
         return { cls: "warn", text: "Relative scale (no real size yet)." };
       default: {
@@ -153,7 +154,7 @@ export function createGuidePanel(deps) {
     panel.append(header);
     panel.append(h("div", { class: `persp-status ${st.cls}`, role: "status", id: "persp-status" }, st.text));
     if (solved && solved.needs && (solved.status === "absolute" || solved.status === "relative")) {
-      panel.append(h("div", { class: "persp-hint", text: solved.needs }));
+      panel.append(h("div", { class: "persp-hint", text: needsText(solved) }));
     }
     if (solved?.references?.length) {
       const worst = Math.max(...solved.references.map((r) => Math.abs(r.error)));
@@ -493,7 +494,7 @@ export function createGuidePanel(deps) {
       row.append(lenField("widthCm", "Width (1→2)"), lenField("lengthCm", "Length (2→3)"));
       if (el.widthCm && el.lengthCm) row.append(h("div", { class: "persp-hint", text: `${formatLength(el.widthCm, units)} × ${formatLength(el.lengthCm, units)}` }));
     }
-    if (info?.note && info.note !== "") row.append(h("div", { class: `persp-hint${info.ok ? "" : " warn"}`, text: info.note }));
+    if (info?.note) row.append(h("div", { class: `persp-hint${info.ok ? "" : " warn"}`, text: noteText(info) }));
     row.append(
       h(
         "div",

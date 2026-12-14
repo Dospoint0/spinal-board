@@ -49,6 +49,7 @@ import { createGuidePanel } from "./guide-panel.js";
 import { createGuideOverlay } from "./guide-overlay.js";
 import { createCalibrationInteraction } from "./calibration-interaction.js";
 import { createSpriteSizeSection } from "./sprite-size-section.js";
+import { needsText } from "./solver-text.js";
 
 /**
  * In: ctx {
@@ -288,7 +289,7 @@ export function initPerspective(ctx) {
     debug: {
       get solved() {
         const solved = state.solved;
-        return solved ? { status: solved.status, needs: solved.needs, horizon: solved.horizon, rollAssumed: solved.rollAssumed, references: solved.references, fit: solved.fit } : null;
+        return solved ? { status: solved.status, needs: needsText(solved), horizon: solved.horizon, rollAssumed: solved.rollAssumed, references: solved.references, fit: solved.fit } : null;
       },
       get settings() {
         return clone(state.settings);

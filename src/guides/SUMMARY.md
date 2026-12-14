@@ -30,7 +30,7 @@ Nothing.
 - `line-geometry.js`, `uvToCanvas` and `uprightHeightPx` run in the editor overlay's per-frame redraw; keep them allocation-light.
 
 ## Gotchas
-- Pose and height wording lives in the editor (`guide-tools/perspective/height-text.js`); return ids and numbers here. `solvePerspective`'s `note`/`needs` are still English text (BACKLOG B-017).
+- Pose and height wording lives in the editor (`guide-tools/perspective/height-text.js`); return ids and numbers here. `solvePerspective` returns `needs`/`note` codes; their text is `guide-tools/perspective/solver-text.js`.
 - `autoSizeBox` keeps the original operation order of the formulas; reordering changes floats in the last bits.
 
 ## Tests

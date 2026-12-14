@@ -11,6 +11,7 @@ import {
   DEFAULT_GUIDE_HEIGHT_CM,
 } from "../../src/guides/perspective.js";
 import { poseLabel, formatHeight, formatLength } from "../../src/editor/guide-tools/perspective/height-text.js";
+import { NEEDS_TEXT, needsText, noteText } from "../../src/editor/guide-tools/perspective/solver-text.js";
 
 const FRAME = { w: 1280, h: 720 };
 
@@ -111,7 +112,8 @@ test("insufficient guides say what is missing", () => {
   const P = camera();
   const one = solvePerspective([{ id: "a", type: "post", foot: P(0, 5, 0), head: P(0, 5, 1.8), heightCm: 180 }], FRAME);
   expect(one.status).toBe("insufficient");
-  expect(one.needs).toMatch(/second/);
+  expect(one.needs).toBe("one-reference");
+  expect(needsText(one)).toMatch(/second/);
   expect(solvePerspective([], FRAME).status).toBe("empty");
 });
 
@@ -147,4 +149,17 @@ test("height units", () => {
   expect(formatLength(250, "metric")).toBe("250 cm");
   expect(formatLength(1250, "metric")).toBe("12.50 m");
   expect(cmToFtIn(ftInToCm(5, 11.5))).toEqual({ ft: 5, inch: 11.5 });
+});
+
+test("solver codes map to the panel's text (unchanged wording)", () => {
+  expect(needsText(solvePerspective([], FRAME))).toBe("Add a guide to start.");
+  expect(needsText({ needs: "" })).toBe("");
+  expect(NEEDS_TEXT["same-distance"]).toBe("The references are all at the same distance: add one nearer or farther away.");
+  expect(NEEDS_TEXT["no-depth-change"]).toBe("Height is calibrated, but the guides do not show a change with depth. Add a receding ground guide for perspective scaling.");
+  expect(NEEDS_TEXT["parallel-lines"]).toBe("The guide's lines are parallel on screen: the horizon cannot be found. Add a height reference.");
+  expect(NEEDS_TEXT["flat-guide"]).toBe("No perspective found (the guide looks flat). Add height references instead.");
+  expect(noteText({ ok: false, note: "points-overlap" })).toBe("points overlap");
+  expect(noteText({ ok: true, note: "camera-height", cameraHeightM: 1.6049 })).toBe("camera ≈ 1.60 m up");
+  expect(noteText({ ok: true })).toBe("");
+  for (const code of Object.keys(NEEDS_TEXT)) expect(NEEDS_TEXT[code]).toMatch(/\.$/);
 });

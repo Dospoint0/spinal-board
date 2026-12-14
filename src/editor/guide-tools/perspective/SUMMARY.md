@@ -16,6 +16,7 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 | `guide-panel.js` | Footer button and floating panel (status, settings, add buttons, guide list, actions) |
 | `panel-fields.js` | `h` element builder and the ft/in or cm `heightField` |
 | `height-text.js` | Pose labels and height/length text (`poseLabel`, `formatHeight`, `formatLength`) |
+| `solver-text.js` | Words for the solver's `needs`/`note` codes (`needsText`, `noteText`) |
 | `placement-recipes.js` | `RECIPES`: on-screen steps for each guide kind (user-facing text) |
 | `guide-overlay.js` | SVG overlay drawing and its rAF scheduling; ruler height |
 | `calibration-interaction.js` | Placing guides, eye test, head/feet calibration, overlay pointer drags, Esc/P keys |
@@ -33,4 +34,4 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 - Creation order is the DOM order (panel before overlay SVG in the stage) and the listener order; keep it.
 
 ## Tests
-`tests/e2e/perspective.spec.js` (through `window.__spineViewer` and the panel), `tests/e2e/guides-math.spec.js` (the maths it calls), `tests/e2e/perspective-math.spec.js` (pins `height-text.js` output).
+`tests/e2e/perspective.spec.js` (through `window.__spineViewer` and the panel), `tests/e2e/guides-math.spec.js` (the maths it calls), `tests/e2e/perspective-math.spec.js` (pins `height-text.js` and `solver-text.js` output).
