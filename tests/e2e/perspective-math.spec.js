@@ -5,12 +5,12 @@
 import { test, expect } from "playwright/test";
 import {
   solvePerspective,
-  poseLabel,
-  formatHeight,
+  poseBand,
   cmToFtIn,
   ftInToCm,
   DEFAULT_GUIDE_HEIGHT_CM,
 } from "../../src/guides/perspective.js";
+import { poseLabel, formatHeight, formatLength } from "../../src/editor/guide-tools/perspective/height-text.js";
 
 const FRAME = { w: 1280, h: 720 };
 
@@ -115,7 +115,16 @@ test("insufficient guides say what is missing", () => {
   expect(solvePerspective([], FRAME).status).toBe("empty");
 });
 
-test("pose labels, bands include their lower edge", () => {
+test("pose bands include their lower edge and clamp out-of-range scales", () => {
+  expect(poseBand(0.1)).toBe("lying");
+  expect(poseBand(0.24999999999)).toBe("sitting"); // float noise rounds up to the edge
+  expect(poseBand(0.9)).toBe("standing");
+  expect(poseBand(1.5)).toBe("stilts");
+  expect(poseBand(5)).toBe("stilts");
+  expect(poseBand(0)).toBe("lying");
+});
+
+test("pose labels (displayed text is unchanged)", () => {
   expect(poseLabel(0.1)).toBe("lying down");
   expect(poseLabel(0.25)).toBe("sitting");
   expect(poseLabel(0.75)).toBe("leaning");
@@ -131,5 +140,11 @@ test("height units", () => {
   expect(formatHeight(167.64)).toBe("5′6″");
   expect(formatHeight(182.88)).toBe("6′0″");
   expect(formatHeight(167.64, "metric")).toBe("168 cm");
+  expect(formatHeight(170.18)).toBe("5′7″");
+  expect(formatHeight(171.45)).toBe("5′7.5″");
+  expect(formatHeight(NaN)).toBe("—");
+  expect(formatLength(250)).toBe("8′2.5″");
+  expect(formatLength(250, "metric")).toBe("250 cm");
+  expect(formatLength(1250, "metric")).toBe("12.50 m");
   expect(cmToFtIn(ftInToCm(5, 11.5))).toEqual({ ft: 5, inch: 11.5 });
 });

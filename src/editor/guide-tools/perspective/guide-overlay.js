@@ -19,7 +19,7 @@
  *   moves over the stage with the panel open (scheduleOverlay). It rebuilds
  *   the SVG from scratch; keep it free of extra allocation and indirection.
  */
-import { formatHeight } from "../../../guides/perspective.js";
+import { formatHeight } from "./height-text.js";
 import { uvToCanvas } from "../../../guides/backdrop-frame.js";
 import { GUIDE_POINT_PATHS, guidePoint } from "../../../guides/guide-elements.js";
 import { lineIntersection, guideRaySegment, horizonSegment } from "../../../guides/line-geometry.js";

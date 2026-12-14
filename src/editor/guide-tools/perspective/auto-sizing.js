@@ -21,7 +21,8 @@
  *   The maths is in src/guides/ (auto-size.js, depth-order.js); this file
  *   reads sprite boxes from the runtime and writes their layoutConfig.
  */
-import { poseLabel, clampCharScale, CHAR_SCALE_MAX } from "../../../guides/perspective.js";
+import { clampCharScale, CHAR_SCALE_MAX } from "../../../guides/perspective.js";
+import { poseLabel } from "./height-text.js";
 import { canvasToUv, uvToCanvas, uvToFrame, canvasToFrame } from "../../../guides/backdrop-frame.js";
 import { autoSizeBox } from "../../../guides/auto-size.js";
 import { depthNearness, compareDepth } from "../../../guides/depth-order.js";

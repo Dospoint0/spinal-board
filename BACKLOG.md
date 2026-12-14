@@ -100,13 +100,13 @@ What: add owner-supplied stage-frame guide presets for transparent and solid-col
 Done when: presets apply under the approved rules and scene files retain the chosen guides.
 Needs: preset geometry and application rule | Depends on: B-001.4
 
-### B-015: Guide maths returns user-facing text
-From: found by agent.
+### B-017: Guide solver returns English status text
+From: found by agent (B-015).
 Type: refactor | Status: ready | Size: S
-Modules: `src/guides/` (`POSE_BANDS` labels, `formatHeight`, `formatLength`), `src/editor/` (callers)
-What: the logic module returns display strings. Move the labels and formatting to the editor; `guides/` returns data (band ids, cm values).
-Done when: `guides/` contains no user-facing text and the displayed text is unchanged (perspective specs pass).
-Depends on: B-001.3
+Modules: `src/guides/perspective.js` (`solvePerspective`), `src/editor/guide-tools/perspective/` (panel status and guide rows)
+What: `solvePerspective` returns user-facing `note` and `needs` sentences (e.g. "Add a guide to start."). Return codes plus numbers (e.g. camera height) instead, and turn them into the same text in the editor.
+Done when: `src/guides/` holds no user-facing text; the panel shows identical text (pinned by a test); perspective specs pass.
+Depends on: none
 
 ### B-016: Editor calls private runtime members
 From: found by agent (B-001.3b).
@@ -117,6 +117,13 @@ Done when: the editor uses only runtime public interfaces; picker and audio spec
 Needs: decision (runtime interface change) | Depends on: none
 
 ## Done
+
+### B-015: Guide maths returns user-facing text
+From: found by agent.
+Type: refactor | Status: done | Size: S
+Modules: `src/guides/perspective.js`, new `src/editor/guide-tools/perspective/height-text.js`
+What: `POSE_BANDS` now carries ids instead of labels, and `poseLabel` became `poseBand` (returns an id). `formatHeight`/`formatLength` and the pose labels moved to `height-text.js`; the four editor importers were updated.
+Checked 2026-12-14: a Node sweep comparing old and new functions (pose 0–6 in 0.005 steps plus edge cases, heights/lengths 0–3000 cm in both units) found 0 mismatches; `perspective-math.spec.js` pins band ids and displayed strings; full Electron run 82/82. The solver's `note`/`needs` text remains (B-017).
 
 ### B-014: Layer rename uses the same unsupported prompt
 From: found by agent.

@@ -14,7 +14,8 @@
  *   elementTitle       display title of a guide element
  *   backdropLabel      display name of a backdrop key
  */
-import { formatLength, clampCharScale, clampOverride, OVERRIDE_MIN, OVERRIDE_MAX } from "../../../guides/perspective.js";
+import { clampCharScale, clampOverride, OVERRIDE_MIN, OVERRIDE_MAX } from "../../../guides/perspective.js";
+import { formatLength } from "./height-text.js";
 import { h, heightField } from "./panel-fields.js";
 import { RECIPES } from "./placement-recipes.js";
 import { UNITS_KEY, BACKDROP_GUIDES_KEY, KEEP_VISIBLE_KEY, writeJson, clone } from "./tool-state.js";

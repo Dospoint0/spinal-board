@@ -51,15 +51,16 @@ export const CHAR_SCALE_MAX = 2;
 export const OVERRIDE_MIN = 0.25;
 export const OVERRIDE_MAX = 4;
 
-/** Character-scale labels. Each band includes its lower edge. */
+/** Character-scale pose bands. Each band includes its lower edge. Display
+ * labels live in the editor (guide-tools/perspective/height-text.js). */
 export const POSE_BANDS = [
-  { min: 0.1, max: 0.25, label: "lying down" },
-  { min: 0.25, max: 0.75, label: "sitting" },
-  { min: 0.75, max: 0.9, label: "leaning" },
-  { min: 0.9, max: 1.1, label: "standing" },
-  { min: 1.1, max: 1.2, label: "on tiptoes / in high heels" },
-  { min: 1.2, max: 1.5, label: "jumping / midair / elevated" },
-  { min: 1.5, max: 2, label: "S T I L T S" },
+  { id: "lying", min: 0.1, max: 0.25 },
+  { id: "sitting", min: 0.25, max: 0.75 },
+  { id: "leaning", min: 0.75, max: 0.9 },
+  { id: "standing", min: 0.9, max: 1.1 },
+  { id: "tiptoe", min: 1.1, max: 1.2 },
+  { id: "elevated", min: 1.2, max: 1.5 },
+  { id: "stilts", min: 1.5, max: 2 },
 ];
 
 export function clampCharScale(v) {
@@ -74,12 +75,14 @@ export function clampOverride(v) {
   return Math.min(OVERRIDE_MAX, Math.max(OVERRIDE_MIN, n));
 }
 
-/** Pose label for a character scale (0.25 is "sitting", 2 is "S T I L T S"). */
-export function poseLabel(scale) {
+/** In: scale (number; clamped to the character-scale range).
+ * Out: pose band id from POSE_BANDS, e.g. "sitting" for 0.25, "stilts" for 2.
+ * Why: the editor shows a pose description; guides decides the band only. */
+export function poseBand(scale) {
   // Round away float noise from sliders (0.25000000001 / 0.2499999999).
   const s = Math.round(clampCharScale(scale) * 1e6) / 1e6;
-  for (const band of POSE_BANDS) if (s < band.max) return band.label;
-  return POSE_BANDS[POSE_BANDS.length - 1].label;
+  for (const band of POSE_BANDS) if (s < band.max) return band.id;
+  return POSE_BANDS[POSE_BANDS.length - 1].id;
 }
 
 /* ------------------------------------------------------------------ *
@@ -102,18 +105,6 @@ export function ftInToCm(ft, inch) {
   return ((Number(ft) || 0) * 12 + (Number(inch) || 0)) * CM_PER_INCH;
 }
 
-export function formatHeight(cm, units = "imperial") {
-  if (!Number.isFinite(cm)) return "—";
-  if (units === "metric") return `${Math.round(cm)} cm`;
-  const { ft, inch } = cmToFtIn(cm);
-  return `${ft}′${Number.isInteger(inch) ? inch : inch.toFixed(1)}″`;
-}
-
-export function formatLength(cm, units = "imperial") {
-  if (!Number.isFinite(cm)) return "—";
-  if (units === "metric") return cm >= 1000 ? `${(cm / 100).toFixed(2)} m` : `${Math.round(cm)} cm`;
-  return formatHeight(cm, units);
-}
 
 /* ------------------------------------------------------------------ *
  * Small linear algebra

@@ -7,7 +7,8 @@
  *   createSpriteSizeSection   factory; inserts the section, returns syncSpritePanel
  *   syncSpritePanel           rebuild the section for the selected sprite
  */
-import { formatHeight, clampCharScale } from "../../../guides/perspective.js";
+import { clampCharScale } from "../../../guides/perspective.js";
+import { formatHeight } from "./height-text.js";
 import { h, heightField } from "./panel-fields.js";
 
 /** In: deps { scene, panelAnchor (section to insert after), charactersById, getActiveSprite,

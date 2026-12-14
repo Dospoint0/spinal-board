@@ -4,7 +4,7 @@ Not responsible for: the perspective tool's panel, overlay drawing, pointer inpu
 How it works: the editor converts stored guide points (u, v) to frame px (`guideElementsInFramePx`) and passes them to `solvePerspective`; the result answers how tall a 1 m upright is at any image point. `autoSizeBox` and `compareDepth` turn that scale into box heights and draw order. Plain data in, plain data out; no imports from `src/editor/` or `src/runtime/`.
 
 ## Public interface (other modules may call only these)
-- `perspective.js`: `solvePerspective(elements, frame)`, `rectanglePosts`, `homography4`; `CHAR_SCALE_MIN/MAX`, `OVERRIDE_MIN/MAX`, `clampCharScale`, `clampOverride`, `POSE_BANDS`, `poseLabel`; `CM_PER_INCH`, `DEFAULT_GUIDE_HEIGHT_CM`, `DEFAULT_CHARACTER_HEIGHT_CM`, `cmToFtIn`, `ftInToCm`, `formatHeight`, `formatLength`
+- `perspective.js`: `solvePerspective(elements, frame)`, `rectanglePosts`, `homography4`; `CHAR_SCALE_MIN/MAX`, `OVERRIDE_MIN/MAX`, `clampCharScale`, `clampOverride`, `POSE_BANDS` (`{id,min,max}`), `poseBand`; `CM_PER_INCH`, `DEFAULT_GUIDE_HEIGHT_CM`, `DEFAULT_CHARACTER_HEIGHT_CM`, `cmToFtIn`, `ftInToCm`
 - `guide-settings.js`: `newScenePerspective()`, `normaliseSettings(p)`
 - `guide-elements.js`: `GUIDE_POINT_PATHS`, `guidePoint`, `setGuidePoint`, `validGuideSet`, `guideElementsFromPoints(kind, pts, newId)`, `guideElementsInFramePx(elements, f)`
 - `backdrop-frame.js`: `imageFrame`, `stageFrame`, `uvToCanvas`, `canvasToUv`, `uvToFrame`, `canvasToFrame`, `frameToCanvas`
@@ -15,7 +15,7 @@ How it works: the editor converts stored guide points (u, v) to frame px (`guide
 ## Files
 | File | Holds |
 |---|---|
-| `perspective.js` | Guide solver, scale clamps, pose bands and height units |
+| `perspective.js` | Guide solver, scale clamps, pose bands (ids) and ft/in conversion |
 | `guide-settings.js` | Scene perspective settings: defaults and normalising saved ones |
 | `guide-elements.js` | Guide element point slots, validation, building from clicks, to frame px |
 | `backdrop-frame.js` | Cover-transform frame and uv / frame px / canvas px conversions |
@@ -30,7 +30,7 @@ Nothing.
 - `line-geometry.js`, `uvToCanvas` and `uprightHeightPx` run in the editor overlay's per-frame redraw; keep them allocation-light.
 
 ## Gotchas
-- `POSE_BANDS` labels and `formatHeight`/`formatLength` return user-facing text from a logic module (BACKLOG B-015).
+- Pose and height wording lives in the editor (`guide-tools/perspective/height-text.js`); return ids and numbers here. `solvePerspective`'s `note`/`needs` are still English text (BACKLOG B-017).
 - `autoSizeBox` keeps the original operation order of the formulas; reordering changes floats in the last bits.
 
 ## Tests
