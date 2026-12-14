@@ -21,6 +21,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |
 | `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: file/folder open and drop, playback, background and no scene writes |
 | `e2e/rotation.spec.js` | Sprite rotation pixels and hit-testing, mirror composition, lock/reset, saved scenes and offline export |
+| `e2e/blend.spec.js` | Blend-mode pixel maths, translucent Multiply, Normal above blends, CSS↔WebGL image/video cover match and switch-back, offline export |
 | `e2e/*.spec.js` | Remaining tests named by feature, including perspective, scene persistence and desktop startup |
 
 ## Depends on

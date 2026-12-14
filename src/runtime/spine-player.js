@@ -20,6 +20,8 @@
  *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
  *                  skips models with `hidden` in _frame and hitTest
  *     _ensureGL   internal: initialize shared WebGL before attaching models
+ *     setBackdrop / setModelBlendMode   opt-in compositor inputs
+ *     _prepareBlend / _releaseBlend     switch and manage the blended stage pass
  *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
@@ -56,6 +58,8 @@ import { Live2DModel } from "./live2d.js";
 import { isPngAsset, replayPngEdits } from "./png-replay.js";
 import { loadCompanion, companionStatus } from "./companion-load.js";
 import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.js";
+import { BlendCompositor } from "./blend-compositor.js";
+import { StageBackdrop } from "./stage-backdrop.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -176,6 +180,7 @@ export class SpineModel {
     this.loop = true;
     this.speed = 1;
     this.mirror = false; // horizontally mirrored (flips the rendered image)
+    this.blendMode = "normal"; // assigned by scene/StageRenderer, never by a loaded asset
     this._turn = null; // orientation is kept when the underlying model reloads
     this._placement = null; // fitted canvas and unrotated camera position
     /** "spine" (skeleton) | "image" (single image) | "video" (webm texture)
@@ -1446,7 +1451,9 @@ export class SpinePlayer {
  * ------------------------------------------------------------------ */
 
 export class StageRenderer {
-  constructor(canvas) {
+  /** In: stage canvas and callback for switching its DOM backdrop.
+   * Out: an empty stage renderer. Why: Normal uses only the original CSS and draw path. */
+  constructor(canvas, onBackdropComposited) {
     this.canvas = canvas;
     this.gl = null;
     /** runtime -> { renderer, runtime } — one SceneRenderer per runtime. */
@@ -1455,6 +1462,10 @@ export class StageRenderer {
     this.models = [];
     /** SpineModels in z-order — later drawn on top ("last moved" wins). */
     this._drawOrder = [];
+    this._blendCandidates = new Set();
+    this._backdrop = new StageBackdrop(onBackdropComposited);
+    this._compositor = null;
+    this._blendUnavailable = false;
     this._raf = 0;
     this._lastTime = 0;
     this._disposed = false;
@@ -1492,20 +1503,26 @@ export class StageRenderer {
     return entry.renderer;
   }
 
+  /** In: a model about to be attached. Out: none; starts stage drawing.
+   * Why: the stage owns the shared context and the set of requested blended models. */
   addModel(model) {
     this._ensureGL();
     model.gl = this.gl;
     this.models.push(model);
     this._drawOrder.push(model);
+    if (model.blendMode !== "normal") this._blendCandidates.add(model);
     this.resize();
     this._startLoop();
   }
 
+  /** In: a stage model. Out: none; detaches and disposes it.
+   * Why: the last sprite clears the stage and the last blended model restores CSS. */
   removeModel(model) {
     const i = this.models.indexOf(model);
     if (i >= 0) this.models.splice(i, 1);
     const di = this._drawOrder.indexOf(model);
     if (di >= 0) this._drawOrder.splice(di, 1);
+    if (this._blendCandidates.delete(model) && !this._blendCandidates.size) this._releaseBlend();
     model.dispose();
     this.resize();
     if (!this.models.length) {
@@ -1514,6 +1531,55 @@ export class StageRenderer {
       this._stopLoop();
       this._clearCanvas();
     }
+  }
+
+  /** In: stage model and a validated blend mode. Out: none.
+   * Why: track requests on edits, with no candidate scan in Normal-only scenes. */
+  setModelBlendMode(model, mode) {
+    model.blendMode = mode;
+    if (mode !== "normal") this._blendCandidates.add(model);
+    else if (this._blendCandidates.delete(model) && !this._blendCandidates.size) this._releaseBlend();
+  }
+
+  /** In: optional colour, image URL or video element. Out: none.
+   * Why: a blend pass can use the same backdrop as CSS without reading back the DOM. */
+  setBackdrop(color, imageUrl, video) {
+    this._backdrop.update(color, imageUrl, video);
+    this._compositor?.resetBackdrop();
+  }
+
+  /** In: none. Out: ready compositor, or null if no visible blend can draw.
+   * Why: lazily switch paths and keep the CSS backdrop on allocation or source failure. */
+  _prepareBlend() {
+    if (!this._blendUnavailable) {
+      for (const model of this._blendCandidates) {
+        if (model.hidden || !model.skeleton || !model.camera || !model.runtime) continue;
+        // The first vendor renderer can resize the drawing buffer from its default 300×150.
+        this._rendererFor(model.runtime);
+        try {
+          const blend = this._compositor ??= new BlendCompositor(this.gl);
+          if (blend.prepare()) {
+            this._backdrop.draw(blend, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
+            return blend;
+          }
+        } catch (error) {
+          this._blendUnavailable = true;
+          this._releaseBlend();
+          console.warn("[stage] blend compositor unavailable", error);
+        }
+        break;
+      }
+    }
+    this._backdrop.setComposited(false);
+    return null;
+  }
+
+  /** In: none. Out: none; restores CSS and disposes blend targets.
+   * Why: a return to Normal should not keep stage-sized textures around. */
+  _releaseBlend() {
+    this._backdrop.setComposited(false);
+    this._compositor?.dispose();
+    this._compositor = null;
   }
 
   _clearCanvas() {
@@ -1661,6 +1727,7 @@ export class StageRenderer {
     // it — reassert transparent before each clear or the stage turns white.
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    const compositor = this._blendCandidates.size ? this._prepareBlend() : null;
     for (const model of this._drawOrder) {
       model.update(delta);
       // GIF sprites advance on wall clock (robust to rAF throttling).
@@ -1688,7 +1755,13 @@ export class StageRenderer {
         }
       }
       const renderer = model.runtime ? this._rendererFor(model.runtime) : null;
-      if (renderer) model.draw(renderer);
+      if (!renderer) continue;
+      if (!compositor || model.blendMode === "normal") model.draw(renderer);
+      else if (model.skeleton && model.camera) {
+        compositor.beginSprite();
+        try { model.draw(renderer); }
+        finally { compositor.endSprite(model.blendMode); }
+      }
     }
   }
 
@@ -1745,6 +1818,8 @@ export class StageRenderer {
   dispose() {
     this._disposed = true;
     this._stopLoop();
+    this._releaseBlend();
+    this._blendCandidates.clear();
     for (const { renderer } of this.renderers.values()) {
       try {
         renderer.dispose();

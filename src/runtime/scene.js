@@ -43,7 +43,7 @@ import { assetUrl } from "./asset-source.js";
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
- *     setSpriteRotation, resetEdits, applySpriteColor   transforms and colour
+ *     setSpriteRotation, setSpriteBlendMode, resetEdits, applySpriteColor   sprite appearance
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
  *     addLayer, renameLayer, removeLayer, reorderLayer, setSpriteLayer,
@@ -52,7 +52,7 @@ import { assetUrl } from "./asset-source.js";
  *       resetStage                            stage persistence
  *     spriteDrawOrder, bringSpriteToFront,
  *       setSpriteDrawOrder                    z-order by sprite id
- *     applyBackground, _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
+ *     applyBackground, _showCssBackdrop, _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
  *       openBgDb, saveBgImage, loadBgImageBlob, deleteBgImage, applyBgImage
  *                                             background
  *     applyState, restoreSprites, relayout    whole-scene state
@@ -65,6 +65,7 @@ import { isPngAsset } from "./png-replay.js";
 import { normaliseEdits } from "../pixel-editing/edit-list.js";
 import { normaliseBubble } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
+import { blendMode } from "./blend-compositor.js";
 
 export const MAX_SPRITES = 30;
 
@@ -156,7 +157,7 @@ export class SceneController {
     this.charactersById = new Map();
     this.audioNoDb = options.audioNoDb === true;
     this.setCharacters(characters);
-    this.stageRenderer = new StageRenderer(canvas);
+    this.stageRenderer = new StageRenderer(canvas, (composited) => this._showCssBackdrop(composited));
     this.persist = options.persist !== false;
     /** Hide flags only take visual effect when true; otherwise they are just
      *  stored and serialised (wallpapers). */
@@ -374,6 +375,7 @@ export class SceneController {
     };
     model.mirror = settings ? !!settings.mirror : false;
     model.setRotation(settings?.rotation);
+    model.blendMode = blendMode(settings?.blendMode) ?? "normal";
     model.layer = sprite.layer;
     this._applySpriteFlags(sprite); // before load: the model re-applies parts on every load
     this.sprites.set(id, sprite);
@@ -802,6 +804,19 @@ export class SceneController {
     return true;
   }
 
+  /** In: sprite ID and mode string. Out: true if an appearance setting changed.
+   * Why: manage the stage's blend requests without inspecting every sprite each frame.
+   * Side effects: emits settingsApplied and persists the changed mode. */
+  setSpriteBlendMode(spriteId, value) {
+    const sprite = this.sprites.get(spriteId);
+    const mode = blendMode(value);
+    if (!sprite || !mode || sprite.model.blendMode === mode) return false;
+    this.stageRenderer.setModelBlendMode(sprite.model, mode);
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
   /** In: none. Out: none.
    * Why: restore each sprite's appearance and placement to the defaults.
    * Side effects: relayouts, emits editsReset and persists. */
@@ -812,6 +827,7 @@ export class SceneController {
       sprite.groundAnchor = null;
       sprite.model.setMirror(false);
       sprite.model.setRotation(0);
+      this.stageRenderer.setModelBlendMode(sprite.model, "normal");
       sprite.opacity = 1;
       sprite.tint = "#ffffff";
       sprite.brightness = 1;
@@ -1026,6 +1042,7 @@ export class SceneController {
       rgb: { r: s.rgb?.r ?? 1, g: s.rgb?.g ?? 1, b: s.rgb?.b ?? 1 },
       mirror: s.model.mirror ?? false,
       ...(s.model.rotation ? { rotation: s.model.rotation } : {}),
+      ...(s.model.blendMode !== "normal" ? { blendMode: s.model.blendMode } : {}),
       layer: s.layer,
       audioCategories: [...s.audioCategories],
       audioSnippet: s.audioSnippet ? { ...s.audioSnippet } : undefined,
@@ -1186,29 +1203,33 @@ export class SceneController {
    * Background (colour / device image, persisted across reloads)
    * ------------------------------------------------------------------ */
 
+  /** In: none; reads the current background state. Out: none.
+   * Why: update CSS and the optional GL pass from the same image/video source.
+   * Side effects: may replace the DOM video; emits bgChanged and persists the setting. */
   applyBackground() {
-    if (this.bgMode === "image" && this.bgImageUrl) {
-      if (this.bgIsVideo) {
-        // Video background: a muted looping <video> behind the canvas.
-        this.stage.style.backgroundColor = "transparent";
-        this.stage.style.backgroundImage = "none";
-        this._ensureBgVideo(this.bgImageUrl);
-      } else {
-        this._clearBgVideo();
-        // Use longhand properties only — the background shorthand resets siblings.
-        this.stage.style.backgroundColor = "transparent";
-        this.stage.style.backgroundImage = `url("${this.bgImageUrl}")`;
-        this.stage.style.backgroundSize = "cover"; // fill, crop overflow
-        this.stage.style.backgroundPosition = "center";
-        this.stage.style.backgroundRepeat = "no-repeat";
-      }
-    } else {
-      this._clearBgVideo();
-      this.stage.style.backgroundColor = this.bgMode === "transparent" ? "transparent" : this.bgColor;
-      this.stage.style.backgroundImage = "none";
-    }
+    const url = this.bgMode === "image" ? this.bgImageUrl : null;
+    if (url && this.bgIsVideo) this._ensureBgVideo(url);
+    else this._clearBgVideo();
+    this.stageRenderer.setBackdrop(url || this.bgMode === "transparent" ? null : this.bgColor,
+      this.bgVideoEl ? null : url, this.bgVideoEl);
+    this._showCssBackdrop(false);
     this.emit("bgChanged");
     this.persistBg();
+  }
+
+  /** In: true when the backdrop has been drawn in WebGL. Out: none.
+   * Why: only one path may paint a translucent backdrop; keep the same video playing. */
+  _showCssBackdrop(composited) {
+    const style = this.stage.style;
+    const url = this.bgMode === "image" ? this.bgImageUrl : null;
+    style.backgroundColor = composited || url || this.bgMode === "transparent" ? "transparent" : this.bgColor;
+    style.backgroundImage = !composited && url && !this.bgVideoEl ? `url("${url}")` : "none";
+    if (url && !this.bgVideoEl) {
+      style.backgroundSize = "cover";
+      style.backgroundPosition = "center";
+      style.backgroundRepeat = "no-repeat";
+    }
+    if (this.bgVideoEl) this.bgVideoEl.style.visibility = composited ? "hidden" : "";
   }
 
   /** Create (or update) the muted looping <video> behind the canvas. */

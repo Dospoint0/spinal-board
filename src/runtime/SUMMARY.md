@@ -7,6 +7,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 - `scene.js`: `SceneController`, `MAX_SPRITES`, `CLICK_DEFAULTS`, `defaultClickAnimation`, `defaultVariant`. Option `applyHidden` (default false; editor passes true): only then do hidden sprites/parts stop drawing and hit-testing.
   - scene sprite settings (`addSprite` / `serializeSprite`): optional `imageEdits` is a normalised PNG edit list; `rotation` is clockwise degrees, normalised to `[-180, 180)` and omitted at zero.
   - `setSpriteRotation(spriteId, degrees) -> changed`: refuses locked sprites and invalid angles; emits `settingsApplied` and persists when changed.
+  - `blendMode` setting: `normal` (omitted when saved), `multiply`, `screen`, `additive`; unknown values load as Normal. `setSpriteBlendMode(spriteId, mode) -> changed` emits `settingsApplied` and persists.
   - flags: `setSpriteLocked/setSpriteHidden(spriteId, bool)`, `setPartLocked/setPartHidden(spriteId, partName, bool)`, `spriteParts(sprite) -> string[]`; event `elementFlagsChanged(sprite)`; record fields `locked`, `hidden`, `hiddenParts`, `lockedParts` (part-name arrays)
   - `findSpriteByModel(model) -> sprite|null`, `relayout()`, `playAudioUrl(sprite, url)` (stops the sprite's audio; plays even when muted or at volume 0)
   - z-order by sprite id, bottom→top: `spriteDrawOrder() -> ids`, `setSpriteDrawOrder(ids) -> bool` (unknown ids dropped; unless the rest names every sprite once, no change and false; no persist), `bringSpriteToFront(spriteId)`
@@ -26,6 +27,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `scene.js` | Scene controller: sprites, layers, flags, click handling, serialisation |
 | `spine-player.js` | Model playback and the shared-canvas `StageRenderer` |
 | `model-orientation.js` | Fit-centred camera roll, mirror composition and point rotation |
+| `blend-compositor.js` / `stage-backdrop.js` | Lazy WebGL pass that blends whole sprites / backdrop colour, image or video in WebGL with CSS cover framing |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
 | `png-replay.js` | Bound PNG replay and bridge decoded images, RGBA edit lists, native smooth resize and WebGL textures |
 | `runtime-loader.js` | Detect skeleton version, choose the Spine runtime, attach 3.x atlas textures |
@@ -39,6 +41,7 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 
 ## Performance-critical
 - `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
+- Blend modes (B-032a): Normal-only scenes only check one set size per frame. 30 Normal PNG sprites, local Chromium `renderOnce` median: 0.110 ms before, 0.104 ms after. A non-Normal sprite costs one offscreen clear, one stage copy and one fullscreen pass.
 - Local Chromium smooth resize (one op, median of five, excluding decode/upload to WebGL): 2048²→1024² ~19 ms; 1024²→2048² ~50 ms; 2048²→2048² ~23 ms. Nearest took ~3/8/9 ms; the former Lanczos3 path was ~146/179/141 ms in Node (different harness).
 
 ## Gotchas
@@ -48,6 +51,8 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Statuses carry codes and data; words live in the editor (B-018, B-023). Only native errors carry `message` as diagnostic data. Spine `loaded.name` is "" for unnamed skeletons (the editor picks the fallback word).
 - Pinned `fw`/`fh` exclude the multiplier in `scale`; store unscaled bounds when freezing rendered dimensions.
 - Mirror uses a negative camera width (B-025); the camera rolls in the opposite direction when mirrored so rotation still follows mirror. This only updates on layout or orientation edits, not in the draw loop. Point conversion inverts the same transform.
+- Backdrop path (owner decision): CSS by default. While a visible, loaded non-Normal sprite exists, the stage draws the backdrop in WebGL (same cover crop; the existing `<video>` is reused, only hidden) and hides CSS only after the GL draw succeeds; it switches back when none remain. B-033 adjustments must render the same on both paths.
+- A non-Normal sprite is drawn whole into an offscreen target (keeps Spine slot blending), then blended with premultiplied maths in one shader; Multiply also keeps `(1 − dst alpha) × src`. If compositor setup fails, blended sprites fall back to Normal drawing and CSS stays.
 - `modelRect` and `layoutConfig` describe the unrotated fit, so centring and perspective sizing are unchanged by rotation. Scene files still store mirrored `x` as 1 − centre (`savedMirrorX`).
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.
 - Variant/character changes reuse the sprite record and its `SpineModel`; the model keeps `hidden`/`hiddenParts` and re-resolves them on every load.
@@ -56,4 +61,4 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Speech bubbles work in layout (stage) px even when an ancestor of the stage element is CSS-scaled (the editor's view zoom): text is measured as screen rect ÷ the layer's screen scale and "Position on stage" drag deltas are divided by it (B-042). Keep new bubble measurements and pointer maths on that path.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
-Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025) under `tests/e2e/`
+Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025), `rotation`, `blend` under `tests/e2e/`
