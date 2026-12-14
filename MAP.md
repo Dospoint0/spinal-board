@@ -1,7 +1,7 @@
 # Spinal Board
 What it is: A browser and Electron editor for assembling animated scenes and exporting interactive live wallpapers.
 How it runs: esbuild bundles `src/editor/main.js`, `src/wallpaper/wallpaper.js` and `src/wallpaper/export-wallpaper.js`; Electron starts the same local server used during development.
-Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc blocks with In / Out / Why for changed functions.
+Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc blocks with In / Out / Why for changed functions. Editor sub-modules use `createX(deps)` factories and never import `main.js`.
 
 ## Commands
 - Install: `pnpm install`
@@ -18,18 +18,18 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 |---|---|---|
 | `src/runtime/` | Scene playback, model rendering, voice audio, speech bubbles | Vendored Spine runtimes, optional Cubism |
 | `src/library/` | Available models/media: folder scanning, bundled assets, manifest | `src/runtime/` |
-| `src/guides/` | DOM-free perspective solving and scale maths | none |
+| `src/guides/` | DOM-free perspective solving, auto-sizing, depth order, guide settings and geometry | none |
 | `src/export/` | Browser-side wallpaper ZIP packaging | `src/runtime/`, `src/library/` |
 | `src/wallpaper/` | Wallpaper entries (live page and exported package) | `src/runtime/`, `src/library/` |
-| `src/editor/` | Editor UI and wiring (being split, B-001.3) | all `src/` modules above; root HTML/CSS |
+| `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
 | `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/bubble-config.js`, Node APIs |
 | `electron/` | Desktop process, local server lifecycle, native folder bridge | `scripts/serve.mjs`, Electron |
 | `tests/` | Browser, desktop and pure-function regression coverage | Built editor, local server and public sample fixtures |
 
 ## Common tasks -> where to start
-- Editor scenes, selection, scale, layers or guide tools -> `src/editor/SUMMARY.md`
+- Any editor control -> `src/editor/SUMMARY.md`, then the sub-module's `SUMMARY.md` (e.g. `src/editor/layers/`)
 - Playback, rendering, click animations or bubbles -> `src/runtime/SUMMARY.md`
-- Perspective maths -> `src/guides/SUMMARY.md`; library scanning -> `src/library/SUMMARY.md`
+- Perspective maths, auto-sizing, depth order -> `src/guides/SUMMARY.md`; library scanning -> `src/library/SUMMARY.md`
 - Exported wallpaper behavior -> `src/wallpaper/SUMMARY.md`, `src/export/SUMMARY.md`
 - Local API or desktop startup -> `scripts/serve.mjs` or `electron/main.cjs`
 - Verify editor behavior -> `tests/e2e/` (specs named by feature)
@@ -41,7 +41,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Backdrop: the scene background; an image can have its own default guide set.
 
 ## Conventions (decided by the owner; see DECISIONS.md)
-- `src/` is migrating step by step to `runtime/`, `library/`, `guides/`, `export/`, `wallpaper/`, `editor/` (later `viewer/`); see BACKLOG B-001.
+- `src/` modules: `runtime/`, `library/`, `guides/`, `export/`, `wallpaper/`, `editor/` (later `viewer/`); see DECISIONS 2026-12-14.
 - UI keeps the existing pixel-art design language and its two colour themes (more may come later).
 - Assets and audio: code-generated or royalty-free only; no AI-generated assets.
 - Animation authoring writes into model assets. Layer/element lock and visibility are saved in scenes but not applied on export.
