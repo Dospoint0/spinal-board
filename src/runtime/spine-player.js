@@ -317,7 +317,8 @@ export class SpineModel {
    * Out:  Promise resolved once loaded as kind "image" (or superseded); status
    *       objects: loading/preparing/loaded (kind "image", loaded has url) or typed error.
    * Why:  edited pixels use the same skeleton as the original, so fit, mirror,
-   *       hit-testing, tint, opacity and layers work unchanged.
+   *       hit-testing, tint, opacity and layers work unchanged. Edits replay
+   *       (async) before the old model goes, so a superseded load changes nothing.
    * Side effects / errors: replaces the current model; rejects on load errors.
    */
   async loadImageAsset(url, imageEdits) {
@@ -327,14 +328,18 @@ export class SpineModel {
       const img = await loadImageElement(url);
       if (token !== this._loadToken) return;
       if (!this.gl) throw new RuntimeLoadError({ errorCode: "spineContextMissing" });
+      this._setStatus({ code: "preparing", kind: "image" });
+      const edited = imageEdits?.ops?.length && isPngAsset(url)
+        ? await replayPngEdits(img, imageEdits, this.gl)
+        : null;
+      if (token !== this._loadToken) {
+        if (edited) edited.width = 0; // release the unused canvas surface
+        return;
+      }
       this._disposeModel();
       this.runtime = pickRuntime("4.1");
       this.runtimeName = "4.1.56";
       this.kind = "image";
-      this._setStatus({ code: "preparing", kind: "image" });
-      const edited = imageEdits?.ops?.length && isPngAsset(url)
-        ? replayPngEdits(img, imageEdits, this.gl)
-        : null;
       this._initStillImage(img, edited);
       this._setStatus({ code: "loaded", kind: "image", url });
       this.onAnimationsChanged?.(this.animationNames, null);
