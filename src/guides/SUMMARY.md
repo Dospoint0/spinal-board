@@ -7,7 +7,7 @@ How it works: the editor converts stored guide points (u, v) to frame px (`guide
 - `perspective.js`: `solvePerspective(elements, frame)`, `rectanglePosts`, `homography4`; `CHAR_SCALE_MIN/MAX`, `OVERRIDE_MIN/MAX`, `clampCharScale`, `clampOverride`, `POSE_BANDS` (`{id,min,max}`), `poseBand`; `CM_PER_INCH`, `DEFAULT_GUIDE_HEIGHT_CM`, `DEFAULT_CHARACTER_HEIGHT_CM`, `cmToFtIn`, `ftInToCm`
 - `guide-settings.js`: `newScenePerspective()` -> enabled defaults; `normaliseSettings(p)` -> explicit `enabled`, using legacy auto if absent, plus independent auto/depth settings
 - `guide-elements.js`: `GUIDE_POINT_PATHS`, `guidePoint`, `setGuidePoint`, `validGuideSet`, `guideElementsFromPoints(kind, pts, newId)`, `guideElementsInFramePx(elements, f)`
-- `backdrop-frame.js`: `imageFrame`, `stageFrame`, `uvToCanvas`, `canvasToUv`, `uvToFrame`, `canvasToFrame`, `frameToCanvas`
+- `backdrop-frame.js`: `imageFrame(cw, ch, iw, ih, place?)` (place = `{ scale, x, y, rotation }`, B-033; a turned frame adds `cos`, `sin`), `stageFrame`, `uvToCanvas`, `canvasToUv`, `uvToFrame`, `canvasToFrame`, `frameToCanvas`
 - `line-geometry.js`: `clipLineToBox`, `lineIntersection`, `guideRaySegment`, `horizonSegment`
 - `auto-size.js`: `MIN_MARKER_GAP`, `characterMarkers`, `dragMarker`, `isDefaultMarkers`, `resolveHeight`, `autoSizeBox`, `uprightHeightPx`
 - `depth-order.js`: `depthNearness`, `compareDepth`
@@ -35,6 +35,7 @@ Nothing.
 - Pose and height wording lives in the editor (`guide-tools/perspective/height-text.js`); return ids and numbers here. `solvePerspective` returns `needs`/`note` codes; their text is `guide-tools/perspective/solver-text.js`.
 - Presets are aspect-independent (level camera: the solve depends on v fractions only); preset ids have no labels here.
 - A saved scene without any perspective settings starts off; an existing legacy settings object supplies the independent auto value and the fallback master state.
+- Unturned frames keep the original conversion formulas exactly; only frames with `sin` take the rotated path. The runtime's backdrop painter must use the same placement maths.
 - `autoSizeBox` keeps the original operation order of the formulas; reordering changes floats in the last bits.
 
 ## Tests

@@ -1541,10 +1541,10 @@ export class StageRenderer {
     else if (this._blendCandidates.delete(model) && !this._blendCandidates.size) this._releaseBlend();
   }
 
-  /** In: optional colour, image URL or video element. Out: none.
+  /** In: optional colour, image URL, video element or adjusted-image painter. Out: none.
    * Why: a blend pass can use the same backdrop as CSS without reading back the DOM. */
-  setBackdrop(color, imageUrl, video) {
-    this._backdrop.update(color, imageUrl, video);
+  setBackdrop(color, imageUrl, video, painter = null) {
+    this._backdrop.update(color, imageUrl, video, painter);
     this._compositor?.resetBackdrop();
   }
 

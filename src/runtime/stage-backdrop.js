@@ -4,7 +4,8 @@
  *   rgbFromHex        decode the scene's opaque backdrop colour
  *   StageBackdrop     track scene media and whether WebGL replaced the CSS path
  *     update          accept a new scene backdrop without eagerly loading media
- *     draw            match the CSS cover crop and switch paths only on success
+ *     draw            match the CSS cover crop (or the adjusted painter canvas) and
+ *                     switch paths only on success
  *     setComposited   tell the scene when to hide or restore the CSS backdrop
  */
 
@@ -22,16 +23,18 @@ export class StageBackdrop {
   constructor(onCompositionChanged) {
     this.onCompositionChanged = onCompositionChanged;
     this.composited = false;
-    this.image = this.url = this.video = this.color = null;
+    this.image = this.url = this.video = this.color = this.painter = null;
   }
 
-  /** In: colour (hex or null), still-image URL, and existing video element (either or neither).
+  /** In: colour (hex or null), still-image URL, existing video element, or an adjusted-image
+   *   painter ({ canvas, version }, B-033); at most one media source.
    * Out: none. Why: keep normal-only scenes on CSS and never open a second video stream. */
-  update(color, url, video) {
+  update(color, url, video, painter = null) {
     this.color = rgbFromHex(color);
     if (this.url !== url) this.image = null;
     this.url = url;
     this.video = video;
+    this.painter = painter;
     this.setComposited(false);
   }
 
@@ -41,6 +44,14 @@ export class StageBackdrop {
     if (this.color) {
       compositor.clearBackdrop(...this.color);
       this.setComposited(true);
+      return;
+    }
+    const painter = this.painter;
+    if (painter) {
+      // Already stage-sized and placed (same pixels as the CSS path).
+      const ok = painter.version > 0 && painter.canvas
+        && compositor.drawBackdrop(painter.canvas, 1, 1, painter.version);
+      this.setComposited(!!ok);
       return;
     }
     if (!this.video && this.url && !this.image) {

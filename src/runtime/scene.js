@@ -52,7 +52,8 @@ import { assetUrl } from "./asset-source.js";
  *       resetStage                            stage persistence
  *     spriteDrawOrder, bringSpriteToFront,
  *       setSpriteDrawOrder                    z-order by sprite id
- *     applyBackground, _showCssBackdrop, _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
+ *     applyBackground, _showCssBackdrop, setBackdropAdjust, backgroundState,
+ *       _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
  *       openBgDb, saveBgImage, loadBgImageBlob, deleteBgImage, applyBgImage
  *                                             background
  *     applyState, restoreSprites, relayout    whole-scene state
@@ -66,6 +67,8 @@ import { normaliseEdits } from "../pixel-editing/edit-list.js";
 import { normaliseBubble } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
 import { blendMode } from "./blend-compositor.js";
+import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
+import { BackdropPainter } from "./backdrop-painter.js";
 
 export const MAX_SPRITES = 30;
 
@@ -180,6 +183,9 @@ export class SceneController {
     this.bgImageUrl = null; // object URL of the applied image/video
     this.bgImageBlob = null; // the applied blob (kept for scene saves)
     this.bgIsVideo = false; // true when the applied blob is a video (webm)
+    /** Image adjustments (backdrop-adjust.js), null = plain cover framing; images only. */
+    this.bgAdjust = null;
+    this._painter = null; // BackdropPainter while an adjusted image is shown
     this.bgVideoEl = null; // <video class="bg-video"> behind the canvas, if any
     /** IndexedDB key under which the current background blob is stored.
      *  Scenes set this to their own scene id (see applyState / main.js). */
@@ -1210,8 +1216,11 @@ export class SceneController {
     const url = this.bgMode === "image" ? this.bgImageUrl : null;
     if (url && this.bgIsVideo) this._ensureBgVideo(url);
     else this._clearBgVideo();
+    const adjusted = !!(url && !this.bgIsVideo && this.bgAdjust);
+    if (adjusted) (this._painter ??= new BackdropPainter(this.stage)).set(url, this.bgAdjust, this.bgColor);
+    else this._painter?.clear();
     this.stageRenderer.setBackdrop(url || this.bgMode === "transparent" ? null : this.bgColor,
-      this.bgVideoEl ? null : url, this.bgVideoEl);
+      this.bgVideoEl || adjusted ? null : url, this.bgVideoEl, adjusted ? this._painter : null);
     this._showCssBackdrop(false);
     this.emit("bgChanged");
     this.persistBg();
@@ -1222,14 +1231,37 @@ export class SceneController {
   _showCssBackdrop(composited) {
     const style = this.stage.style;
     const url = this.bgMode === "image" ? this.bgImageUrl : null;
+    const painted = this._painter?.canvas ?? null;
+    const cssImage = url && !this.bgVideoEl && !painted;
     style.backgroundColor = composited || url || this.bgMode === "transparent" ? "transparent" : this.bgColor;
-    style.backgroundImage = !composited && url && !this.bgVideoEl ? `url("${url}")` : "none";
-    if (url && !this.bgVideoEl) {
+    style.backgroundImage = !composited && cssImage ? `url("${url}")` : "none";
+    if (cssImage) {
       style.backgroundSize = "cover";
       style.backgroundPosition = "center";
       style.backgroundRepeat = "no-repeat";
     }
     if (this.bgVideoEl) this.bgVideoEl.style.visibility = composited ? "hidden" : "";
+    if (painted) painted.style.visibility = composited ? "hidden" : "";
+  }
+
+  /** In: raw image adjustments (see backdrop-adjust.js) or null to reset.
+   * Out: true if the normalised value changed.
+   * Why: one entry point for the B-033 controls; the same values reach CSS, WebGL,
+   *   scene saves and exports. Side effects: applyBackground (emits bgChanged, persists). */
+  setBackdropAdjust(raw) {
+    const next = normaliseBackdropAdjust(raw);
+    if (JSON.stringify(next) === JSON.stringify(this.bgAdjust)) return false;
+    this.bgAdjust = next;
+    this.applyBackground();
+    return true;
+  }
+
+  /** In: none. Out: { mode, color[, adjust] } as saved in scene state `bg`.
+   * Why: scene records and persistence store the backdrop in one shape. */
+  backgroundState() {
+    const bg = { mode: this.bgMode, color: this.bgColor };
+    if (this.bgAdjust) bg.adjust = JSON.parse(JSON.stringify(this.bgAdjust));
+    return bg;
   }
 
   /** Create (or update) the muted looping <video> behind the canvas. */
@@ -1271,7 +1303,7 @@ export class SceneController {
   persistBg() {
     if (!this.persist) return;
     try {
-      localStorage.setItem(BG_KEY, JSON.stringify({ mode: this.bgMode, color: this.bgColor }));
+      localStorage.setItem(BG_KEY, JSON.stringify(this.backgroundState()));
     } catch (err) {
       console.warn("cannot persist background:", err);
     }
@@ -1284,6 +1316,7 @@ export class SceneController {
         const saved = JSON.parse(raw);
         this.bgMode = saved.mode || "transparent";
         this.bgColor = saved.color || "#000000";
+        this.bgAdjust = normaliseBackdropAdjust(saved.adjust);
       }
     } catch (err) {
       console.warn("cannot restore background:", err);
@@ -1380,6 +1413,7 @@ export class SceneController {
     // Background mode/colour first; the blob is applied async below.
     this.bgMode = state.bg?.mode || "transparent";
     this.bgColor = state.bg?.color || "#000000";
+    this.bgAdjust = normaliseBackdropAdjust(state.bg?.adjust);
     if (this.bgImageUrl) {
       URL.revokeObjectURL(this.bgImageUrl);
       this.bgImageUrl = null;
@@ -1453,6 +1487,7 @@ export class SceneController {
    * Why:  call after the canvas size or a sprite's layoutConfig changed.
    */
   relayout() {
+    this._painter?.resize();
     this.stageRenderer.resize();
   }
 

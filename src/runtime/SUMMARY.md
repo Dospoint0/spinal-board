@@ -7,6 +7,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 - `scene.js`: `SceneController`, `MAX_SPRITES`, `CLICK_DEFAULTS`, `defaultClickAnimation`, `defaultVariant`. Option `applyHidden` (default false; editor passes true): only then do hidden sprites/parts stop drawing and hit-testing.
   - scene sprite settings (`addSprite` / `serializeSprite`): optional `imageEdits` is a normalised PNG edit list; `rotation` is clockwise degrees, normalised to `[-180, 180)` and omitted at zero.
   - `setSpriteRotation(spriteId, degrees) -> changed`: refuses locked sprites and invalid angles; emits `settingsApplied` and persists when changed.
+  - backdrop: `bgAdjust` (null = plain cover), `setBackdropAdjust(adjust|null) -> changed` (images only; emits `bgChanged`, persists), `backgroundState() -> { mode, color[, adjust] }` (the scene-state `bg` shape).
   - `blendMode` setting: `normal` (omitted when saved), `multiply`, `screen`, `additive`; unknown values load as Normal. `setSpriteBlendMode(spriteId, mode) -> changed` emits `settingsApplied` and persists.
   - flags: `setSpriteLocked/setSpriteHidden(spriteId, bool)`, `setPartLocked/setPartHidden(spriteId, partName, bool)`, `spriteParts(sprite) -> string[]`; event `elementFlagsChanged(sprite)`; record fields `locked`, `hidden`, `hiddenParts`, `lockedParts` (part-name arrays)
   - `findSpriteByModel(model) -> sprite|null`, `relayout()`, `playAudioUrl(sprite, url)` (stops the sprite's audio; plays even when muted or at volume 0)
@@ -19,6 +20,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 - SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)` (unrotated fit), `rotation` (read-only), `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`, read-only `companion` (decoded `.spinal.json` of the loaded Spine variant, or null)
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
+- `backdrop-adjust.js` (no DOM): `normaliseBackdropAdjust(raw) -> adjust|null`, `BACKDROP_ADJUST_DEFAULTS`; shape and ranges in its NOTES.
 - `companion-format.js` (no DOM): `decodeCompanion(raw) -> { companion, issues }`; `readCompanionBytes(bytes) -> { companion, issues, reason }` checks byte size and parses UTF-8 first. `COMPANION_VERSION`, `COMPANION_LIMITS`; `.spinal.json` v1 schema, limits and codes are in the file.
 
 ## Files
@@ -28,6 +30,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `spine-player.js` | Model playback and the shared-canvas `StageRenderer` |
 | `model-orientation.js` | Fit-centred camera roll, mirror composition and point rotation |
 | `blend-compositor.js` / `stage-backdrop.js` | Lazy WebGL pass that blends whole sprites / backdrop colour, image or video in WebGL with CSS cover framing |
+| `backdrop-adjust.js` / `backdrop-painter.js` | Saved backdrop image adjustments (pure) / bake colour once and draw the placed image into one stage-sized canvas |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
 | `png-replay.js` | Bound PNG replay and bridge decoded images, RGBA edit lists, native smooth resize and WebGL textures |
 | `runtime-loader.js` | Detect skeleton version, choose the Spine runtime, attach 3.x atlas textures |
@@ -52,6 +55,7 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Pinned `fw`/`fh` exclude the multiplier in `scale`; store unscaled bounds when freezing rendered dimensions.
 - Mirror uses a negative camera width (B-025); the camera rolls in the opposite direction when mirrored so rotation still follows mirror. This only updates on layout or orientation edits, not in the draw loop. Point conversion inverts the same transform.
 - Backdrop path (owner decision): CSS by default. While a visible, loaded non-Normal sprite exists, the stage draws the backdrop in WebGL (same cover crop; the existing `<video>` is reused, only hidden) and hides CSS only after the GL draw succeeds; it switches back when none remain. B-033 adjustments must render the same on both paths.
+- Adjusted backdrop images (B-033a) replace the CSS background image with `canvas.bg-image`; the WebGL path uploads that same canvas, so both paths show identical pixels. Placement maths must stay equal to `src/guides/backdrop-frame.js` `imageFrame`. The canvas is filled with `bgColor` first (shows around a scaled-down/turned image). Repaints only on settings or stage-size/DPR change; colour is re-baked only when colour changes. Videos ignore adjustments.
 - A non-Normal sprite is drawn whole into an offscreen target (keeps Spine slot blending), then blended with premultiplied maths in one shader; Multiply also keeps `(1 − dst alpha) × src`. If compositor setup fails, blended sprites fall back to Normal drawing and CSS stays.
 - `modelRect` and `layoutConfig` describe the unrotated fit, so centring and perspective sizing are unchanged by rotation. Scene files still store mirrored `x` as 1 − centre (`savedMirrorX`).
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.
@@ -61,4 +65,4 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Speech bubbles work in layout (stage) px even when an ancestor of the stage element is CSS-scaled (the editor's view zoom): text is measured as screen rect ÷ the layer's screen scale and "Position on stage" drag deltas are divided by it (B-042). Keep new bubble measurements and pointer maths on that path.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
-Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025), `rotation`, `blend` under `tests/e2e/`
+Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025), `rotation`, `blend`, `backdrop-adjust` under `tests/e2e/`

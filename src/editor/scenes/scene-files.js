@@ -23,6 +23,7 @@
  *   default perspective guides for its bundled backdrop.
  */
 import { MAX_SPRITES } from "../../runtime/scene.js";
+import { normaliseBackdropAdjust } from "../../runtime/backdrop-adjust.js";
 import { normaliseSettings } from "../../guides/guide-settings.js";
 import { validGuideSet } from "../../guides/guide-elements.js";
 
@@ -127,7 +128,8 @@ export function createSceneFiles(deps, named) {
     // bg.file is reserved for trusted baked wallpaper exports.
     const color = /^#[\da-f]{6}$/i.test(state.bg?.color) ? state.bg.color : "#000000";
     const mode = ["transparent", "custom", "#0f1115", "#ffffff"].includes(state.bg?.mode) ? state.bg.mode : "transparent";
-    state.bg = { mode: blob ? "image" : mode, color };
+    const adjust = normaliseBackdropAdjust(state.bg?.adjust);
+    state.bg = { mode: blob ? "image" : mode, color, ...(adjust ? { adjust } : {}) };
     if (blob) await scene.saveBgImage(blob, id);
     const base = String(obj.name || "Imported scene").trim() || "Imported scene";
     let name = base;

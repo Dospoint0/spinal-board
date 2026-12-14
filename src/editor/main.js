@@ -719,6 +719,12 @@ window.__spineViewer = {
     get bgMode() {
       return scene.bgMode;
     },
+    /** In: image adjustments or null. Out: true if changed.
+     * Why: B-033a runtime tests before the Phase 3 background-mode controls exist. */
+    setAdjust: (adjust) => scene.setBackdropAdjust(adjust),
+    get state() {
+      return scene.backgroundState();
+    },
   },
   scenes: {
     list: () => (scenesData ? scenesData.list.map((r) => ({ id: r.id, name: r.name })) : []),
