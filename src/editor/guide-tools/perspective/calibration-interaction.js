@@ -11,6 +11,7 @@
  *   finishEyeTest                  add the eye-test sprite as a height reference
  *   startCalibration               enter head/feet marker calibration for a sprite
  *   endCalibration                 leave calibration, saving the markers or not
+ *   cancelInteractions             drop transient placement, calibration and drag state
  *   localPoint                     pointer event -> canvas px
  *   endHandleDrag                  finish dragging a guide or marker handle
  */
@@ -26,7 +27,7 @@ import { guideId } from "./guide-id.js";
  *   renderOverlay, scheduleOverlay (guide-overlay.js), recompute(), guidesChanged(),
  *   syncSpritePanel() (late-bound) }.
  * Out: { startPlacing, cancelPlacing, placePoint, startEyeTest, endEyeTest,
- *   finishEyeTest, startCalibration, endCalibration }.
+ *   finishEyeTest, startCalibration, endCalibration, cancelInteractions }.
  * Why: each mode changes what a click on the stage means.
  * Side effects / errors: adds pointer listeners to the overlay and stage and a
  *   capturing keydown listener on window. */
@@ -41,8 +42,9 @@ export function createCalibrationInteraction(deps) {
 
   /** In: placement kind (RECIPES key), id of a guide to replace (Redo) or null.
    * Out: no return value.
-   * Why: clicks on the stage now place points, one recipe step each. */
+   * Why: clicks on the stage place points only while perspective is enabled. */
   function startPlacing(kind, replaceId = null) {
+    if (!state.settings.enabled) return;
     endEyeTest(false);
     state.placing = { kind, points: [], replaceId };
     svg.classList.add("placing");
@@ -64,11 +66,12 @@ export function createCalibrationInteraction(deps) {
 
   /** In: canvas px (x, y) of a placement click.
    * Out: no return value.
-   * Why: the last step of a recipe turns the points into guide element(s);
+   * Why: the last step of an active recipe turns points into guides;
    *   Redo keeps the replaced guide's id and real sizes.
    * Side effects / errors: plays a click; persists the stage when the guide is added. */
   function placePoint(x, y) {
     const placing = state.placing;
+    if (!state.settings.enabled || !placing) return;
     const recipe = RECIPES[placing.kind];
     placing.points.push(canvasToUv(x, y, frame()));
     deps.playSound("click");
@@ -106,8 +109,9 @@ export function createCalibrationInteraction(deps) {
 
   /** In: none (selected sprite).
    * Out: no return value.
-   * Why: the user sizes the selected sprite by eye; auto-sizing leaves it alone meanwhile. */
+   * Why: the user sizes a selected sprite as a guide only while perspective is enabled. */
   function startEyeTest() {
+    if (!state.settings.enabled) return;
     const sprite = deps.getActiveSprite();
     if (!sprite) {
       statusEl.textContent = "Select a character on the stage first, then press Eye test.";
@@ -139,10 +143,11 @@ export function createCalibrationInteraction(deps) {
 
   /** In: none (state.eyeTest).
    * Out: no return value.
-   * Why: the sprite as sized by eye becomes a height post (an eye-test
-   *   reference) and is exactly 1× tall from now on.
+   * Why: an active eye test turns the sprite as sized by eye into a height post;
+   *   the sprite is exactly 1× tall from then on.
    * Side effects / errors: persists the stage; may set sprite.heightCm. */
   function finishEyeTest() {
+    if (!state.settings.enabled) return;
     const eyeTest = state.eyeTest;
     const sprite = eyeTest && scene.sprites.get(eyeTest.spriteId);
     if (!sprite) return endEyeTest();
@@ -176,8 +181,10 @@ export function createCalibrationInteraction(deps) {
 
   /** In: sprite.
    * Out: no return value.
-   * Why: the user drags HEAD and FEET lines on the sprite; opens the panel for Done/Cancel. */
+   * Why: the user drags HEAD and FEET lines while perspective is enabled;
+   *   opening the panel here only reveals Done/Cancel. */
   function startCalibration(sprite) {
+    if (!state.settings.enabled) return;
     cancelPlacing();
     endEyeTest(false);
     deps.pinSprite(sprite);
@@ -189,12 +196,12 @@ export function createCalibrationInteraction(deps) {
 
   /** In: save (true = store the markers in the character's profile).
    * Out: no return value.
-   * Why: markers at the box edges are not stored (the profile drops them). */
+   * Why: only completed, enabled calibration is saved; box-edge markers are defaults. */
   function endCalibration(save) {
     const calibrating = state.calibrating;
     if (!calibrating) return;
     const sprite = scene.sprites.get(calibrating.spriteId);
-    if (save && sprite) {
+    if (save && sprite && state.settings.enabled) {
       const isDefault = isDefaultMarkers(calibrating.head, calibrating.foot);
       setProfile(sprite.characterId, isDefault ? { head: null, foot: null } : { head: calibrating.head, foot: calibrating.foot });
     }
@@ -203,6 +210,15 @@ export function createCalibrationInteraction(deps) {
     renderOverlay();
     applyAll();
     deps.syncSpritePanel();
+  }
+
+  /** In: none (transient interaction state).
+   * Out: no return value; callers refresh the panels and overlay afterward.
+   * Why: disabling perspective or loading a scene discards unfinished input without saving or resizing. */
+  function cancelInteractions() {
+    state.placing = state.eyeTest = state.calibrating = state.mouse = null;
+    dragHandle = null;
+    svg.classList.remove("placing");
   }
 
   /* ---------------- pointer handling on the overlay ---------------- */
@@ -216,7 +232,7 @@ export function createCalibrationInteraction(deps) {
   }
 
   svg.addEventListener("pointerdown", (ev) => {
-    if (ev.button !== 0) return;
+    if (!state.settings.enabled || ev.button !== 0) return;
     const p = localPoint(ev);
     if (state.placing) {
       ev.preventDefault();
@@ -238,7 +254,7 @@ export function createCalibrationInteraction(deps) {
   });
 
   svg.addEventListener("pointermove", (ev) => {
-    if (!dragHandle) return;
+    if (!state.settings.enabled || !dragHandle) return;
     const p = localPoint(ev);
     const calibrating = state.calibrating;
     if (dragHandle.calib && calibrating) {
@@ -274,7 +290,7 @@ export function createCalibrationInteraction(deps) {
   svg.addEventListener("pointercancel", endHandleDrag);
 
   stage.addEventListener("pointermove", (ev) => {
-    if (!(state.panelOpen || state.placing)) return;
+    if (!state.settings.enabled || !(state.panelOpen || state.placing)) return;
     if (panel.contains(ev.target)) {
       if (state.mouse) {
         state.mouse = null;
@@ -315,5 +331,5 @@ export function createCalibrationInteraction(deps) {
     true
   );
 
-  return { startPlacing, cancelPlacing, placePoint, startEyeTest, endEyeTest, finishEyeTest, startCalibration, endCalibration };
+  return { startPlacing, cancelPlacing, placePoint, startEyeTest, endEyeTest, finishEyeTest, startCalibration, endCalibration, cancelInteractions };
 }

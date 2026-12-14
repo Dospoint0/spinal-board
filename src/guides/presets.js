@@ -4,7 +4,7 @@
  *
  * INDEX
  *   PERSPECTIVE_PRESETS   the fixed preset list: id, camera height (cm), horizon (fraction of frame height)
- *   DEFAULT_PRESET_ID     the preset applied when perspective is turned on over an empty backdrop
+ *   DEFAULT_PRESET_ID     the preset for explicit activation over an empty backdrop with no guides
  *   PRESET_POST_LAYOUT    where the preset's height posts stand (frame fractions)
  *   presetGuides          guide elements (stored u, v form) that solve to a preset
  *   _postFor              internal: one post standing at a foot point for a preset

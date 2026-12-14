@@ -25,16 +25,18 @@ const side = (id) => ({ id, type: "side", side: "left", bottom: [pt(0, 1), pt(0.
 const post = (id) => ({ id, type: "post", foot: pt(0.5, 0.9), head: pt(0.5, 0.6), heightCm: 180 });
 const rect = (id) => ({ id, type: "rect", corners: [pt(0.2, 0.8), pt(0.8, 0.8), pt(0.7, 0.6), pt(0.3, 0.6)], widthCm: null, lengthCm: null });
 
-test("guide settings: new scenes auto-size, old scenes do not, bad fields fall back", () => {
-  expect(newScenePerspective()).toEqual({ guides: null, auto: true, depthOrder: false, override: 1, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null });
-  expect(normaliseSettings(undefined)).toEqual({ ...newScenePerspective(), auto: false });
-  expect(normaliseSettings("x").auto).toBe(false);
+test("guide settings: new scenes enable perspective, legacy scenes keep auto, and bad fields fall back", () => {
+  expect(newScenePerspective()).toEqual({ guides: null, enabled: true, auto: true, depthOrder: false, override: 1, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null });
+  expect(normaliseSettings(undefined)).toEqual({ ...newScenePerspective(), enabled: false, auto: false });
+  expect(normaliseSettings("x").enabled).toBe(false);
   const guides = { elements: [post("a")] };
   const n = normaliseSettings({ guides, auto: undefined, depthOrder: "yes", override: 99, defaultHeightCm: -5, relK: 0 });
-  expect(n).toEqual({ guides, auto: true, depthOrder: false, override: OVERRIDE_MAX, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null });
+  expect(n).toEqual({ guides, enabled: true, auto: true, depthOrder: false, override: OVERRIDE_MAX, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null });
   expect(n.guides).toBe(guides);
   const kept = normaliseSettings({ guides: { elements: [{ id: "x", type: "bogus" }] }, auto: false, depthOrder: true, override: 2, defaultHeightCm: 150, relK: 0.5 });
-  expect(kept).toEqual({ guides: null, auto: false, depthOrder: true, override: 2, defaultHeightCm: 150, relK: 0.5 });
+  expect(kept).toEqual({ guides: null, enabled: false, auto: false, depthOrder: true, override: 2, defaultHeightCm: 150, relK: 0.5 });
+  expect(normaliseSettings({ enabled: false, auto: true })).toMatchObject({ enabled: false, auto: true });
+  expect(normaliseSettings({ enabled: true, auto: false })).toMatchObject({ enabled: true, auto: false });
 });
 
 test("validGuideSet accepts well-formed sets and rejects bad data", () => {

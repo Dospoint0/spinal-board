@@ -4,20 +4,12 @@ Original notes are preserved below from `TODO.MD`; items marked done include the
 
 ## Questions for the owner
 
-Answered 2026-12-14 and recorded in `DECISIONS.md`: Live2D scope, saving edited models (folder, backups, website, ZIP fallback), companion file first (C, then A), hitboxes, layout direction, asset configurer mode entry, lock rules, presets, drawing modules, runtime interface (B-016). Still open; work continues around them:
+Answered 2026-12-14: the standalone viewer is the asset configurer on its own page, not a separate tool. Locked sprites still allow Set scale from selected and eye-test/head-feet calibration; mirroring flips in place and retains the floor anchor. Saved hitboxes are polygons or thick strokes; primitive shapes are drawing aids only; Alt optionally smooths a path (tooltip when the tool is built). Per-sprite image edits are replayable lists. These decisions are also in the local, untracked `DECISIONS.md`.
 
-### Clarification needed: is the standalone viewer (B-010) the asset configurer mode on its own page?
-Context: asset configurer mode shows one asset on a coloured/transparent background with the asset tools on the right. B-010 asks for a standalone `viewer.html`. If they are the same thing, one implementation serves both.
-
-### Clarification needed: three perspective paths on a locked sprite
-Lock now blocks drag, resize, keys, scale control and auto-size. These still act on a locked sprite (none moves or resizes it on screen):
-1. "Set scale from selected" folds the sprite's character scale into the guide calibration and resets its character scale to 1.
-2. Eye test / head-feet calibration rewrite its stored layout numbers (same on-screen box) and reset its character scale.
-3. Mirror (an inspector edit) clears its ground anchor.
-For each: leave as is, or refuse on a locked sprite.
+For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them. The remaining UI design questions are below.
 
 ### Design input still needed (layout direction given 2026-12-14; details per section)
-Direction: Photoshop locations first, Blender where Photoshop has no default; scenes and library picker top left; guides and overall zoom in a bottom-left strip whose button pops out the guides panel; asset configurer mode swaps the right-side tools and shows only the asset. Still needed when each section is built: which controls each section shows and their order (D1 guides panel, D2 quick-edit/properties, D3 layers/elements rows with visibility, lock and edit buttons, D4 asset configurer tools, D5 animation authoring). PNG tool list depends on B-021 library approval.
+Direction: Photoshop locations first, Blender where Photoshop has no default; scenes and library picker top left; guides and overall zoom in a bottom-left strip whose button pops out the guides panel; asset configurer mode swaps the right-side tools and shows only the asset. Still needed when each section is built: which controls each section shows and their order (D1 guides panel, D2 quick-edit/properties, D3 layers/elements rows with visibility, lock and edit buttons, D4 asset configurer tools, D5 animation authoring). B-021 libraries are approved; PNG tool placement and interaction still need D4. Hitbox smoothing is optional while Alt is held, with that shortcut shown in a tooltip.
 
 ## Ready
 
@@ -29,34 +21,27 @@ What: the `error` status carries `message`, often an English sentence the runtim
 Done when: runtime throws no user-facing sentences; editor shows identical text (pinned); full suite passes.
 Needs: nothing | Depends on: none
 
-### B-024: Bubble sample text lives in the runtime
-From: found by agent (B-018).
-Type: refactor | Status: ready | Size: S
-Modules: `src/runtime/bubble-config.js` (`BUBBLE_SAMPLE_TEXT`), `scripts/export-package.mjs`, `src/editor/inspector/`
-What: user-facing sample text sits in a logic module. Move it to the editor (and check whether export needs it at all).
-Done when: no user-facing text in `bubble-config.js`; bubble and export specs pass.
-Needs: nothing | Depends on: none
-
 ### B-022: Save edited assets (companion file, folders, backups)
 From: owner answers 2026-12-14.
-Type: feature | Status: ready (storage parts) | Size: L
-Modules: `scripts/serve.mjs` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor (PLACEHOLDER controls)
-What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (Option C; JSON skeleton rewrite later). Save to a separate folder (picked once, remembered) or in place with a backup per save (undo steps back; deleted when the server stops; website: browser private storage, swept at next start). Browsers without folder access download a ZIP.
-Done when: specified per step before coding (schema, read path, write path, backups).
-Needs: nothing for schema/read path | Depends on: B-020 (hitbox shapes)
+Type: feature | Status: ready (schema/read path); server writes parked | Size: L
+Modules: `scripts/` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor controls
+What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (skeleton unchanged; Spine JSON rewrite later). Save to a separate remembered folder or in place with per-save undo until server shutdown. On the website, use folder access where supported and browser-private backups swept on next start; otherwise offer ZIP download.
+Done when: versioned data round-trips, the loader reads it, and both save destinations work without unintended overwrite or loss of undo history.
+Next: define the companion schema and read path independently of server writes. The unshipped server draft is in local Git stash `c0fc41a877e0770b29b5490db1faa91df6c38cc3` (not on `origin/test`; carries unrelated copy-plumbing changes too). Do not restore its routes directly: first enforce trusted editor authorization and user-granted destination, canonical path containment and exact dependencies, conflict-safe writes/undo, and private backup cleanup on shutdown. No companion write endpoints are enabled in the shipped branch.
+Depends on: B-020b (hitbox shapes).
 
 ## In progress
 
-None.
+No implementation work left in this phase; see Ready for the next phase.
 
 ## Parked
 
 ### B-021: PNG image-editing toolset
 From: owner answer 2026-12-14.
-Type: feature | Status: needs-decision | Size: L
-Modules: pixel-painting module (planned), `src/runtime/` (per-sprite crop), asset configurer UI
-What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill, colour-key where cheap; libraries where they exist unless custom is faster. Edits are per-sprite scene settings by default, with an option (with warning) to save to file.
-Needs: library approval (research in progress) and D4 | Depends on: B-022 for saving to file
+Type: feature | Status: needs-design | Size: L
+Modules: `src/pixel-editing/` (B-021a), `src/runtime/` (per-sprite replay), asset configurer UI
+What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill and colour key. Edits are per-sprite replayable scene settings by default, with an option (with warning) to save to file.
+Needs: D4 for UI and tool interactions. Approved library list in `MAP.md`; no new dependencies installed. | Depends on: B-022 for saving to file
 
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
@@ -86,7 +71,7 @@ Needs: D4 | Depends on: B-010
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
 Type: feature | Status: needs-design | Size: L
 Modules: `src/runtime/` (model playback, asset writing), `src/editor/`
-What: first release covers click-triggered sequences and toggling individual model parts (Spine elements), saved by baking into model assets (decided 2026-12-14). Reversing and trimming are deferred.
+What: first release covers click-triggered animation sequences, bone-following hitboxes with triggers, and Spine part toggles. Save with the model in a `.spinal.json` companion first; rewriting Spine JSON is a later option. Live2D authoring, reversing and trimming are deferred.
 Done when: an authored sequence/part toggle saves into the asset and plays back from it.
 Needs: D5 (Live2D out of scope; saving per B-022; hitboxes per B-020, decided 2026-12-14) | Depends on: B-022
 
@@ -94,11 +79,41 @@ Needs: D5 (Live2D out of scope; saving per B-022; hitboxes per B-020, decided 20
 From TODO: "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
 Type: feature | Status: needs-design | Size: L
 Modules: new `src/viewer/` + `viewer.html`, `src/runtime/`, `esbuild.config.mjs`, `scripts/build-pages.mjs`
-What: a browser-only viewer entry in this repo, built and released with the editor (decided 2026-12-14).
+What: `viewer.html` is the same asset-configurer mode on its own page. Reuse one implementation in both places; build and release the browser entry with the editor.
 Done when: `viewer.html` opens supported models without starting the scene editor.
-Needs: viewer page layout (part of D4; the runtime boundary is ready since B-001.5) | Depends on: none remaining
+Needs: D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-011b: Perspective master switch
+From: owner follow-up to B-011.
+Type: feature | Status: done | Size: M
+Changed: a native panel button (placeholder styling/label) toggles perspective without changing the independent auto-size or depth-order settings. OFF hides guides and warnings and suspends sizing, depth order and calibration. New scenes start ON; older saves use their prior auto-size setting for the master switch. The panel itself never seeds a preset. An explicit off→on transition over an empty backdrop with no guides applies eye level; the preset selector is hidden for nonmatching guides.
+Checked: eight perspective browser tests cover real controls, sizing/order suspension, warnings, preset matching, legacy migration, reload and scene-file import; guide settings tests pin the saved defaults. Full Chromium + Electron suite: 128 passed.
+
+### B-024: Keep bubble sample lines in the inspector
+From: found by agent (B-018).
+Type: refactor | Status: done | Size: S
+Changed: the sample lines moved unchanged to `bubble-controls.js`; export used only the shared font settings, so no exporter change was needed.
+Checked: all five bubble and export tests pass.
+
+### B-025: Mirror around the asset centre
+From: owner report that mirror flipped around screen centre and lost the floor anchor.
+Type: bug | Status: done | Size: M
+Changed: mirror now reflects around the asset centre in both fitted and pinned layouts. Live `x` follows the on-screen centre; the serialized mirrored `x` keeps the old convention for compatibility. The inspector keeps the anchor, including when the sprite is locked.
+Checked: three browser regressions cover off-centre mirror/anchor, drag and nudge, and legacy import/reload (`editor-controls.spec.js`).
+
+### B-020b: Save hitbox outlines as polygons or thick strokes
+From: owner follow-up to B-020.
+Type: feature | Status: done (core) | Size: M
+Changed: primitive and lasso drawing aids return polygons; saved strokes are open paths with width and round caps/joins. Optional open/closed smoothing is available in the core; Alt and its tooltip are deferred to the drawing UI.
+Checked: 11 drawing-math tests pass.
+
+### B-021a: Replay per-sprite image edits on RGBA buffers
+From: owner chose replayable edit lists (B-021).
+Type: feature | Status: done (core) | Size: M
+Changed: versioned list and pure replay for crop, flip, quarter-turn rotate, nearest resize, colour adjustment, colour key and fill. The scene/runtime and UI do not use it yet. Brush/eraser and browser resize paths remain separate work.
+Checked: 13 pixel-editing tests pass; in a 2048×2048 Node smoke benchmark, per-op medians ranged from 2 to 28 ms.
 
 ### B-018: Runtime builds user-facing status text
 From: found by agent (B-007a).
@@ -116,7 +131,7 @@ Modules: `src/guides/` (new `presets.js`), `src/editor/guide-tools/perspective/`
 What: eye-level, low-angle and high-angle presets (by camera height). Turning perspective on over a transparent/solid backdrop with no guides applies eye-level; the user can switch (PLACEHOLDER control until D1) and adjust the applied guides like normal ones. Hand-authored guides are never replaced automatically.
 Done when: presets solve to their camera height/horizon on 16:9 and 9:16 (Node tests); enabling perspective on an empty backdrop applies eye-level; switching replaces the guides; scene files keep the chosen guides.
 Needs: nothing | Depends on: none
-Checked 2026-12-14: `src/guides/presets.js` (`PERSPECTIVE_PRESETS`: eyeLevel 160 cm / horizon 0.5, lowAngle 50 cm / 0.75, highAngle 300 cm / 0.25; three height posts each, aspect-independent) solves exactly on 16:9, 9:16 and 1:1 (Node tests). Editor: opening the Perspective panel over a transparent/colour backdrop with no guides applies eye level; `#persp-preset` (PLACEHOLDER: not designed; labels "Eye level", "Low angle", "High angle", "Preset") switches; existing guides are kept. Three new tests in `perspective.spec.js` (one import wait fixed: it waited on a transient `#status` text; 8 repeats 56/56). Full Electron run 109/109.
+Checked 2026-12-14: `src/guides/presets.js` (`PERSPECTIVE_PRESETS`: eyeLevel 160 cm / horizon 0.5, lowAngle 50 cm / 0.75, highAngle 300 cm / 0.25; three height posts each, aspect-independent) solves exactly on 16:9, 9:16 and 1:1 (Node tests). Initial editor integration applied eye level on panel open; B-011b supersedes that trigger. `#persp-preset` is a placeholder with labels "Eye level", "Low angle", "High angle" and accessible label "Preset". Three new tests in `perspective.spec.js` (one import wait fixed: it waited on a transient `#status` text; 8 repeats 56/56). Full Electron run 109/109.
 
 ### B-020: Shapes/hitbox core module (`src/drawing/`)
 From: owner answer 2026-12-14 (hitboxes drawn with a small drawing tool; separate drawing module).

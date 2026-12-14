@@ -9,12 +9,12 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 ## Files
 | File | Holds |
 |---|---|
-| `perspective-tool.js` | `initPerspective`: composition, recompute, backdrop frame tracking, lifecycle hooks, scene subscriptions, API, `debug` |
+| `perspective-tool.js` | Composition, master switch, recompute, frame tracking, scene hooks, public API and `debug` |
 | `tool-state.js` | Shared state object, localStorage keys, `readJson`/`writeJson`/`clone` |
 | `perspective-model.js` | Frame, backdrop key, effective guides and solve, character profiles, markers, heights |
 | `auto-sizing.js` | Sizing sprites at their feet, depth re-stacking, `applyAll`, Transform › Scale sync |
-| `guide-panel.js` | Footer button and floating panel (status, settings, preset select, add buttons, guide list, actions) |
-| `preset-guides.js` | Presets on empty backdrops: apply default on open, switch, which preset the guides equal |
+| `guide-panel.js` | Footer panel opener and floating panel (master switch, status, settings, presets, guides and actions) |
+| `preset-guides.js` | Empty-backdrop presets: seed on explicit activation, switch presets, detect exact matches |
 | `preset-text.js` | Preset option labels and the select's accessible label (PLACEHOLDER wording) |
 | `guide-id.js` | `guideId`: ids for new guide elements (placed and preset) |
 | `panel-fields.js` | `h` element builder and the ft/in or cm `heightField` |
@@ -35,9 +35,10 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 ## Gotchas
 - `state.settings` is the same object as `scene.perspective`; `onSceneLoaded` replaces both. Read `state.settings` at use time in event handlers.
 - Creation order is the DOM order (panel before overlay SVG in the stage) and the listener order; keep it.
-- Presets (B-011): "perspective on" = the panel going from closed to open (`setPanelOpen`: footer button, P, Eye test, Mark head & feet). It applies `DEFAULT_PRESET_ID` only when the backdrop is empty (`bgMode` not image) and no guides are in force (none, or cleared to `[]`); existing guides are never replaced. No preset id is stored: the select shows one only while the guides equal it.
-- PLACEHOLDER: not designed: the preset select (`#persp-preset`) and its wording (`preset-text.js`).
+- B-011: the master switch lives inside the panel; neither opening the panel nor loading a scene seeds guides. Explicit off→on uses eye level only with a transparent/colour backdrop and no guides (including a cleared set). The select is present only for an exact preset match on those backdrops; no preset id is saved.
+- Off pauses overlay, sizing and depth re-stacking without changing the guides, anchors, draw order or independent options. Guide editing and calibration controls are inactive; any unfinished placement/eye test/marker work is canceled. Ordinary stage edits still work.
+- PLACEHOLDER: not designed: the master button (`#persp-enabled`) and off wording; the preset select (`#persp-preset`) and its wording (`preset-text.js`).
 - Lock rule (B-007): `applyAuto`, `placeFeet` and `setCharScale` leave a `sprite.locked` sprite's layout, anchor and character scale alone (`setCharScale` re-renders the scale control with the real value). `isAutoFor` still counts it, so its controls look the same, and `applyDepthOrder` still stacks it.
 
 ## Tests
-`tests/e2e/perspective.spec.js` (through `window.__spineViewer` and the panel; presets: the three B-011 tests at the end, `debug.presetId`), `tests/e2e/elements.spec.js` (locked sprite: not auto-sized, character scale refused, still depth-stacked), `tests/e2e/guides-math.spec.js` (the maths it calls), `tests/e2e/perspective-math.spec.js` (pins `height-text.js` and `solver-text.js` output).
+`tests/e2e/perspective.spec.js` (real panel switch, overlay/sizing/order suspension, presets, reload/import and legacy settings; `debug.presetId`), `tests/e2e/elements.spec.js` (locked sprite: not auto-sized, character scale refused, still depth-stacked), `tests/e2e/guides-math.spec.js` (the maths it calls), `tests/e2e/perspective-math.spec.js` (pins `height-text.js` and `solver-text.js` output).

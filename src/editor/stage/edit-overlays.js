@@ -73,7 +73,7 @@ export function createEditOverlays(ctx, parts) {
 
   /** In: current stage geometry, selection and perspective warnings from editor state.
    * Out: no return value; updates stage overlays.
-   * Why: only the selected sprite gets edit affordances, but invalid perspective still needs feedback.
+   * Why: only the selected sprite gets edit affordances; warning-only boxes require active auto-sizing.
    *   Runs on edits, pointer moves and resizes, not every frame. */
   function updateEditOverlays() {
     const { w, h } = parts.canvasSize();
@@ -81,7 +81,8 @@ export function createEditOverlays(ctx, parts) {
     const persp = getPerspective();
     for (const sprite of scene.sprites.values()) {
       const selected = state.editMode && sprite.id === scene.activeSpriteId;
-      if (preview || (!selected && !sprite.perspInvalid)) {
+      const warning = sprite.perspInvalid && persp?.isAutoFor(sprite);
+      if (preview || (!selected && !warning)) {
         sprite.overlay?.remove();
         sprite.overlay = null;
         continue;

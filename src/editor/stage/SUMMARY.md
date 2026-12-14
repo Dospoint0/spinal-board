@@ -28,6 +28,7 @@ Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves d
 - `cfg.x` is the on-screen box centre, mirrored or not (B-025; the runtime owns the mirror transform and the saved-file form), so drags and nudges need no mirror case.
 - `wireControls` runs right after the window keydown listener in `wireEvents`; drag-end listeners come before the sprite-release ones (same order as before the split).
 - `handleSpriteKey` assumes `onKeyDown`'s guards already ran (no field focused, no preview, picker closed).
+- Warning-only boxes require active perspective auto-sizing; turning perspective off hides them without clearing sprite anchors.
 - Lock rule (B-007): a `sprite.locked` sprite can be selected, but the edit-mode drag (`pointer-editing.js`), the resize handle (`edit-overlays.js`), arrow / +/- keys (`sprite-keys.js`, and `scaleActiveSprite`) and the scale control (`setSpriteScale`: slider, numeric field, perspective character scale) change nothing; a refused scale edit re-renders the control with the sprite's real value. Perspective auto-size skips it too (`../guide-tools/perspective/`). Delete and other inspector edits are not blocked. Hidden sprites are never hit here because the editor's scene uses `applyHidden`.
 
 ## Tests

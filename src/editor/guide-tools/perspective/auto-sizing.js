@@ -38,10 +38,10 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   const { canvasSize, frame, backdropKey, markers, heightInfo, solvedUsable } = model;
 
   /** In: none.
-   * Out: true when the scene has auto-sizing on, a usable solve and a loaded backdrop.
+   * Out: true when perspective and auto-sizing are on with solved, ready guides.
    * Why: sizing against a frame that is still loading would jump. */
   function isActive() {
-    return state.settings.auto && solvedUsable() && (!state.frameInfo.url || state.frameInfo.ready);
+    return state.settings.enabled && state.settings.auto && scene.perspective === state.settings && solvedUsable() && (!state.frameInfo.url || state.frameInfo.ready);
   }
 
   /** In: sprite (or null).
@@ -56,14 +56,14 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   }
 
   /** In: sprite and the current solved perspective.
-   * Out: whether the sprite's layout or relative calibration changed; false for a
-   *   locked sprite, which is left untouched.
+   * Out: whether the layout or relative calibration changed; no writes while
+   *   perspective is off, the scene is loading, or the sprite is locked.
    * Why: depth-based resizing uses the ground anchor without discarding manual scale;
    *   B-007 lock rule: a locked sprite keeps its layout and scale. The anchor sits under
    *   the box centre, so mirroring (about that centre, B-025) leaves it valid.
    * Side effects / errors: writes sprite.groundAnchor, perspInvalid, layoutConfig; may set settings.relK. */
   function applyAuto(sprite) {
-    if (sprite.locked) return false;
+    if (!state.settings.enabled || scene.perspective !== state.settings || sprite.locked) return false;
     const settings = state.settings;
     if (!isAutoFor(sprite)) {
       sprite.perspInvalid = false;
@@ -129,20 +129,20 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   }
 
   /** In: sprite, canvas px (x, y).
-   * Out: no return value; a locked sprite is left as it is.
+   * Out: no return value; a locked or manually sized sprite is left as it is.
    * Why: dragging / nudging an auto-sized sprite moves its feet, then it is
    *   sized for that spot; a locked sprite keeps its anchor and layout (B-007). */
   function placeFeet(sprite, x, y) {
-    if (sprite.locked) return;
+    if (!isAutoFor(sprite) || sprite.locked) return;
     sprite.groundAnchor = { ...canvasToUv(x, y, frame()), key: backdropKey() };
     applyAll({ only: sprite, persist: false });
   }
 
   /** In: none.
-   * Out: true when depth layering is on and the guides are solved.
+   * Out: true when perspective and depth layering are on with solved, ready guides.
    * Why: depth layering needs solved guides (auto-sizing itself may be off). */
   function isDepthOrdering() {
-    return state.settings.depthOrder && solvedUsable() && (!state.frameInfo.url || state.frameInfo.ready);
+    return state.settings.enabled && state.settings.depthOrder && scene.perspective === state.settings && solvedUsable() && (!state.frameInfo.url || state.frameInfo.ready);
   }
 
   /** In: sprite, frame f.
@@ -210,15 +210,15 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   }
 
   /** In: sprite, character scale v, { persist = true }.
-   * Out: no return value; a locked sprite keeps its character scale and the
-   *   transform control is re-rendered with the selected sprite's real value.
-   * Why: manual size controls edit the character scale of auto-sized sprites;
-   *   B-007 lock rule blocks them for locked sprites. */
+   * Out: no return value; writes scale only for an unlocked, auto-sized sprite.
+   * Why: controls change character scale only while auto-sizing owns it;
+   *   a locked sprite shows its actual value instead (B-007). */
   function setCharScale(sprite, v, { persist = true } = {}) {
     if (sprite.locked) {
       syncScaleControl();
       return;
     }
+    if (!isAutoFor(sprite)) return;
     sprite.charScale = clampCharScale(v);
     applyAll({ persist, only: sprite });
     syncScaleControl(sprite);

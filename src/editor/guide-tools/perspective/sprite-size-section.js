@@ -28,7 +28,7 @@ export function createSpriteSizeSection(deps) {
 
   /** In: none (selected sprite).
    * Out: no return value.
-   * Why: rebuilt whenever selection, sizes or units change.
+   * Why: height options remain editable while off, but interactive calibration needs the overlay.
    * Side effects / errors: replaces the section's children (empty without a selection). */
   function syncSpritePanel() {
     const sprite = deps.getActiveSprite();
@@ -41,7 +41,10 @@ export function createSpriteSizeSection(deps) {
     const prof = profileFor(sprite.characterId);
     spriteSection.append(h("h3", { text: "Size & height" }));
     let note;
-    if (isAutoFor(sprite)) {
+    const auto = isAutoFor(sprite);
+    if (!settings.enabled) {
+      note = "Perspective is off."; // PLACEHOLDER: not designed
+    } else if (auto) {
       note = sprite.perspInvalid
         ? "Feet are above the horizon: size kept. Move the character lower."
         : `Auto-sized by the guides (${formatHeight(info.cm, units)} × ${clampCharScale(sprite.charScale ?? 1).toFixed(2)} scale × ${settings.override.toFixed(2)} overall).`;
@@ -52,7 +55,7 @@ export function createSpriteSizeSection(deps) {
     } else {
       note = "Not auto-sized: add perspective guides (Perspective button) to size characters by where they stand.";
     }
-    spriteSection.append(h("div", { class: `panel-hint${sprite.perspInvalid ? " persp-warn" : ""}`, id: "persp-sprite-note", text: note }));
+    spriteSection.append(h("div", { class: `panel-hint${auto && sprite.perspInvalid ? " persp-warn" : ""}`, id: "persp-sprite-note", text: note }));
     if (isDepthOrdering()) {
       spriteSection.append(
         h("div", {
@@ -109,12 +112,14 @@ export function createSpriteSizeSection(deps) {
       h(
         "div",
         { class: "field-row" },
-        h("button", { type: "button", id: "persp-calibrate", title: "Mark where this character's head and feet are (props, hair or effects can make its box taller)", text: "Mark head & feet", onclick: () => deps.startCalibration(sprite) }),
+        h("button", { type: "button", id: "persp-calibrate", disabled: !settings.enabled, title: "Mark where this character's head and feet are (props, hair or effects can make its box taller)", text: "Mark head & feet", onclick: () => deps.startCalibration(sprite) }),
         Number.isFinite(prof.head)
           ? h("button", {
               type: "button",
               text: "Reset markers",
+              disabled: !settings.enabled,
               onclick: () => {
+                if (!state.settings.enabled) return;
                 setProfile(sprite.characterId, { head: null, foot: null });
                 applyAll();
                 syncSpritePanel();
@@ -125,7 +130,9 @@ export function createSpriteSizeSection(deps) {
           type: "button",
           title: "Use this character, sized by eye, as a height reference for the guides",
           text: "Eye test",
+          disabled: !settings.enabled,
           onclick: () => {
+            if (!state.settings.enabled) return;
             deps.setPanelOpen(true);
             deps.startEyeTest();
           },

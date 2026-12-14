@@ -8,28 +8,30 @@
  *
  * NOTES
  *   Settings: { guides: guide set | null (null = use the backdrop's default),
- *   auto, depthOrder, override, defaultHeightCm, relK: relative-scale anchor | null }.
+ *   enabled, auto, depthOrder, override, defaultHeightCm, relK: relative-scale anchor | null }.
  */
 import { clampOverride, DEFAULT_CHARACTER_HEIGHT_CM } from "./perspective.js";
 import { validGuideSet } from "./guide-elements.js";
 
 /** In: none.
- * Out: fresh settings: auto-sizing on, depth layering off, no own guides.
- * Why: new scenes opt in to auto-sizing; old scenes do not (see normaliseSettings). */
+ * Out: perspective and auto-sizing on, depth layering off, no own guides.
+ * Why: a new scene opts in without automatically placing any guides. */
 export function newScenePerspective() {
-  return { guides: null, auto: true, depthOrder: false, override: 1, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null };
+  return { guides: null, enabled: true, auto: true, depthOrder: false, override: 1, defaultHeightCm: DEFAULT_CHARACTER_HEIGHT_CM, relK: null };
 }
 
 /** In: p, a saved scene.perspective (any value, possibly missing).
- * Out: complete settings with invalid fields replaced by defaults.
- * Why: scenes saved before this feature (no field) start with auto-sizing OFF
- *   so nothing they contain resizes. */
+ * Out: complete settings with an explicit master switch and independent auto setting.
+ * Why: legacy scenes use their previous auto-sizing setting as the master switch;
+ *   scenes predating perspective stay off so their sprites don't resize. */
 export function normaliseSettings(p) {
-  if (!p || typeof p !== "object") return { ...newScenePerspective(), auto: false };
+  if (!p || typeof p !== "object") return { ...newScenePerspective(), enabled: false, auto: false };
   const positive = (n) => Number.isFinite(n) && n > 0;
+  const auto = p.auto !== false;
   return {
     guides: validGuideSet(p.guides) ? p.guides : null,
-    auto: p.auto !== false,
+    enabled: typeof p.enabled === "boolean" ? p.enabled : auto,
+    auto,
     depthOrder: p.depthOrder === true,
     override: clampOverride(p.override ?? 1),
     defaultHeightCm: positive(p.defaultHeightCm) ? p.defaultHeightCm : DEFAULT_CHARACTER_HEIGHT_CM,

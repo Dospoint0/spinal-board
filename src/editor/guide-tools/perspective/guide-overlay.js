@@ -89,21 +89,21 @@ export function createGuideOverlay({ stage, scene, state, model }) {
 
   /** In: canvas px (x, y), height cm.
    * Out: canvas px height of an upright of that height there; 0 above the
-   *   horizon; null without a usable (or anchored) solve.
+   *   horizon; null when perspective is off or lacks a usable (or anchored) solve.
    * Why: the ruler under the mouse and the test hook's heightAt. */
   function heightAtCanvas(x, y, cm) {
-    if (!solvedUsable()) return null;
+    if (!state.settings.enabled || !solvedUsable()) return null;
     return uprightHeightPx(state.solved, state.settings.relK, frame(), x, y, cm);
   }
 
   /** In: none (state).
    * Out: no return value.
    * Why: the overlay is cheap to rebuild and always matches the state.
-   * Side effects / errors: replaces the SVG's children; hides it when not needed. */
+   * Side effects / errors: replaces the SVG's children; always hides it while perspective is off. */
   function renderOverlay() {
     const { solved, settings, units, panelOpen, keepVisible, placing, calibrating, mouse } = state;
     const inPreview = document.body.classList.contains("preview");
-    const show = !inPreview && (panelOpen || keepVisible || placing || calibrating);
+    const show = settings.enabled && !inPreview && (panelOpen || keepVisible || placing || calibrating);
     svg.classList.toggle("hidden", !show);
     svg.replaceChildren();
     if (!show) return;

@@ -1,10 +1,8 @@
 /**
  * guide-panel.js: the floating "Perspective" panel and its footer button:
  * solve status, scene settings, the add-guide buttons, the guide list and
- * backdrop-default actions, the preset select on empty backdrops (B-011);
- * also the panel's own placing / eye-test / calibration step views.
- * Opening the panel applies the default preset when the backdrop and the
- * guides are empty (preset-guides.js).
+ * backdrop-default actions, the master switch and the preset select on
+ * empty backdrops (B-011); also placing / eye-test / calibration step views.
  *
  * INDEX
  *   createGuidePanel   factory; builds the button and panel, returns the functions below
@@ -12,7 +10,7 @@
  *   setPanelOpen       open or close the panel (closing ends any placing mode)
  *   statusLine         solve status text and its style class
  *   renderPanel        rebuild the panel for the current state
- *   presetSelect       PLACEHOLDER preset select (empty backdrops only)
+ *   presetSelect       PLACEHOLDER preset select (exact match on an empty backdrop)
  *   elementRow         one guide in the list: heights/lengths, notes, Redo/Remove
  *   elementTitle       display title of a guide element
  *   backdropLabel      display name of a backdrop key
@@ -46,7 +44,7 @@ function backdropLabel(key) {
 }
 
 /** In: deps { stage, scene, statusEl, footerAnchor, charactersById, getActiveSprite,
- *   state, model, sizing (auto-sizing.js), presets (preset-guides.js), recompute(), guidesChanged(),
+ *   state, model, sizing (auto-sizing.js), presets, setEnabled(enabled), recompute(), guidesChanged(),
  *   renderOverlay(), syncSpritePanel(), and late-bound calibration-interaction.js
  *   functions startPlacing, cancelPlacing, startEyeTest, endEyeTest, finishEyeTest, endCalibration }.
  * Out: { panel (element), renderPanel, setPanelOpen }.
@@ -99,16 +97,12 @@ export function createGuidePanel(deps) {
 
   /** In: open (truthy to open).
    * Out: no return value.
-   * Why: opening the panel turns perspective on, which applies the default
-   *   preset on an empty backdrop with no guides (B-011); closing it also ends
-   *   placing, eye test and calibration.
-   * Side effects / errors: opening may set and persist the scene's guides. */
+   * Why: panel visibility is independent of whether perspective is on;
+   *   closing the panel still ends placing, eye test and calibration. */
   function setPanelOpen(open) {
-    const opening = !!open && !state.panelOpen;
     state.panelOpen = !!open;
     panel.classList.toggle("hidden", !state.panelOpen);
     toggleBtn.classList.toggle("active", state.panelOpen);
-    if (opening) presets.applyDefaultPreset();
     if (!state.panelOpen) {
       deps.cancelPlacing();
       deps.endEyeTest();
@@ -123,6 +117,7 @@ export function createGuidePanel(deps) {
    * Why: one line telling the user whether the guides size anything yet. */
   function statusLine() {
     const solved = state.solved;
+    if (!state.settings.enabled) return { cls: "off", text: "Perspective is off." }; // PLACEHOLDER: not designed
     if (!solved) return { cls: "", text: "" };
     if (!state.settings.auto) return { cls: "off", text: "Auto-size is off for this scene." };
     if (state.frameInfo.url && !state.frameInfo.ready) return { cls: "", text: "Loading backdrop…" };
@@ -145,14 +140,15 @@ export function createGuidePanel(deps) {
 
   /** In: none.
    * Out: no return value.
-   * Why: the panel is rebuilt from state after every change (it is small).
+   * Why: the master switch remains reachable in every mode; guide edits require it on.
    * Side effects / errors: replaces the panel's children; no-op while closed. */
   function renderPanel() {
     if (!state.panelOpen) return;
     const { guides, source } = effective();
     const key = backdropKey();
     const st = statusLine();
-    const solved = state.solved;
+    const enabled = state.settings.enabled;
+    const solved = enabled ? state.solved : null;
     panel.replaceChildren();
 
     const header = h(
@@ -161,7 +157,18 @@ export function createGuidePanel(deps) {
       h("span", { class: "persp-title", text: "Perspective" }),
       h("button", { type: "button", class: "persp-close", title: "Close (guides hide unless kept visible)", text: "✕", onclick: () => setPanelOpen(false) })
     );
-    panel.append(header);
+    // PLACEHOLDER: not designed (native unstyled toggle button and wording).
+    const enableButton = h("button", {
+      id: "persp-enabled",
+      type: "button",
+      "aria-pressed": String(enabled),
+      text: "Enable perspective",
+      onclick: () => {
+        deps.setEnabled(!state.settings.enabled);
+        panel.querySelector("#persp-enabled")?.focus();
+      },
+    });
+    panel.append(header, enableButton);
     panel.append(h("div", { class: `persp-status ${st.cls}`, role: "status", id: "persp-status" }, st.text));
     if (solved && solved.needs && (solved.status === "absolute" || solved.status === "relative")) {
       panel.append(h("div", { class: "persp-hint", text: needsText(solved) }));
@@ -292,7 +299,7 @@ export function createGuidePanel(deps) {
         h("span", { text: "Layer by depth (nearer in front)" })
       )
     );
-    if (state.settings.depthOrder && !isDepthOrdering()) {
+    if (enabled && state.settings.depthOrder && !isDepthOrdering()) {
       panel.append(h("div", { class: "persp-hint warn", id: "persp-depth-hint", text: "Depth layering starts once the guides are solved." }));
     }
 
@@ -334,7 +341,8 @@ export function createGuidePanel(deps) {
       srcRow.append(h("span", { class: "persp-warn", text: " (marked on a different background)" }));
     }
     panel.append(srcRow);
-    if (presets.isEmptyBackdrop()) panel.append(presetSelect());
+    const presetId = presets.matchingPresetId();
+    if (presetId) panel.append(presetSelect(presetId));
 
     const visBox = h("input", { type: "checkbox", id: "persp-visible", checked: state.keepVisible });
     visBox.addEventListener("change", () => {
@@ -346,7 +354,7 @@ export function createGuidePanel(deps) {
 
     // Add buttons.
     const addBtn = (kind, label, title) =>
-      h("button", { type: "button", "data-add": kind, title, text: label, onclick: () => deps.startPlacing(kind) });
+      h("button", { type: "button", "data-add": kind, disabled: !enabled, title, text: label, onclick: () => deps.startPlacing(kind) });
     panel.append(
       h("div", { class: "persp-subtitle", text: "Add a guide" }),
       h(
@@ -360,6 +368,7 @@ export function createGuidePanel(deps) {
         h("button", {
           type: "button",
           "data-add": "eyetest",
+          disabled: !enabled,
           title: "Use a character of known height, sized by eye, as a height reference",
           text: "Eye test…",
           onclick: deps.startEyeTest,
@@ -380,6 +389,7 @@ export function createGuidePanel(deps) {
         h("button", {
           type: "button",
           id: "persp-save-default",
+          disabled: !enabled,
           title: "Every scene using this backdrop gets these guides unless it has its own",
           text: "Save as backdrop default",
           onclick: () => {
@@ -396,6 +406,7 @@ export function createGuidePanel(deps) {
         h("button", {
           type: "button",
           id: "persp-revert-default",
+          disabled: !enabled,
           title: "Drop this scene's own guides and use the backdrop's default",
           text: "Use backdrop default",
           onclick: () => {
@@ -412,6 +423,7 @@ export function createGuidePanel(deps) {
           type: "button",
           title: "Forget the default you saved for this backdrop",
           text: "Forget saved default",
+          disabled: !enabled,
           onclick: () => {
             delete state.userBackdropGuides[key];
             writeJson(BACKDROP_GUIDES_KEY, state.userBackdropGuides);
@@ -448,6 +460,7 @@ export function createGuidePanel(deps) {
           type: "button",
           class: "danger",
           text: source === "scene" ? "Clear guides" : "Clear (this scene)",
+          disabled: !enabled,
           title: "Remove every guide from this scene",
           onclick: () => {
             if (!window.confirm("Remove all guides from this scene?")) return;
@@ -461,34 +474,41 @@ export function createGuidePanel(deps) {
     if (actions.childNodes.length) panel.append(actions);
   }
 
-  /** In: none (the scene's guides).
-   * Out: a native <select> of the fixed presets; a blank first option is
-   *   selected while the guides equal no preset.
-   * Why: B-011 lets the user switch presets on an empty backdrop; choosing
-   *   one replaces the scene's guides (preset-guides.js applyPreset). */
-  function presetSelect() {
+  /** In: current, the preset id exactly matched by the scene's guides.
+   * Out: a native preset select, read-only while perspective is off.
+   * Why: a different preset can replace the matched set, never custom guides. */
+  function presetSelect(current) {
     // PLACEHOLDER: not designed (native unstyled select; wording in preset-text.js).
-    const current = presets.matchingPresetId();
     const select = h(
       "select",
-      { id: "persp-preset", "aria-label": PRESET_SELECT_LABEL, onchange: () => select.value && presets.applyPreset(select.value) },
-      current ? null : h("option", { value: "" }),
+      {
+        id: "persp-preset",
+        "aria-label": PRESET_SELECT_LABEL,
+        disabled: !state.settings.enabled,
+        onchange: () => {
+          if (!presets.matchingPresetId() || !presets.applyPreset(select.value)) return;
+          guidesChanged({ persist: false });
+          scene.persistStage();
+        },
+      },
       PERSPECTIVE_PRESETS.map((p) => h("option", { value: p.id, text: PRESET_LABELS[p.id] }))
     );
-    select.value = current || "";
+    select.value = current;
     return select;
   }
 
   /** In: guide element el, source of the guides ("scene" | "backdrop").
    * Out: the list row element.
-   * Why: each guide's real sizes are edited in place; editing a backdrop
-   *   default copies it into the scene first (ownGuides). */
+   * Why: enabled guide edits apply in place; editing a backdrop default copies
+   *   it into the scene first (ownGuides). */
   function elementRow(el, source) {
-    const info = state.solved?.elementInfo?.[el.id];
+    const enabled = state.settings.enabled;
+    const info = enabled ? state.solved?.elementInfo?.[el.id] : null;
     const units = state.units;
     const row = h("div", { class: `persp-item${info && !info.ok ? " bad" : ""}`, "data-el": el.id });
     row.append(h("div", { class: "persp-item-title" }, h("span", { class: `persp-swatch ${el.type}${el.eyeTest ? " eye" : ""}` }), h("span", { text: elementTitle(el) })));
     const editEl = (fn) => {
+      if (!state.settings.enabled) return;
       const g = ownGuides();
       const target = g.elements.find((e) => e.id === el.id);
       if (!target) return;
@@ -502,7 +522,7 @@ export function createGuidePanel(deps) {
           "label",
           { class: "persp-row" },
           h("span", { text: el.type === "side" ? "Top line height" : "Height" }),
-          heightField({ units, cm: el.heightCm, onCommit: (v) => editEl((t) => (t.heightCm = v)) })
+          heightField({ units, cm: el.heightCm, disabled: !enabled, onCommit: (v) => editEl((t) => (t.heightCm = v)) })
         )
       );
     }
@@ -515,6 +535,7 @@ export function createGuidePanel(deps) {
           heightField({
             units,
             cm: el[prop],
+            disabled: !enabled,
             allowEmpty: true,
             title: "Optional real length; with both sides set, the camera is solved for true heights",
             onCommit: (v) => editEl((t) => (t[prop] = v)),
@@ -532,6 +553,7 @@ export function createGuidePanel(deps) {
           ? h("button", {
               type: "button",
               text: "Redo",
+              disabled: !enabled,
               title: "Mark this guide's points again",
               onclick: () => deps.startPlacing(el.type === "side" ? `side-${el.side || "left"}` : el.type, el.id),
             })
@@ -540,6 +562,7 @@ export function createGuidePanel(deps) {
           type: "button",
           class: "danger",
           text: "Remove",
+          disabled: !enabled,
           onclick: () =>
             editEl(() => {
               const g = ownGuides();

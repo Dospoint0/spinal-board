@@ -4,9 +4,9 @@
  *  - A floating "Perspective" panel (footer button) where guides are added:
  *    side lines (8 points), height posts (the 4-point mode is two posts),
  *    ground rectangles (optional real size) and eye-test references (a placed
- *    character of known height, sized by eye). On an empty backdrop
- *    (transparent or colour) opening the panel with no guides applies the
- *    eye-level preset, and a preset select switches presets (B-011).
+ *    character of known height, sized by eye). The scene switch inside the
+ *    panel gates perspective; explicitly turning it on over an empty backdrop
+ *    with no guides applies the eye-level preset (B-011).
  *  - An SVG overlay on the stage that draws the guides, the solved horizon
  *    and a height ruler under the mouse; guide points are draggable.
  *  - Character auto-sizing: every sprite's height follows where its feet are
@@ -19,6 +19,7 @@
  * INDEX
  *   initPerspective          compose the tool's parts; return its public API
  *   recompute                re-solve the guides and refresh panel, overlay and sprite section
+ *   setEnabled               switch perspective without changing independent settings
  *   guidesChanged            re-solve and resize after a guide edit
  *   refreshFrameInfo         track the natural size of the image/video backdrop
  *   setBundledBackdropGuides register bundled default guides per backdrop
@@ -29,8 +30,8 @@
  *
  * Storage
  *  - Per scene (scene.perspective, saved with the scene): own guides (or null
- *    = use the backdrop's default guides), auto on/off, override, default
- *    character height, relative-scale anchor.
+ *    = use the backdrop's default guides), master switch, independent auto-size
+ *    and depth-order settings, override, default height and relative-scale anchor.
  *  - Per backdrop (localStorage, plus bundled defaults from
  *    assets/examples/examples.json): default guides for an image backdrop.
  *  - Per character asset (localStorage): real height and head/feet markers.
@@ -85,7 +86,7 @@ export function initPerspective(ctx) {
     syncSpritePanel: () => spriteSection.syncSpritePanel(),
   });
   // No DOM or listeners: created here so the panel gets it directly.
-  const presets = createPresetGuides({ scene, state, model, guidesChanged });
+  const presets = createPresetGuides({ scene, state, model });
   const panel = createGuidePanel({
     stage,
     scene,
@@ -97,6 +98,7 @@ export function initPerspective(ctx) {
     model,
     sizing,
     presets,
+    setEnabled,
     recompute,
     guidesChanged,
     renderOverlay: () => overlay.renderOverlay(),
@@ -156,12 +158,26 @@ export function initPerspective(ctx) {
     spriteSection.syncSpritePanel();
   }
 
-  /** In: none.
+  /** In: enabled, the new master switch value from the Perspective panel.
+   * Out: no return value; persists the switch and any resulting guides or layout.
+   * Why: only explicit activation can seed a preset; disabling stops the tool
+   *   without discarding calibration, anchors, independent options or draw order. */
+  function setEnabled(enabled) {
+    if (enabled === state.settings.enabled || scene.perspective !== state.settings) return;
+    state.settings.enabled = enabled;
+    if (enabled) presets.applyDefaultPreset();
+    else interaction.cancelInteractions();
+    guidesChanged({ persist: false });
+    ctx.updateEditOverlays();
+    scene.persistStage();
+  }
+
+  /** In: { persist = true }, whether to persist changes from applying the solve.
    * Out: no return value.
    * Why: after a guide edit, sizes follow the new solve. */
-  function guidesChanged() {
+  function guidesChanged({ persist = true } = {}) {
     recompute();
-    applyAll();
+    applyAll({ persist });
   }
 
   /** In: none (scene background).
@@ -211,9 +227,7 @@ export function initPerspective(ctx) {
   function onSceneLoaded() {
     state.settings = normaliseSettings(scene.perspective);
     scene.perspective = state.settings;
-    interaction.cancelPlacing();
-    state.eyeTest = null;
-    state.calibrating = null;
+    interaction.cancelInteractions();
     refreshFrameInfo();
     recompute();
     applyAll({ persist: false });
