@@ -11,6 +11,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Test all: `pnpm test` | one spec: `pnpm exec playwright test tests/e2e/scenes.spec.js`; build first and install Chromium with `PLAYWRIGHT_BROWSERS_PATH=.pw-browsers pnpm exec playwright install chromium` if missing
 - Include Electron tests (headless Linux): `RUN_ELECTRON=1 LWPG_ELECTRON_NO_SANDBOX=1 xvfb-run -a pnpm test` with Electron and Xvfb installed
 - Lint / format: not configured; whitespace check: `git diff --check`
+- Never commit `AGENTS.md`, `DECISIONS.md`, `LIBRARIES.md` (owner, 2026-12-14; listed in `.git/info/exclude`)
 - After every major change: commit, then `git push origin test` (work happens on the `test` branch; owner instruction 2026-12-14)
 
 ## Modules
@@ -19,7 +20,8 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 | `src/runtime/` | Scene playback, model rendering, voice audio, speech bubbles | Vendored Spine runtimes, optional Cubism |
 | `src/library/` | Available models/media: folder scanning, bundled assets, manifest | `src/runtime/` |
 | `src/guides/` | DOM-free perspective solving, auto-sizing, depth order, guide settings, geometry and empty-backdrop presets | none |
-| `src/drawing/` | DOM-free hitbox shapes: shape data, outlines, simplification, hit-testing, bone-space transforms (on-screen tools pending design) | none |
+| `src/drawing/` | DOM-free hitbox polygons, thick strokes, simplification, smoothing, hit-testing and bone-space transforms | none |
+| `src/pixel-editing/` | DOM-free validation and replay of per-sprite image edit lists on raw RGBA buffers | none |
 | `src/export/` | Browser-side wallpaper ZIP packaging | `src/runtime/`, `src/library/` |
 | `src/wallpaper/` | Wallpaper entries (live page and exported package) | `src/runtime/`, `src/library/` |
 | `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
@@ -31,6 +33,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Any editor control -> `src/editor/SUMMARY.md`, then the sub-module's `SUMMARY.md` (e.g. `src/editor/layers/`)
 - Playback, rendering, click animations or bubbles -> `src/runtime/SUMMARY.md`
 - Hitbox shapes and hit-testing -> `src/drawing/SUMMARY.md`
+- Image edit-list format and replay -> `src/pixel-editing/SUMMARY.md`
 - Perspective maths, auto-sizing, depth order, presets -> `src/guides/SUMMARY.md`; library scanning -> `src/library/SUMMARY.md`
 - Exported wallpaper behavior -> `src/wallpaper/SUMMARY.md`, `src/export/SUMMARY.md`
 - Local API or desktop startup -> `scripts/serve.mjs` or `electron/main.cjs`
@@ -43,13 +46,14 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Backdrop: the scene background; an image can have its own default guide set.
 
 ## Conventions (decided by the owner; see DECISIONS.md)
-- `src/` modules: `runtime/`, `library/`, `guides/`, `drawing/`, `export/`, `wallpaper/`, `editor/` (later `viewer/` and a pixel-painting module); see DECISIONS 2026-12-14.
+- `src/` modules: `runtime/`, `library/`, `guides/`, `drawing/`, `pixel-editing/`, `export/`, `wallpaper/`, `editor/` (later `viewer/`); see DECISIONS 2026-12-14.
 - UI keeps the existing pixel-art design language and its two colour themes (more may come later).
 - Assets and audio: code-generated or royalty-free only; no AI-generated assets.
 - Animation authoring writes into model assets. Layer/element lock and visibility are saved in scenes but not applied on export.
 
 ## Pre-approved (no need to ask)
-- No new libraries or patterns recorded yet.
+- Libraries (PNG toolset, 2026-12-14): cropperjs, pica, @jsquash/resize, glfx.js, gl-chromakey
+- Patterns: per-sprite image edits stored as a replayable edit list in the scene
 
 ## Do not read
 `node_modules/`, `vendor/`, `dist/`, `out/`, `release/`, `test-results/`, `.pw-browsers/`, `.fixtures/`, `.scratch/`.
