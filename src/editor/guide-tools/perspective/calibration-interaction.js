@@ -14,6 +14,7 @@
  *   cancelInteractions             drop transient placement, calibration and drag state
  *   localPoint                     pointer event -> canvas px (any view zoom)
  *   endHandleDrag                  finish dragging a guide or marker handle
+ *   onKeyDown                      capture Esc/P unless a scene modal owns input
  */
 import { canvasToUv } from "../../../guides/backdrop-frame.js";
 import { setGuidePoint, guideElementsFromPoints } from "../../../guides/guide-elements.js";
@@ -21,7 +22,7 @@ import { dragMarker, isDefaultMarkers } from "../../../guides/auto-size.js";
 import { RECIPES } from "./placement-recipes.js";
 import { guideId } from "./guide-id.js";
 
-/** In: deps { scene, stage, clientToStage, statusEl, charactersById, getActiveSprite,
+/** In: deps { scene, stage, clientToStage, isSceneModalOpen, statusEl, charactersById, getActiveSprite,
  *   pinSprite, updateEditOverlays, playSound, state, model, sizing (auto-sizing.js),
  *   svg, panel (elements), renderPanel, setPanelOpen (guide-panel.js),
  *   renderOverlay, scheduleOverlay (guide-overlay.js), recompute(), guidesChanged(),
@@ -306,30 +307,29 @@ export function createCalibrationInteraction(deps) {
     scheduleOverlay();
   });
 
-  // Esc cancels placement / eye test / calibration before the editor sees it;
-  // P toggles the panel.
-  window.addEventListener(
-    "keydown",
-    (ev) => {
-      const tag = (ev.target?.tagName || "").toLowerCase();
-      if (ev.key === "Escape" && (state.placing || state.eyeTest || state.calibrating)) {
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
-        if (state.placing) cancelPlacing();
-        else if (state.eyeTest) endEyeTest();
-        else endCalibration(false);
-        return;
-      }
-      if (tag === "input" || tag === "textarea" || tag === "select" || ev.target?.isContentEditable) return;
-      if ((ev.key === "p" || ev.key === "P") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-        if (document.body.classList.contains("preview")) return;
-        if (!document.getElementById("picker")?.classList.contains("hidden")) return;
-        ev.preventDefault();
-        deps.setPanelOpen(!state.panelOpen);
-      }
-    },
-    true
-  );
+  /** In: keydown on window (capture phase). Out: none.
+   * Why: perspective handles Esc for its placement modes before editor shortcuts,
+   *   unless the modal owns the keyboard, and P toggles the panel. */
+  function onKeyDown(ev) {
+    if (deps.isSceneModalOpen?.()) return;
+    const tag = (ev.target?.tagName || "").toLowerCase();
+    if (ev.key === "Escape" && (state.placing || state.eyeTest || state.calibrating)) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      if (state.placing) cancelPlacing();
+      else if (state.eyeTest) endEyeTest();
+      else endCalibration(false);
+      return;
+    }
+    if (tag === "input" || tag === "textarea" || tag === "select" || ev.target?.isContentEditable) return;
+    if ((ev.key === "p" || ev.key === "P") && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+      if (document.body.classList.contains("preview")) return;
+      if (!document.getElementById("picker")?.classList.contains("hidden")) return;
+      ev.preventDefault();
+      deps.setPanelOpen(!state.panelOpen);
+    }
+  }
+  window.addEventListener("keydown", onKeyDown, true);
 
   return { startPlacing, cancelPlacing, placePoint, startEyeTest, endEyeTest, finishEyeTest, startCalibration, endCalibration, cancelInteractions };
 }

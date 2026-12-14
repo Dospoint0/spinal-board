@@ -3,19 +3,17 @@
  * models with animations). PLACEHOLDER: not designed.
  *
  * INDEX
- *   createAnimationSelect   add the select to the bar and keep it in sync
+ *   createAnimationSelect   create the select and keep it in sync
  *     fill                  list the model's animations and select the playing one
  *     reset                 empty and hide the select
  */
 
 /**
- * In:   { bar (element to append to), scene (SceneController) }.
- * Out:  { reset }.
- * Why:  choosing the playing animation is the one Spine control the page needs
- *       now; it only calls public runtime members (animationsChanged,
- *       getActivePlayer().setAnimation).
+ * In:   { scene (isolated preview SceneController) }.
+ * Out:  { element, reset }.
+ * Why:  preview playback uses the model's own animation list and controls.
  */
-export function createAnimationSelect({ bar, scene }) {
+export function createAnimationSelect({ scene }) {
   // PLACEHOLDER: not designed (browser-default label and select).
   const label = document.createElement("label");
   label.append("Animation ");
@@ -23,9 +21,16 @@ export function createAnimationSelect({ bar, scene }) {
   select.dataset.viewerAnimation = "";
   label.appendChild(select);
   label.hidden = true;
-  bar.appendChild(label);
 
-  scene.on("animationsChanged", (sprite, names, selected) => fill(names, selected ?? sprite.model.currentAnimation));
+  scene.on("animationsChanged", (sprite, names, selected) => {
+    if (sprite === scene.getActiveSprite()) fill(names, selected ?? sprite.model.currentAnimation);
+  });
+  scene.on("settingsApplied", (sprite) => {
+    // Initial playback settings are restored after the animation list event.
+    if (sprite === scene.getActiveSprite() && sprite.model.currentAnimation != null) {
+      select.value = sprite.model.currentAnimation;
+    }
+  });
   select.addEventListener("change", () => scene.getActivePlayer()?.setAnimation(select.value));
 
   /**
@@ -48,5 +53,5 @@ export function createAnimationSelect({ bar, scene }) {
     fill([], null);
   }
 
-  return { reset };
+  return { element: label, reset };
 }

@@ -20,6 +20,7 @@ import { createAspectGuides } from "./aspect-guides.js";
  *     getActiveSprite(); pinSprite(sprite), updateEditOverlays(): stage (../stage/);
  *     playSound(name): ../sfx.js; backdropPresets(): bundled backdrop file names (../scene-settings/);
  *     clientToStage(clientX, clientY): pointer -> stage px at any view zoom (../view-zoom/);
+ *     isSceneModalOpen(): whether the asset configurer owns keyboard input;
  *     elements: { stage (#stage: hosts the perspective panel), stageContent (#stage-content:
  *       hosts the perspective overlay), stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange,
  *       guidesSlot (bottom-strip spot for the guides button, B-039) } }
@@ -56,6 +57,7 @@ export function createGuideTools(deps) {
       playSound,
       backdropPresets,
       clientToStage,
+      isSceneModalOpen: deps.isSceneModalOpen,
     });
   }
 

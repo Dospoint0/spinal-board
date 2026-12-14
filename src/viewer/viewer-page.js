@@ -12,7 +12,8 @@ const configurer = createAssetConfigurer({ host: document.getElementById("viewer
 createAssetOpen({
   bar: configurer.bar,
   dropTarget: configurer.element,
-  onOpened: (character) => configurer.showCharacter(character),
+  // Every scan produces a new source entry: unrelated same-named files must not share drafts.
+  onOpened: (character) => configurer.showCharacter(character, { draftKey: character }),
   onMessage: configurer.setMessage,
 });
 

@@ -21,7 +21,7 @@ import { rowButton } from "./row-button.js";
 import { elementRow, elementsKey, layerElements, syncElementRow } from "./element-rows.js";
 
 /** In: deps { scene: SceneController; charactersById (Map id -> library entry);
- *   openConfigurer(spriteId); layersList: the list node }.
+ *   openConfigurer(spriteId, trigger); layersList: the list node }.
  * Out: { rebuild }
  * Why: the list is its own concern; layers.js keeps the select and the wiring. */
 export function createLayersList({ scene, charactersById, openConfigurer, layersList }) {

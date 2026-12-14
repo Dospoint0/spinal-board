@@ -5,7 +5,7 @@ How it works: `main.js` calls `createLayers(deps)` once, before `createInspector
 
 ## Public interface (only `main.js` calls these)
 - `createLayers(deps)` in `layers.js` -> `{ populateLayerSelect, rebuildLayersPanel, wireControls }`
-- `deps`: `scene`, `getActiveSprite()`, `charactersById` (element names), `openConfigurer(spriteId)` (edit button; PROVISIONAL stub in `main.js` until B-008), `elements` (`layerSelect`, `layersPanel`, `layersBtn`, `layersList`, `layersNewName`, `layersAddBtn`)
+- `deps`: `scene`, `getActiveSprite()`, `charactersById` (element names), `openConfigurer(spriteId, trigger)` (Edit opens the shared asset configurer without selecting the row; focus returns to `trigger`), `elements` (`layerSelect`, `layersPanel`, `layersBtn`, `layersList`, `layersNewName`, `layersAddBtn`)
 - `populateLayerSelect` is also handed to `../inspector/` through its deps.
 
 ## Files
@@ -30,4 +30,4 @@ How it works: `main.js` calls `createLayers(deps)` once, before `createInspector
 - `wireControls` runs at the old "Layer controls" spot in `wireEvents`; it adds listeners only to layer nodes.
 
 ## Tests
-`tests/e2e/layers.spec.js` (rename through the real panel with `window.prompt` removed: trim, reload, Escape, blank), `tests/e2e/layers-elements.spec.js` (element rows: placement, select, eye and lock with reload, layer move, removal, edit stub). Other layer behaviour goes through the `window.__spineViewer.layers` hook (`basics.spec.js`, `scenes.spec.js`, `editing.spec.js`, `perspective.spec.js`).
+`tests/e2e/layers.spec.js` (rename through the real panel with `window.prompt` removed: trim, reload, Escape, blank), `tests/e2e/layers-elements.spec.js` (element rows: placement, select, eye and lock with reload, layer move and removal). Other layer behaviour goes through the `window.__spineViewer.layers` hook (`basics.spec.js`, `scenes.spec.js`, `editing.spec.js`, `perspective.spec.js`).

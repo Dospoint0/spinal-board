@@ -17,7 +17,7 @@ All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). De
 
 ## Ready
 
-Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage element rows (B-007) verified; next is the shared asset configurer (B-008/B-010).
+Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage element rows (B-007) and the shared asset configurer (B-008/B-010) are integrated; next is PNG tool authoring (B-021).
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
@@ -56,11 +56,12 @@ Writes remain parked: the unshipped server draft is in local Git stash `c0fc41a8
 
 ### B-021: PNG image-editing toolset
 From: owner answer 2026-12-14.
-Type: feature | Status: needs-design | Size: L
+Type: feature | Status: ready after shared configurer | Size: L
 Modules: `src/pixel-editing/` (B-021a), `src/runtime/` (per-sprite replay), asset configurer UI
 What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill and colour key. Edits are per-sprite replayable scene settings by default, with an option (with warning) to save to file.
+Next: each accepted tool operation appends to the existing versioned list in D4 order of controls (execution remains in edit order). Embedded previews start with that sprite's list and apply only to that sprite; standalone previews do not write scene state. Keep original bytes, scene transforms and sibling instances unchanged; handle invalid or out-of-budget edits without corrupting the saved list.
 Done so far: B-021a (pure edit-list core) and B-021b (scene storage and replay in the editor and wallpapers). Smooth resize is B-029. Remaining: authoring controls, saving to file; brush/eraser skipped for now (owner 2026-12-14).
-Needs: D4 for UI and tool interactions. Approved library list in `MAP.md`; no new dependencies installed. | Depends on: B-022 for saving to file
+Needs: nothing for the D4 tool order and existing replay operations. Use marked placeholders for unspecified controls. | Depends on: B-022 for saving to file
 
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
@@ -70,37 +71,28 @@ What: wire existing guide and selection behavior to owner-specified sections.
 Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
-### B-008: Add non-destructive viewer controls and model editing
-From TODO: "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"
-Type: feature | Status: needs-design | Size: L
-Modules: `src/runtime/`, `src/editor/` (stage), `src/viewer/`
-What: inspect without changing scene transforms and edit model appearance/action regions via explicit controls.
-Done when: viewer camera changes leave scene transforms untouched; authored changes follow approved hit and export semantics.
-Remaining from B-007: model-part controls belong here, not in the scene layers list. Replace the layer-row Edit stub with the shared configurer.
-Needs: no further D4 decisions for approved scope | Depends on: B-010 standalone plumbing (done), B-007 for layer-row entry
-
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: needs-design | Size: L
+Type: feature | Status: ready after PNG tools (authoring and preview) | Size: L
 Modules: `src/runtime/` (model playback, asset writing), `src/editor/`
 What: first release covers click-triggered animation sequences, bone-following hitboxes with triggers, and Spine part toggles. Save with the model in a `.spinal.json` companion first; rewriting Spine JSON is a later option. Live2D authoring, reversing and trimming are deferred.
 Done when: an authored sequence/part toggle saves into the asset and plays back from it.
 Needs: nothing (D5 answered 2026-12-14: steps as a vertical list with drag handles; copy/paste/apply-to-all via right-click menu and Ctrl+C/V; Play button per action) | Depends on: B-022, asset configurer (B-008)
 
-### B-010: Support a standalone Spine viewer
-From TODO: "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
-Type: feature | Status: standalone plumbing done; shared configurer planned for Phase 4 | Size: L
-Modules: `src/viewer/`, `viewer.html`, `src/runtime/`, `src/editor/`
-What: reuse one asset-configurer implementation in the standalone browser viewer and embedded editor. D4 approved opening files/folders by button or drag/drop, a tool order for Spine and PNG, and keeping unsaved file-level edits as a draft when leaving embedded mode. Both embedded entry points are approved: the layer-row edit button and the edit control near the selected asset's transform controls.
-Done when: both hosts open the shared configurer, with the approved tools and draft behavior. Standalone controls are marked placeholders until the Phase 4 wiring.
-Needs: nothing further for approved D4 scope | Depends on: B-008 and B-007 for embedded integration
-
 ## Done
+
+### B-008/B-010: Shared asset configurer foundation
+From TODO (B-008): "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"
+From TODO (B-010): "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
+Type: feature | Status: configurer foundation done 2026-12-15 | Size: L
+Done: the selected sprite's button near the transform controls and the layer-row Edit button open the same configurer as `viewer.html`, with the actual source variant and independent zoom, rotation and background. Returning to the editor doesn't change selection or serialized scene transforms. Unsaved Spine tint drafts stay in memory by asset and variant. Standalone retains file/folder buttons and drop. Both hosts use the D4 tool order.
+Checked: focused configurer, standalone Pages, layers and perspective tests (26/26); full suite 233/233, including Electron under Xvfb and the built Pages artifact.
+Placeholders: native controls, dialog and wording. Tool sections for PNG editing and Spine Parts/Hitboxes/Actions are scaffolding for B-021 and B-009, not active tools. File writes remain B-022.
 
 ### B-007: Manage layers and elements (scene layers UI)
 From TODO: "A section for managing layers and elements, locking, toggling visibility, eetc.,"
 Type: feature | Status: stage rows done 2026-12-15 | Size: L
-Done: the docked list shows stage elements under their layer with type and name on the left and eye, lock and Edit on the right. Clicking a name selects the element. Visibility and lock persist; export retains hidden elements. Edit is a marked stub until B-008/B-010, which also owns model-part controls.
+Done: the docked list shows stage elements under their layer with type and name on the left and eye, lock and Edit on the right. Clicking a name selects the element. Visibility and lock persist; export retains hidden elements. B-008/B-010 replaced the original Edit stub; model-part tools remain in the configurer, not in the layers list.
 Checked: six real-control regression tests; 230/230 overall including Electron and the Pages artifact. Type marks, buttons and row styling are placeholders. A depth-order or bring-to-front change refreshes the row order on the next list update.
 
 ### B-031–B-037 (Phase 3): rotation, blend modes, backdrop adjustments, Scene look, auto-match

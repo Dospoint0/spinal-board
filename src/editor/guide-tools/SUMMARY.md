@@ -7,6 +7,7 @@ How it works: `main.js` calls `createGuideTools(deps)` once, right after `create
 - `createGuideTools(deps)` in `guide-tools.js` -> `{ getPerspective, initPerspectiveTool, restoreGuides, applyGuides, updateGuidesOverlay, cycleGuides, wireControls }`
 - `deps`: `scene`, `charactersById`, `scaleControl`, `getActiveSprite()`, `pinSprite(sprite)` and `updateEditOverlays()` (`../stage/`), `playSound(name)` (`../sfx.js`), `backdropPresets()` (`../scene-settings/`), `clientToStage(clientX, clientY)` (`../view-zoom/`, passed to the perspective tool), `elements { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange, guidesSlot }` (`guidesSlot` = `#guides-slot` in the bottom strip: the Guides button goes before it; the aspect-ratio field's label is moved into the guides panel, B-039) (`stage` = `#stage` hosts the perspective panel; `stageContent` = `#stage-content` hosts the perspective overlay; the aspect frame `#guides-overlay` sits in `#stage-content` and is sized from `stageCanvas`)
 - `getPerspective` is handed to `../stage/` (late-bound), `../inspector/` and `../scenes/`; `updateGuidesOverlay` and `getPerspective` are also called by `../chrome/` (resize, chrome changes).
+- `isSceneModalOpen()` is passed through to the Perspective tool to suppress its capture-phase shortcuts in the asset configurer.
 
 ## Files
 | File | Holds |

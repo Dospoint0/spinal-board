@@ -1,27 +1,26 @@
 /**
- * asset-configurer.js: the mountable asset configurer (B-010). Shows ONE
- * library entry (Spine model, PNG, GIF or video) on a coloured or transparent
- * background, with an empty tool area on the right. The standalone page
- * (viewer-page.js) mounts it now; the editor will mount the same factory later.
+ * asset-configurer.js: mount one isolated asset preview for either host.
  *
  * INDEX
  *   createAssetConfigurer   render into a host element and return its controls
  *     buildLayout           PLACEHOLDER DOM: bar, stage with canvas, tool area
  *     statusText            PLACEHOLDER words for a runtime load status
- *     showCharacter         replace the shown asset with one library entry
+ *     showCharacter         preview one exact library variant or clear the stage
+ *     setMessage            show a message from the host
  *     inspect / drawnPixels state and pixel probes (tests, diagnostics)
  *     dispose               remove the asset, the observer and the DOM
+ *   previewVariant          resolve an exact variant without silent fallback
  */
-import { SceneController } from "../runtime/scene.js";
-import { createAnimationSelect } from "./animation-select.js";
+import { defaultVariant, SceneController } from "../runtime/scene.js";
 import { createBackgroundToggle } from "./background-toggle.js";
+import { createPreviewTools } from "./preview-tools.js";
+import { createPreviewTransform } from "./preview-transform.js";
 
 /**
  * In:   { host } — the element to render into (its content is kept; the
  *       configurer appends one root element that fills the host).
  * Out:  { element, bar, tools, showCharacter, setMessage, inspect, drawnPixels, dispose }.
- * Why:  one implementation for the standalone page and the later embedded
- *       editor mode; the host decides how an asset is chosen.
+ * Why:  both hosts must preview the same tools without editing the owning scene.
  * Side effects / errors: creates a read-only SceneController (persist: false,
  *       audioNoDb: true) so it never writes the editor's saved stage or audio.
  */
@@ -30,12 +29,14 @@ export function createAssetConfigurer({ host }) {
   host.appendChild(root);
 
   const scene = new SceneController(canvas, stage, [], { persist: false, audioNoDb: true });
-  const animation = createAnimationSelect({ bar, scene });
+  const previewTools = createPreviewTools({ tools, scene });
+  const transform = createPreviewTransform({ bar, scene });
   const background = createBackgroundToggle({ bar, scene });
+  let missingVariant = false;
   bar.appendChild(status);
 
   scene.on("status", (sprite, loadStatus) => {
-    status.value = statusText(loadStatus);
+    if (sprite === scene.getActiveSprite()) status.value = statusText(loadStatus);
   });
   const resizeObserver = new ResizeObserver(() => scene.relayout());
   resizeObserver.observe(stage);
@@ -62,7 +63,7 @@ export function createAssetConfigurer({ host }) {
     const canvasEl = document.createElement("canvas");
     canvasEl.style.cssText = "display:block;width:100%;height:100%";
     stageEl.appendChild(canvasEl);
-    // PLACEHOLDER: not designed (right-hand tool area, intentionally empty; see SUMMARY PLANNED).
+    // PLACEHOLDER: not designed (right-hand tool area).
     const toolsEl = document.createElement("aside");
     toolsEl.dataset.viewerTools = "";
     row.append(stageEl, toolsEl);
@@ -83,19 +84,27 @@ export function createAssetConfigurer({ host }) {
   }
 
   /**
-   * In:   character (a library entry whose URLs already resolve), or null to clear.
-   * Out:  the new sprite record, or null.
-   * Why:  the configurer shows exactly one asset; opening another replaces it.
-   * Side effects / errors: removes the previous sprite and replaces the scene's
-   *       catalogue; load errors arrive as statuses, never as throws.
+   * In:   library entry or null, optional variant ID, initial animation name and draft key.
+   * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
+   * Why:  both hosts open the source asset without copying any owning sprite edits.
    */
-  function showCharacter(character) {
+  function showCharacter(character, { variantId, animation, draftKey } = {}) {
     scene.resetStage();
-    scene.setCharacters(character ? [character] : []);
-    animation.reset();
+    previewTools.clear();
+    transform.reset();
     status.value = "";
-    if (!character) return null;
-    return scene.addSprite(character.id);
+    const variant = character ? previewVariant(character, variantId) : null;
+    missingVariant = character != null && variant == null;
+    scene.setCharacters(variant == null ? [] : [character]);
+    if (variant == null) {
+      if (missingVariant) status.value = "variantMissing";
+      return null;
+    }
+    const tint = character.variants ? previewTools.prepareColour(character, variant, draftKey) : undefined;
+    const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint } });
+    previewTools.show(sprite?.kind, character.url);
+    transform.enable(sprite != null);
+    return sprite;
   }
 
   /**
@@ -109,7 +118,7 @@ export function createAssetConfigurer({ host }) {
 
   /**
    * In:   none.
-   * Out:  { characterId, kind, status, animations, animation, background } of the shown asset.
+   * Out:  preview identity, load/playback state, transforms, colour and background.
    * Why:  tests and diagnostics read state without reaching into the runtime.
    */
   function inspect() {
@@ -117,10 +126,14 @@ export function createAssetConfigurer({ host }) {
     const model = sprite?.model;
     return {
       characterId: sprite?.characterId ?? null,
+      variantId: sprite?.variant ?? null,
       kind: sprite?.kind ?? null,
-      status: sprite?.status?.code ?? null,
+      status: sprite?.status?.code ?? (missingVariant ? "variantMissing" : null),
       animations: model ? [...model.animationNames] : [],
       animation: model?.currentAnimation ?? null,
+      zoom: (model?.layoutConfig.scale ?? 1) * 100,
+      rotation: model?.rotation ?? 0,
+      colour: sprite?.kind === "spine" ? sprite.tint : null,
       background: background.value(),
     };
   }
@@ -144,9 +157,18 @@ export function createAssetConfigurer({ host }) {
    */
   function dispose() {
     resizeObserver.disconnect();
-    scene.resetStage();
+    showCharacter(null);
     root.remove();
   }
 
   return { element: root, bar, tools, showCharacter, setMessage, inspect, drawnPixels, dispose };
+}
+
+/** In: library entry and optional explicit variant ID.
+ * Out: resolved ID ("main" for URL-only media), or null for a missing ID.
+ * Why: SceneController otherwise falls back silently if a requested variant is absent. */
+function previewVariant(character, requested) {
+  if (!character.variants) return requested == null || requested === "main" ? "main" : null;
+  const variant = requested ?? defaultVariant(character);
+  return Object.hasOwn(character.variants, variant) && character.variants[variant] ? variant : null;
 }

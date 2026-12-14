@@ -46,10 +46,10 @@ export function elementsKey(scene, charactersById) {
   );
 }
 
-/** In: sprite record, deps { scene, charactersById, openConfigurer(spriteId) }.
+/** In: sprite record, deps { scene, charactersById, openConfigurer(spriteId, trigger) }.
  * Out: the row element (`.layer-item.element-item`, `data-sprite-id`, `data-layer-id`).
  * Why: one place builds an element row; buttons read the sprite's current
- *   flags at click time, so a row never toggles from a stale value. */
+ *   flags at click time; Edit opens the asset without selecting the sprite. */
 export function elementRow(sprite, { scene, charactersById, openConfigurer }) {
   const row = document.createElement("div");
   row.className = "layer-item element-item";
@@ -75,7 +75,8 @@ export function elementRow(sprite, { scene, charactersById, openConfigurer }) {
     if (s) scene.setSpriteLocked(s.id, !s.locked);
   });
   const edit = rowButton("element-edit", "✎", "Edit");
-  edit.addEventListener("click", () => openConfigurer(sprite.id));
+  edit.setAttribute("aria-haspopup", "dialog");
+  edit.addEventListener("click", () => openConfigurer(sprite.id, edit));
   for (const b of [eye, lock, edit]) b.setAttribute("aria-label", b.title);
 
   const actions = document.createElement("span");

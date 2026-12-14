@@ -26,15 +26,15 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 | `src/pixel-editing/` | DOM-free validation and replay of per-sprite image edit lists on raw RGBA buffers | none |
 | `src/export/` | Browser-side wallpaper ZIP packaging | `src/runtime/`, `src/library/` |
 | `src/wallpaper/` | Wallpaper entries (live page and exported package) | `src/runtime/`, `src/library/` |
-| `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, view-zoom, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
-| `src/viewer/` | Standalone browser viewer: open and preview one local asset | `src/runtime/`, `src/library/` |
+| `src/editor/` | Editor UI: `main.js` composes sub-modules and hosts the selected asset configurer | `src/runtime/`, `src/library/`, `src/guides/`, `src/export/`, `src/viewer/`; root HTML/CSS |
+| `src/viewer/` | Shared single-asset preview and configuration tools; standalone browser file/folder opening | `src/runtime/`, `src/library/` |
 | `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/` (bubble config, companion decoder), Node APIs |
 | `electron/` | Desktop process, local server lifecycle, native folder bridge | `scripts/serve.mjs`, Electron |
 | `tests/` | Browser, desktop and pure-function regression coverage | Built editor, local server and public sample fixtures |
 
 ## Common tasks -> where to start
 - Any editor control -> `src/editor/SUMMARY.md`, then the sub-module's `SUMMARY.md` (e.g. `src/editor/layers/`)
-- Standalone asset preview -> `src/viewer/SUMMARY.md`; open `/viewer.html` on the local server or built Pages site
+- Standalone or embedded asset preview and file edits -> `src/viewer/SUMMARY.md`; open `/viewer.html` or use an asset's Edit button in the editor
 - Stage view zoom or pointer → stage coordinates -> `src/editor/view-zoom/SUMMARY.md`
 - Playback, rendering, click animations or bubbles -> `src/runtime/SUMMARY.md`
 - Hitbox shapes and hit-testing -> `src/drawing/SUMMARY.md`

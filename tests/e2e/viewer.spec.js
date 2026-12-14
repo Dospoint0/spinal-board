@@ -81,7 +81,7 @@ test("viewer.html opens without the scene editor or the server", async ({ page }
   expect(requests.every(([method, path]) => method === "GET" && !path.startsWith("api/") && !path.startsWith("library/"))).toBe(true);
   await expect(page.getByRole("button", { name: "Open file" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open folder" })).toBeVisible();
-  // The right-hand tool area exists and is still empty.
+  // Without an asset the right-hand tool area is empty.
   await expect(page.locator("[data-viewer-tools]")).toBeEmpty();
   expect(await page.evaluate(() => window.__spinalViewer.inspect())).toMatchObject({ characterId: null, status: null });
   expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBe(0);
@@ -112,6 +112,8 @@ test("Open folder shows a Spine model and its animation select switches animatio
   const shown = await waitLoaded(page, "spine");
   expect(shown.characterId).toBe("hero40");
   expect(shown.animations.length).toBeGreaterThan(1);
+  expect(await page.locator("[data-viewer-tool]").evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerTool)))
+    .toEqual(["animations", "parts", "hitboxes", "actions", "colour"]);
   expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
 
   const select = page.locator("[data-viewer-animation]");
@@ -181,6 +183,8 @@ test("Open file and drop both show a single PNG", async ({ page }) => {
   await (await chooser).setFiles(resolve("tests/fixtures/media/sample.png"));
   let shown = await waitLoaded(page, "image");
   expect(shown.animations).toEqual([]);
+  expect(await page.locator("[data-viewer-tool]").evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerTool)))
+    .toEqual(["crop", "resize", "rotate-flip", "colour-adjust", "colour-key", "fill"]);
   await expect(page.locator("[data-viewer-animation]")).toBeHidden();
   expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
 
@@ -202,6 +206,29 @@ test("Open file shows a GIF and a video", async ({ page }) => {
     await (await chooser).setFiles(resolve("tests/fixtures/media", file));
     expect((await waitLoaded(page, kind)).characterId).toContain(file);
   }
+  expect(errors).toEqual([]);
+});
+
+test("standalone zoom and rotation operate on the preview without saving a scene", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  const storage = () => page.evaluate(() => JSON.stringify(localStorage));
+  const before = await storage();
+  const file = resolve("tests/fixtures/media/sample.png");
+  await dropFiles(page, [{ name: "sample.png", path: file, type: "image/png" }]);
+  await waitLoaded(page, "image");
+  const pixels = () => page.evaluate(() => window.__spinalViewer.drawnPixels());
+  const original = await pixels();
+  expect(original).toBeGreaterThan(500);
+
+  const zoom = page.locator("[data-viewer-zoom]");
+  const rotation = page.locator("[data-viewer-rotation]");
+  await zoom.fill("50");
+  await zoom.press("Tab");
+  await expect.poll(pixels).toBeLessThan(original / 2);
+  await rotation.fill("33");
+  await rotation.press("Tab");
+  expect(await page.evaluate(() => window.__spinalViewer.inspect())).toMatchObject({ zoom: 50, rotation: 33 });
+  expect(await storage()).toBe(before);
   expect(errors).toEqual([]);
 });
 

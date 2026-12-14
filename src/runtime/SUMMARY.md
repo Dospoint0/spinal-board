@@ -23,6 +23,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 - `spine-player.js`: `SpinePlayer` (`load(entry)`, `renderFrame()`, `unload()`, `dispose()`), `SPEEDS`
 - SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y = on-screen centre fractions, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)` (unrotated fit), `rotation` (read-only), `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`, `onStatus(status)`, read-only `companion` (decoded `.spinal.json` of the loaded Spine variant, or null)
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
+- `png-replay.js`: `isPngAsset(url) -> boolean` checks the logical path before local URL resolution; shared by PNG replay and the configurer's tool routing.
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
 - `colour-match.js` (no DOM): `averageColour(rgba, w, h, rect?) -> { r, g, b } | null`, `matchLook(colour) -> { tint, grade }`; tunable `MATCH_*` constants.
 - `backdrop-adjust.js` (no DOM): `normaliseBackdropAdjust(raw) -> adjust|null`, `BACKDROP_ADJUST_DEFAULTS`; shape and ranges in its NOTES.

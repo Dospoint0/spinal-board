@@ -13,7 +13,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `fixtures/media/` | Small image, GIF and video samples |
 | `e2e/helpers.js` | Editor boot, stage diagnostics and interaction helpers shared by browser specs (`selectBackground`/`showBackgroundPanel` reach the background mode, B-039); `serveStatic` emulates a static site or unzipped wallpaper |
 | `e2e/editor-layout.spec.js` | B-039 layout: top-bar groups and order, one-row bottom strip, appearance panel modes and empty message, docked layers, aspect field in the guides panel, read-outs |
-| `e2e/layers-elements.spec.js` | B-007: real layer-row controls, visibility and lock across reload, selection, layer moves, removal and the temporary Edit stub |
+| `e2e/layers-elements.spec.js` | B-007: real layer-row controls, visibility and lock across reload, selection, layer moves, removal and the Edit entry point |
 | `e2e/library.spec.js`, `e2e/browser.spec.js`, `e2e/content-folder.spec.js` | Scanner (incl. companions add no cards/variants and variants carry `companion` URLs), picker, browser folder access and local-server library behavior |
 | `e2e/companion-format.spec.js`, `e2e/companion.spec.js` | `.spinal.json` byte validation and decoding; delayed and stale arrival statuses, unchanged editor text, and offline packages that preserve usable companions and report omissions |
 | `e2e/zoom.spec.js` | View-only stage zoom: field, Fit, Ctrl keys, Ctrl+wheel around the pointer, preview, scene reset, unchanged scene file, drag and overlay alignment at 50%/200% |
@@ -21,7 +21,8 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
 | `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js`, `e2e/png-resize.spec.js` | DOM-free edit-list tests (including resize hook); PNG replay across scene import, reload, fallback and Character swaps; native resize alpha edges, legacy methods, work budget and offline server export |
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |
-| `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: file/folder open and drop, playback, background and no scene writes |
+| `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: file/folder open and drop, playback, tool order, preview transforms, background and no scene writes |
+| `e2e/asset-configurer.spec.js` | Embedded exact-variant preview, asset draft retention and isolation, tool order and unchanged scene state |
 | `e2e/rotation.spec.js` | Sprite rotation pixels and hit-testing, mirror composition, lock/reset, saved scenes and offline export |
 | `e2e/scene-look.spec.js` | Per-sprite Scene look effects in the runtime: colour grade, depth haze and contact shadow maths/pixels, perspective-fed haze depth, save/reload/reset, offline export |
 | `e2e/backdrop-adjust.spec.js` | Backdrop image adjustments: normaliser, colour/placement, guides on image features, CSS↔WebGL match, reload/reset, offline export |

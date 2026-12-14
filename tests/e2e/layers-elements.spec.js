@@ -2,7 +2,7 @@
  * Element rows of the docked layers list (B-007, owner D3), through real
  * clicks: rows under their layer (type mark and name left; eye, lock, edit
  * right), select on name click, eye hides, lock blocks a drag, rows follow
- * layer moves and removals, edit calls the (provisional) configurer stub.
+ * layer moves and removals, and Edit targets the row without selecting it.
  *
  * INDEX
  *   spriteIds        sprite ids in scene order
@@ -247,12 +247,18 @@ test("moving an element to another layer moves its row; removing it removes its 
   ]);
 });
 
-test("the edit button calls the asset configurer stub (status line changes)", async ({ page }) => {
+test("the layer-row Edit previews that element without selecting it", async ({ page }) => {
   await bootEditor(page);
   const spine = (await spriteIds(page))[0];
-  const status = page.locator("#status");
-  const before = await status.textContent();
-  await elementRow(page, spine).locator(".element-edit").click();
-  await expect(status).not.toHaveText(before ?? "");
-  await expect(status).toHaveText("Asset configurer: not built yet");
+  const image = await addImageSprite(page);
+  const open = elementRow(page, spine).locator(".element-edit");
+  const dialog = page.locator("#asset-configurer-dialog");
+  await open.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  await expect(dialog.locator("[data-viewer-animation]")).toBeVisible();
+  await page.locator("#asset-configurer-close").click();
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
+  expect(await page.evaluate(() => window.__spineViewer.activeId)).toBe(image);
 });

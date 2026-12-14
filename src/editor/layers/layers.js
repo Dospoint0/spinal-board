@@ -17,7 +17,7 @@ import { createLayersList } from "./layers-list.js";
 /** In: deps {
  *     scene: SceneController; getActiveSprite(): the active sprite or null;
  *     charactersById: Map id -> library entry (element names);
- *     openConfigurer(spriteId): opens an element's asset configurer (element rows' edit button);
+ *     openConfigurer(spriteId, trigger): opens an element's asset configurer and remembers the edit button;
  *     elements: { layerSelect, layersPanel, layersBtn, layersList, layersNewName, layersAddBtn } }
  * Out: { populateLayerSelect, rebuildLayersPanel, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */

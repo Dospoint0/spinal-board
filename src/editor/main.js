@@ -11,7 +11,7 @@
  *   shared state                       scene records and flags several sub-modules read or set
  *   scene subscriptions                fan scene events out to the sub-modules (status objects
  *                                      become status-line text via ./status-text.js)
- *   factories                          sceneSettings, viewZoom, stageInteraction, guideTools, layers, inspector,
+ *   factories                          sceneSettings, viewZoom, stageInteraction, configurerDialog, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
  *                                      exportControls, panelModes, statusStrip, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
@@ -28,6 +28,7 @@
  */
 import { SceneController } from "../runtime/scene.js";
 import { loadLibrary } from "../library/manifest-loader.js";
+import { createAssetConfigurer } from "../viewer/asset-configurer.js";
 import {
   applyPersistedContentRoot,
   libraryCharacters,
@@ -41,6 +42,8 @@ import { statusText } from "./status-text.js";
 import { createSceneSettings } from "./scene-settings/scene-settings.js";
 import { createViewZoom } from "./view-zoom/view-zoom.js";
 import { createStageInteraction } from "./stage/stage.js";
+import { createConfigurerDialog } from "./asset-configurer-dialog.js";
+import { createConfigurerTarget } from "./asset-configurer-target.js";
 import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
 import { createPanelModes } from "./panel-modes/panel-modes.js";
@@ -277,6 +280,18 @@ const stageInteraction = createStageInteraction({
   elements: { stageContent, stageCanvas, editToggleBtn: $("edit-btn") },
 });
 
+const configurerDialog = createConfigurerDialog({
+  createAssetConfigurer,
+  resolveTarget: createConfigurerTarget(scene),
+  getActiveSprite,
+  elements: {
+    dialog: $("asset-configurer-dialog"),
+    host: $("asset-configurer-host"),
+    closeBtn: $("asset-configurer-close"),
+    openBtn: $("asset-configurer-btn"),
+  },
+});
+
 // Guide tools (./guide-tools/): the aspect-ratio frame and the perspective
 // tool instance (./guide-tools/perspective/perspective-tool.js, created at boot).
 const guideTools = createGuideTools({
@@ -289,6 +304,7 @@ const guideTools = createGuideTools({
   playSound,
   backdropPresets: sceneSettings.backdrops.presetNames,
   clientToStage: viewZoom.clientToStage,
+  isSceneModalOpen: configurerDialog.isOpen,
   elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange, guidesSlot: $("guides-slot") },
 });
 
@@ -298,12 +314,7 @@ const layers = createLayers({
   scene,
   getActiveSprite,
   charactersById,
-  /** In: spriteId (unused until B-008). Out: none; shows a placeholder status line.
-   * Why: the element rows' edit button needs a target before the configurer exists.
-   * PROVISIONAL: depends on B-008 asset configurer. PLACEHOLDER: not designed (wording). */
-  openConfigurer: () => {
-    statusEl.textContent = "Asset configurer: not built yet";
-  },
+  openConfigurer: configurerDialog.openConfigurer,
   elements: {
     layerSelect,
     layersPanel,
@@ -604,6 +615,7 @@ function wireEvents() {
   // Add character / Character open the picker; Reset / Reset edits.
   sprites.wireControls();
   libraryPicker.wireControls();
+  configurerDialog.wireControls();
   // Listen on window (not document) so synthetic keydown dispatches on
   // window also reach the handler (real input bubbles to both).
   window.addEventListener("keydown", onKeyDown);
@@ -639,11 +651,15 @@ function wireEvents() {
  *         ignored (but still blocked) in preview and while the picker is open.
  *  Stage keys (delete / arrows / plain +/- resize) act on the active sprite; they are
  *  handled last, by the stage sub-module (stageInteraction.handleSpriteKey).
- *  Guards: while the modal picker is open only Esc/F act; while in preview
- *  only Esc/F act; keys are ignored while typing in a field.
+ *  Guards: the asset configurer owns keys while open. The modal picker and
+ *  preview allow only Esc/F; keys are ignored while typing in a field.
  *  In: ev (keydown on window). Out: no return value.
  *  Why: one listener keeps the guard and shortcut order in one place. */
 function onKeyDown(ev) {
+  if (configurerDialog.isOpen()) {
+    ev.stopImmediatePropagation();
+    return;
+  }
   if (ev.key === "Escape") {
     if (document.body.classList.contains("preview")) {
       chrome.setPreview(false);
