@@ -43,7 +43,8 @@ import { assetUrl } from "./asset-source.js";
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
- *     setSpriteRotation, setSpriteBlendMode, resetEdits, applySpriteColor   sprite appearance
+ *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, resetEdits,
+ *       applySpriteColor                      sprite appearance
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
  *     addLayer, renameLayer, removeLayer, reorderLayer, setSpriteLayer,
@@ -68,6 +69,7 @@ import { normaliseBubble } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
 import { blendMode } from "./blend-compositor.js";
 import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
+import { normaliseGrade, gradeFactors } from "./scene-look.js";
 import { BackdropPainter } from "./backdrop-painter.js";
 
 export const MAX_SPRITES = 30;
@@ -319,6 +321,8 @@ export class SceneController {
         g: settings && settings.rgb && typeof settings.rgb.g === "number" ? settings.rgb.g : 1,
         b: settings && settings.rgb && typeof settings.rgb.b === "number" ? settings.rgb.b : 1,
       },
+      /** Scene look: light / colour grade (scene-look.js), null = off. */
+      grade: normaliseGrade(settings?.grade),
       audioEntry: null,
       audioCategories: new Set(),
       savedAudioCategories:
@@ -838,6 +842,7 @@ export class SceneController {
       sprite.tint = "#ffffff";
       sprite.brightness = 1;
       sprite.rgb = { r: 1, g: 1, b: 1 };
+      sprite.grade = null;
       this.applySpriteColor(sprite);
     }
     this.stageRenderer.resize();
@@ -845,19 +850,36 @@ export class SceneController {
     this.persistStage();
   }
 
-  /** Re-apply a sprite's current colour (tint × brightness × RGB balance,
-   *  plus opacity) to its model. Call after any colour/opacity change or
-   *  after a model reload (a fresh skeleton resets its colour to white). */
+  /** In: sprite record. Out: none.
+   * Why: re-apply tint × brightness × RGB balance × colour grade, plus opacity, after
+   *   any colour change or a model reload (a fresh skeleton resets its colour to white). */
   applySpriteColor(sprite) {
     const rgb = sprite.rgb || {};
+    const [gr, gg, gb] = gradeFactors(sprite.grade);
     sprite.model.setColor(
       sprite.tint,
       sprite.opacity,
       sprite.brightness ?? 1,
-      rgb.r ?? 1,
-      rgb.g ?? 1,
-      rgb.b ?? 1
+      (rgb.r ?? 1) * gr,
+      (rgb.g ?? 1) * gg,
+      (rgb.b ?? 1) * gb
     );
+  }
+
+  /** In: sprite ID and { color, strength } (or null to turn it off).
+   * Out: true if the normalised grade changed.
+   * Why: B-034 entry point; folds into the model colour (no per-frame cost).
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteGrade(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return false;
+    const grade = normaliseGrade(raw);
+    if (JSON.stringify(grade) === JSON.stringify(sprite.grade)) return false;
+    sprite.grade = grade;
+    this.applySpriteColor(sprite);
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
   }
 
   /* ------------------------------------------------------------------ *
@@ -1046,6 +1068,7 @@ export class SceneController {
       tint: s.tint,
       brightness: s.brightness ?? 1,
       rgb: { r: s.rgb?.r ?? 1, g: s.rgb?.g ?? 1, b: s.rgb?.b ?? 1 },
+      ...(s.grade ? { grade: { ...s.grade } } : {}),
       mirror: s.model.mirror ?? false,
       ...(s.model.rotation ? { rotation: s.model.rotation } : {}),
       ...(s.model.blendMode !== "normal" ? { blendMode: s.model.blendMode } : {}),

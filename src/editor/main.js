@@ -755,6 +755,9 @@ window.__spineViewer = {
     /** In: sprite id and blend mode. Out: true if changed.
      * Why: test live compositor switches without a Phase 3 control. */
     setBlendMode: (id, mode) => scene.setSpriteBlendMode(id, mode),
+    /** In: sprite id and scene-look settings. Out: true if changed.
+     * Why: B-034a–B-036a runtime tests before the Phase 3 Scene look section exists. */
+    setGrade: (id, grade) => scene.setSpriteGrade(id, grade),
     /** In: sprite id, on (boolean). Out: no return value.
      * Why: tests lock a sprite without a UI control (the runtime persists it). */
     setLocked: (id, on) => scene.setSpriteLocked(id, on),

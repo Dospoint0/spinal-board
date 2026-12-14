@@ -8,6 +8,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - scene sprite settings (`addSprite` / `serializeSprite`): optional `imageEdits` is a normalised PNG edit list; `rotation` is clockwise degrees, normalised to `[-180, 180)` and omitted at zero.
   - `setSpriteRotation(spriteId, degrees) -> changed`: refuses locked sprites and invalid angles; emits `settingsApplied` and persists when changed.
   - backdrop: `bgAdjust` (null = plain cover), `setBackdropAdjust(adjust|null) -> changed` (images only; emits `bgChanged`, persists), `backgroundState() -> { mode, color[, adjust] }` (the scene-state `bg` shape).
+  - Scene look: `grade` setting `{ color, strength }` (omitted when off); `setSpriteGrade(spriteId, grade|null) -> changed` folds it into the model colour (reset by `resetEdits`).
   - `blendMode` setting: `normal` (omitted when saved), `multiply`, `screen`, `additive`; unknown values load as Normal. `setSpriteBlendMode(spriteId, mode) -> changed` emits `settingsApplied` and persists.
   - flags: `setSpriteLocked/setSpriteHidden(spriteId, bool)`, `setPartLocked/setPartHidden(spriteId, partName, bool)`, `spriteParts(sprite) -> string[]`; event `elementFlagsChanged(sprite)`; record fields `locked`, `hidden`, `hiddenParts`, `lockedParts` (part-name arrays)
   - `findSpriteByModel(model) -> sprite|null`, `relayout()`, `playAudioUrl(sprite, url)` (stops the sprite's audio; plays even when muted or at volume 0)
@@ -30,6 +31,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `spine-player.js` | Model playback and the shared-canvas `StageRenderer` |
 | `model-orientation.js` | Fit-centred camera roll, mirror composition and point rotation |
 | `blend-compositor.js` / `stage-backdrop.js` | Lazy WebGL pass that blends whole sprites / backdrop colour, image or video in WebGL with CSS cover framing |
+| `scene-look.js` | DOM-free per-sprite Scene look settings (grade normaliser and colour factors) |
 | `backdrop-adjust.js` / `backdrop-painter.js` | Saved backdrop image adjustments (pure) / bake colour once and draw the placed image into one stage-sized canvas |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
 | `png-replay.js` | Bound PNG replay and bridge decoded images, RGBA edit lists, native smooth resize and WebGL textures |
