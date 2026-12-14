@@ -29,7 +29,8 @@ export class Thumbnailer extends PreviewQueue {
   }
 
   /** In: character id. Out: Promise<PNG data URL | null>.
-   * Why: a real render of the default variant shows what will appear on stage. */
+   * Why: a real render of the default variant shows what will appear on stage;
+   * uses only SpinePlayer's public `load`, `renderFrame`, `unload` (B-016). */
   async _renderOne(id) {
     // Loose Spine skeletons may not have a named "normal" variant.
     const char = this.charactersById.get(id);
@@ -38,10 +39,10 @@ export class Thumbnailer extends PreviewQueue {
     this._ensureCanvas();
     try {
       await this.player.load(entry);
-      this.player._render();
+      this.player.renderFrame();
       return this.canvas.toDataURL("image/png");
     } finally {
-      this.player._disposeModel(); // stop loop + free textures for the next job
+      this.player.unload(); // stop loop + free textures for the next job
     }
   }
 

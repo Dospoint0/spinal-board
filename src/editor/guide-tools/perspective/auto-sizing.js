@@ -7,19 +7,21 @@
  *   createAutoSizing   factory; returns the functions below
  *   isActive           whether auto-sizing is in force for the scene
  *   isAutoFor          whether the perspective owns this sprite's size
- *   applyAuto          size and place one sprite for its feet position
+ *   applyAuto          size and place one sprite for its feet position (not locked ones)
  *   footOf             canvas px of a sprite's feet
- *   placeFeet          move a sprite's feet to a canvas point and resize it
+ *   placeFeet          move a sprite's feet to a canvas point and resize it (not locked ones)
  *   isDepthOrdering    whether depth layering is in force
  *   nearness           internal: depth key of a sprite
- *   applyDepthOrder    re-stack sprites back to front within their layers
+ *   applyDepthOrder    re-stack sprites back to front within their layers (by sprite id)
  *   applyAll           size every (or one) sprite, re-stack, persist, refresh
- *   setCharScale       set a sprite's character scale and resize it
+ *   setCharScale       set a sprite's character scale and resize it (not locked ones)
  *   syncScaleControl   show character scale or plain scale in the transform control
  *
  * NOTES
  *   The maths is in src/guides/ (auto-size.js, depth-order.js); this file
  *   reads sprite boxes from the runtime and writes their layoutConfig.
+ *   B-007 lock rule: a `sprite.locked` sprite is never resized or moved here,
+ *   but still takes part in depth ordering.
  */
 import { clampCharScale, CHAR_SCALE_MAX } from "../../../guides/perspective.js";
 import { poseLabel } from "./height-text.js";
@@ -54,10 +56,13 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   }
 
   /** In: sprite and the current solved perspective.
-   * Out: whether the sprite's layout or relative calibration changed.
-   * Why: depth-based resizing uses the ground anchor without discarding manual scale.
+   * Out: whether the sprite's layout or relative calibration changed; false for a
+   *   locked sprite, which is left untouched.
+   * Why: depth-based resizing uses the ground anchor without discarding manual scale;
+   *   B-007 lock rule: a locked sprite keeps its layout and scale.
    * Side effects / errors: writes sprite.groundAnchor, perspInvalid, layoutConfig; may set settings.relK. */
   function applyAuto(sprite) {
+    if (sprite.locked) return false;
     const settings = state.settings;
     if (!isAutoFor(sprite)) {
       sprite.perspInvalid = false;
@@ -124,10 +129,11 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   }
 
   /** In: sprite, canvas px (x, y).
-   * Out: no return value.
+   * Out: no return value; a locked sprite is left as it is.
    * Why: dragging / nudging an auto-sized sprite moves its feet, then it is
-   *   sized for that spot. */
+   *   sized for that spot; a locked sprite keeps its anchor and layout (B-007). */
   function placeFeet(sprite, x, y) {
+    if (sprite.locked) return;
     sprite.groundAnchor = { ...canvasToUv(x, y, frame()), key: backdropKey() };
     applyAll({ only: sprite, persist: false });
   }
@@ -157,30 +163,31 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   /** In: none.
    * Out: true when the draw order changed.
    * Why: re-stack sprites back to front by nearness, keeping the user's layers
-   *   as hard groups; stable (src/guides/depth-order.js). */
+   *   as hard groups; stable (src/guides/depth-order.js). Locked sprites count
+   *   too: stacking is not a layout edit. Works on sprite ids (B-016). */
   function applyDepthOrder() {
     if (!isDepthOrdering()) return false;
-    const renderer = scene.stageRenderer;
-    const order = renderer.drawOrder();
+    const order = scene.spriteDrawOrder();
     if (order.length < 2) return false;
     const layerIndex = new Map(scene.layers.map((l, i) => [l.id, i]));
     const f = frame();
-    const keyed = order.map((model, i) => {
-      const sprite = scene.findSpriteByModel(model);
+    const keyed = order.map((id, i) => {
+      const sprite = id == null ? null : scene.sprites.get(id);
       const n = sprite ? nearness(sprite, f) : { ppm: -Infinity, y: -Infinity };
-      return { model, i, layer: layerIndex.has(model.layer) ? layerIndex.get(model.layer) : Infinity, ...n };
+      const layer = sprite && layerIndex.has(sprite.layer) ? layerIndex.get(sprite.layer) : Infinity;
+      return { id, i, layer, ...n };
     });
     keyed.sort(compareDepth);
-    if (keyed.every((k, i) => k.model === order[i])) return false;
-    renderer.setDrawOrder(keyed.map((k) => k.model));
-    return true;
+    if (keyed.every((k, i) => k.id === order[i])) return false;
+    return scene.setSpriteDrawOrder(keyed.map((k) => k.id));
   }
 
   /** In: { persist = true, only = null (one sprite to resize) }.
    * Out: true when any sprite's size or placement changed.
    * Why: one entry point after anything that affects sizes; re-stacking always
-   *   checks the whole stage.
-   * Side effects / errors: resizes the renderer, refreshes overlays, may persist the stage. */
+   *   checks the whole stage (locked sprites are skipped by applyAuto, not here).
+   * Side effects / errors: re-lays out the stage (`scene.relayout`), refreshes overlays,
+   *   may persist the stage. */
   function applyAll({ persist = true, only = null } = {}) {
     let changed = false;
     for (const sprite of scene.sprites.values()) {
@@ -190,7 +197,7 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
       if (was !== sprite.perspInvalid) changed = true;
     }
     if (changed) {
-      scene.stageRenderer.resize();
+      scene.relayout();
       updateEditOverlays();
     }
     // Any move or resize can change who stands in front (always checked:
@@ -203,9 +210,15 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
   }
 
   /** In: sprite, character scale v, { persist = true }.
-   * Out: no return value.
-   * Why: manual size controls edit the character scale of auto-sized sprites. */
+   * Out: no return value; a locked sprite keeps its character scale and the
+   *   transform control is re-rendered with the selected sprite's real value.
+   * Why: manual size controls edit the character scale of auto-sized sprites;
+   *   B-007 lock rule blocks them for locked sprites. */
   function setCharScale(sprite, v, { persist = true } = {}) {
+    if (sprite.locked) {
+      syncScaleControl();
+      return;
+    }
     sprite.charScale = clampCharScale(v);
     applyAll({ persist, only: sprite });
     syncScaleControl(sprite);

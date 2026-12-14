@@ -5,8 +5,10 @@
  *   SpineModel   load and render one Spine, Live2D or media sprite
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *   SpinePlayer  render an offscreen thumbnail
+ *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
  *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
  *                  skips models with `hidden` in _frame and hitTest
+ *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
  *                    GL, no render loop: it renders into a SceneRenderer
@@ -1212,13 +1214,19 @@ export class SpinePlayer {
       const delta = Math.min((now - this._lastTime) / 1000, 0.1);
       this._lastTime = now;
       this.model.update(delta);
-      this._render();
+      this.renderFrame();
       this._raf = requestAnimationFrame(tick);
     };
     this._raf = requestAnimationFrame(tick);
   }
 
-  _render() {
+  /**
+   * In:   none.
+   * Out:  none; clears the canvas and draws the model's current pose once.
+   * Why:  the loop's per-frame draw, also called directly by thumbnailers that
+   *       need a frame on the canvas right now (no-op until a skeleton loads).
+   */
+  renderFrame() {
     if (!this.gl || !this.renderer || !this.model.skeleton) return;
     const gl = this.gl;
     gl.clear(gl.COLOR_BUFFER_BIT);
@@ -1280,7 +1288,13 @@ export class SpinePlayer {
     return this.model.hitTest(x, y, w, h);
   }
 
-  _disposeModel() {
+  /**
+   * In:   none.
+   * Out:  none; stops the loop and frees the model, its textures and the renderer.
+   * Why:  lets one player (and its canvas/GL context) be reused for the next
+   *       load, e.g. a thumbnail queue; load() starts the loop again.
+   */
+  unload() {
     this._raf && cancelAnimationFrame(this._raf);
     this._raf = 0;
     this.model.dispose();
@@ -1294,10 +1308,14 @@ export class SpinePlayer {
     }
   }
 
+  /**
+   * In:   none.
+   * Out:  none; unloads and marks the player disposed (the loop never restarts).
+   * Why:  final teardown, unlike unload() which allows another load().
+   */
   dispose() {
     this._disposed = true;
-    this._loadToken && this.model.dispose();
-    this._disposeModel();
+    this.unload();
   }
 
   canvasPixels() {

@@ -71,8 +71,7 @@ export function createAudioPanel(ctx, parts) {
       play.textContent = "▶";
       play.title = "Play this audio";
       play.addEventListener("click", () => {
-        // Private SceneController member; reported for a public replacement.
-        if (sprite) scene._playAudioUrl(sprite, line.url);
+        if (sprite) scene.playAudioUrl(sprite, line.url);
       });
 
       const del = document.createElement("button");

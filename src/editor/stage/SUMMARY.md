@@ -18,7 +18,7 @@ How it works: `main.js` calls `createStageInteraction(deps)` once, before `creat
 | `sprite-keys.js` | `handleSpriteKey`: delete, arrow nudge, +/- resize of the active sprite |
 
 ## Depends on
-`src/runtime/` (`SceneController`: `spriteAtPoint`, `activateSprite`, `pressSprite`, `releaseSprite`, `removeSprite`, `persistStage`, `sprites`, `activeSpriteId`; the sprite record's `locked` flag (B-007a); also `scene.stageRenderer.resize/bringToFront` and `sprite.model.modelRect/layoutConfig/mirror`, not listed in the runtime interface), the perspective tool through `getPerspective()`.
+`src/runtime/` (`SceneController`: `spriteAtPoint`, `activateSprite`, `pressSprite`, `releaseSprite`, `removeSprite`, `persistStage`, `sprites`, `activeSpriteId`, `relayout`, `bringSpriteToFront`; the sprite record's `locked` flag (B-007a); `sprite.model.modelRect/layoutConfig/mirror` on `SpineModel`), the perspective tool through `getPerspective()`.
 
 ## Performance
 Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves during a drag, resizes and scene events; idle pointer moves return before any work.
@@ -28,7 +28,7 @@ Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves d
 - `cfg.x` is the camera centre: a mirrored sprite stores the reflected fraction and moves opposite the pointer.
 - `wireControls` runs right after the window keydown listener in `wireEvents`; drag-end listeners come before the sprite-release ones (same order as before the split).
 - `handleSpriteKey` assumes `onKeyDown`'s guards already ran (no field focused, no preview, picker closed).
-- Lock rule: a `sprite.locked` sprite can be selected, but the edit-mode drag (`pointer-editing.js`), the resize handle (`edit-overlays.js`) and arrow / +/- keys (`sprite-keys.js`) start no edit; each checks at the start of the gesture. Delete, the scale control (`setSpriteScale`) and perspective auto-size are not blocked. Hidden sprites are never hit here because the editor's scene uses `applyHidden`.
+- Lock rule (B-007): a `sprite.locked` sprite can be selected, but the edit-mode drag (`pointer-editing.js`), the resize handle (`edit-overlays.js`), arrow / +/- keys (`sprite-keys.js`, and `scaleActiveSprite`) and the scale control (`setSpriteScale`: slider, numeric field, perspective character scale) change nothing; a refused scale edit re-renders the control with the sprite's real value. Perspective auto-size skips it too (`../guide-tools/perspective/`). Delete and other inspector edits are not blocked. Hidden sprites are never hit here because the editor's scene uses `applyHidden`.
 
 ## Tests
-`tests/e2e/editing.spec.js` (edit mode, drag, Delete key), `editor-controls.spec.js` (Edit button, scaled drag keeps size, overlays), `basics.spec.js` and `playback.spec.js` (select and press), `perspective.spec.js` (warning boxes, Shift+Arrow, E key), `elements.spec.js` (locked sprite: real drag, resize handle, arrow and +/- keys blocked; unlocked: drag, handle and arrow move/resize it; hidden sprite not hit by a click).
+`tests/e2e/editing.spec.js` (edit mode, drag, Delete key), `editor-controls.spec.js` (Edit button, scaled drag keeps size, overlays), `basics.spec.js` and `playback.spec.js` (select and press), `perspective.spec.js` (warning boxes, Shift+Arrow, E key), `elements.spec.js` (locked sprite: real drag, resize handle, arrow and +/- keys, scale slider and numeric field blocked; unlocked: drag, handle, arrow and scale controls change it; hidden sprite not hit by a click).

@@ -4,14 +4,15 @@ Not responsible for: editor controls (incl. enforcing locks), library inventory 
 How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite loads through `SpriteAdapters` into a `SpineModel`, drawn every frame by `StageRenderer`. `runtime-loader` picks the Spine runtime version, `live2d` wraps the user-provided Cubism runtime, and `asset-source` resolves asset URLs.
 
 ## Public interface (other modules may call only these)
-- `scene.js`: `SceneController`, `MAX_SPRITES`, `CLICK_DEFAULTS`, `defaultClickAnimation`, `defaultVariant`
-  - option `applyHidden` (default false; editor passes true): only then do hidden sprites/parts stop drawing and hit-testing
-  - `setSpriteLocked/setSpriteHidden(spriteId, bool)`, `setPartLocked/setPartHidden(spriteId, partName, bool)`, `spriteParts(sprite) -> string[]`; event `elementFlagsChanged(sprite)`
-  - sprite record flags: `locked`, `hidden`, `hiddenParts`, `lockedParts` (arrays of part names)
-- `spine-player.js`: `SpinePlayer`, `SPEEDS`
-- `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`
-- `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
-- `bubble-config.js`: `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `BUBBLE_SAMPLE_TEXT`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles` (also imported by `scripts/export-package.mjs`; no DOM)
+- `scene.js`: `SceneController`, `MAX_SPRITES`, `CLICK_DEFAULTS`, `defaultClickAnimation`, `defaultVariant`. Option `applyHidden` (default false; editor passes true): only then do hidden sprites/parts stop drawing and hit-testing.
+  - flags: `setSpriteLocked/setSpriteHidden(spriteId, bool)`, `setPartLocked/setPartHidden(spriteId, partName, bool)`, `spriteParts(sprite) -> string[]`; event `elementFlagsChanged(sprite)`; record fields `locked`, `hidden`, `hiddenParts`, `lockedParts` (part-name arrays)
+  - `findSpriteByModel(model) -> sprite|null`, `relayout()`, `playAudioUrl(sprite, url)` (stops the sprite's audio; plays even when muted or at volume 0)
+  - z-order by sprite id, bottom→top: `spriteDrawOrder() -> ids`, `setSpriteDrawOrder(ids) -> bool` (unknown ids dropped; unless the rest names every sprite once, no change and false; no persist), `bringSpriteToFront(spriteId)`
+  - tests and diagnostics: `renderOnce()`, `canvasPixels() -> {w,h,drawn,total}`, `pixelSignature() -> number`, `bubbleKeys() -> ids`, `bubbleBox(spriteId) -> {x,y,hx,hy,tip}|null`
+- `spine-player.js`: `SpinePlayer` (`load(entry)`, `renderFrame()`, `unload()`, `dispose()`), `SPEEDS`
+- SpineModel (via sprite.model / getActivePlayer()): `layoutConfig` (x, y, fw, fh, scale; editor writes it, then `relayout()`), `modelRect(w, h)`, `mirror`, `setMirror`, `animationNames`, `currentAnimation`, `speed`, `loop`, `paused`, `playing`, `setAnimation`, `togglePause`, `restart`, `setLoop`, `setSpeed`, `live2d?.defaultClickName`
+- `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
+- `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `BUBBLE_SAMPLE_TEXT`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
 
 ## Files
 | File | Holds |
@@ -19,26 +20,21 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `scene.js` | Scene controller: sprites, layers, flags, click handling, serialisation |
 | `spine-player.js` | Model playback (incl. hidden parts) and the shared-canvas `StageRenderer` |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
-| `runtime-loader.js` | Detect skeleton version and choose the Spine runtime |
-| `live2d.js` | Live2D/Cubism integration (runtime supplied by the user) |
-| `asset-source.js` | Map logical asset paths to URLs or local files |
+| `runtime-loader.js` | Detect skeleton version, choose the Spine runtime, attach 3.x atlas textures |
+| `live2d.js` / `asset-source.js` | Live2D/Cubism integration (user-supplied runtime) / map asset paths to URLs or local files |
 | `audio.js` | Voice-line catalog and uploaded audio storage |
 | `speech-bubble.js`, `bubble-config.js` | Speech-bubble drawing and its DOM-free settings |
 
-## Depends on
-Vendored Spine runtimes (globals), optional Cubism runtime.
-
-## Libraries used
-- `gifuct-js`: GIF frame decoding for GIF sprites.
+Depends on: vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
 
 ## Performance-critical
-- `StageRenderer._frame` draws every sprite each frame; measure before adding work to that loop. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
+- `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
 
 ## Gotchas
 - Pinned `fw`/`fh` exclude the multiplier in `scale`; store unscaled bounds when freezing rendered dimensions.
 - Hidden Spine parts null `slot.attachment` only around the draw call (field write, not `setAttachment`, which clears deform). `update()` returns early when paused, so never rely on it for visibility.
 - Variant/character changes reuse the sprite record and its `SpineModel`; the model keeps `hidden`/`hiddenParts` and re-resolves them on every load.
-- Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested: no Cubism runtime in tests. Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks there.
+- Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested (no Cubism runtime in tests). Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks.
+- 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
-## Tests
-`tests/e2e/playback.spec.js`, `stage.spec.js`, `bubbles.spec.js`, `elements.spec.js` (lock/hide flags)
+Tests: `tests/e2e/playback.spec.js`, `stage.spec.js`, `bubbles.spec.js`, `elements.spec.js` (lock/hide flags)

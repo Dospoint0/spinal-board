@@ -13,6 +13,9 @@
  *   pauseActive          freeze the active sprite's pose (deterministic pixels)
  *   addImageSprite       add the sample image sprite and wait until it is loaded
  *   realDrag             a real mouse drag (down, two moves, up)
+ *   scaleOf              a sprite's layout scale multiplier
+ *   enterScale           type a value into the numeric scale field and commit it
+ *   bottomOf             a sprite's rendered box bottom in canvas px
  *
  * The editor builds its SceneController with { applyHidden: true }, so hidden
  * sprites and parts are neither drawn nor hit there; wallpapers keep drawing them.
@@ -101,6 +104,31 @@ async function realDrag(page, from, dx, dy) {
   await page.mouse.move(from.x + dx, from.y + dy);
   await page.mouse.up();
 }
+
+/** In: page, sprite id. Out: the sprite's layoutConfig.scale (1 when unset).
+ * Why: the inspector's scale control writes this multiplier outside perspective mode. */
+const scaleOf = (page, id) =>
+  page.evaluate((spriteId) => {
+    const v = window.__spineViewer;
+    return v.players[v.sprites().findIndex((s) => s.id === spriteId)].layoutConfig.scale ?? 1;
+  }, id);
+
+/** In: page, text. Out: promise resolved after the typed value is committed with Enter.
+ * Why: the numeric scale field applies on change, as for a user (see editor-controls.spec.js). */
+async function enterScale(page, text) {
+  const field = page.locator("#scale-number");
+  await field.fill(text, { timeout: 2000 });
+  await field.press("Enter");
+}
+
+/** In: page, sprite id. Out: bottom of the sprite's rendered box, in canvas px.
+ * Why: depth layering compares where feet stand; an unmarked sprite's feet are its box bottom. */
+const bottomOf = (page, id) =>
+  page.evaluate((spriteId) => {
+    const v = window.__spineViewer;
+    const c = v.activeCanvas;
+    return v.players[v.sprites().findIndex((s) => s.id === spriteId)].modelRect(c.clientWidth, c.clientHeight).bottom;
+  }, id);
 
 test("lock and hide flags survive a reload and a scene-file round trip", async ({ page }) => {
   await bootEditor(page);
@@ -314,6 +342,104 @@ test("a locked sprite is selectable but does not move or resize; an unlocked one
   expect(resized.fw).not.toBe(dragged.fw);
   await page.keyboard.press("ArrowRight");
   expect((await layoutOf(page, spine)).x).not.toBe(resized.x);
+});
+
+test("a locked sprite's scale does not change through the scale slider or the numeric field", async ({ page }) => {
+  await bootEditor(page);
+  const [spine] = await spriteIds(page);
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.activeId)).toBe(spine);
+  const slider = page.locator("#scale-range");
+  const field = page.locator("#scale-number");
+  const shown = await slider.inputValue();
+  const scale = await scaleOf(page, spine);
+  const layout = await layoutOf(page, spine);
+  expect(Number(shown)).toBeCloseTo(scale, 5);
+
+  // Locked: the slider and the typed value are refused, and both inputs show the real scale again.
+  await page.evaluate((id) => window.__spineViewer.elements.setLocked(id, true), spine);
+  await slider.fill("2");
+  await expect(slider).toHaveValue(shown);
+  await expect(field).toHaveValue(Number(shown).toFixed(2));
+  expect(await scaleOf(page, spine)).toBe(scale);
+  await enterScale(page, "3");
+  await expect(slider).toHaveValue(shown);
+  await expect(field).toHaveValue(Number(shown).toFixed(2));
+  expect(await scaleOf(page, spine)).toBe(scale);
+  expect(await layoutOf(page, spine)).toEqual(layout);
+
+  // Unlocked: the same controls scale it.
+  await page.evaluate((id) => window.__spineViewer.elements.setLocked(id, false), spine);
+  await slider.fill("2");
+  await expect.poll(() => scaleOf(page, spine)).toBe(2);
+  await enterScale(page, "1.5");
+  await expect.poll(() => scaleOf(page, spine)).toBe(1.5);
+});
+
+test("perspective auto-size leaves a locked sprite as it is but resizes an unlocked one; both stack by depth", async ({ page }) => {
+  await bootEditor(page);
+  const [spine] = await spriteIds(page);
+  await page.evaluate(() => window.__spineViewer.addSprite("hero41"));
+  // Both sprites loaded and fitted (auto-sizing needs their first fit).
+  await page.waitForFunction(() => {
+    const ps = window.__spineViewer.players;
+    return ps.length === 2 && ps.every((p) => p.skeleton && p.layoutConfig?.fw != null);
+  });
+  const hero = (await spriteIds(page)).find((id) => id !== spine);
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.activeId)).toBe(hero);
+  await page.evaluate((id) => window.__spineViewer.elements.setLocked(id, true), hero);
+  const heroBefore = await layoutOf(page, hero);
+  const spineBefore = await layoutOf(page, spine);
+
+  // Perspective on (as in perspective.spec.js): street backdrop, two height posts, auto-size on.
+  await page.locator("#background-select").selectOption("anime:bg-street.jpg");
+  await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "image");
+  await page.evaluate(() => {
+    const p = window.__spineViewer.perspective;
+    p.setAuto(true);
+    p.setGuides({ elements: [
+      { id: "near", type: "post", foot: { u: .4, v: .8 }, head: { u: .4, v: .5 }, heightCm: 182.88 },
+      { id: "far", type: "post", foot: { u: .6, v: .58 }, head: { u: .6, v: .46 }, heightCm: 182.88 },
+    ] });
+  });
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.perspective.solved?.status)).toBe("absolute");
+
+  // The unlocked sprite is auto-sized; the locked one keeps its layout and scale.
+  await expect.poll(async () => (await layoutOf(page, spine)).fh).not.toBe(spineBefore.fh);
+  expect(await layoutOf(page, hero)).toEqual(heroBefore);
+  const heroScale = await scaleOf(page, hero);
+
+  // The character-scale control (perspective mode) is refused for the locked, selected sprite.
+  const slider = page.locator("#scale-range");
+  const shown = await slider.inputValue();
+  await slider.fill("0.5");
+  await expect(slider).toHaveValue(shown);
+  await enterScale(page, "1.7");
+  await expect(slider).toHaveValue(shown);
+  expect(await layoutOf(page, hero)).toEqual(heroBefore);
+  expect(await scaleOf(page, hero)).toBe(heroScale);
+
+  // Placing the locked sprite's feet does nothing.
+  await page.evaluate((id) => {
+    const c = document.querySelector("#stage-canvas");
+    window.__spineViewer.perspective.placeSpriteFeet(id, c.clientWidth * .3, c.clientHeight * .9);
+  }, hero);
+  expect(await layoutOf(page, hero)).toEqual(heroBefore);
+
+  // Depth layering still counts the locked sprite: the unlocked one goes in front of
+  // it when its feet stand nearer (lower), behind it when they stand farther back.
+  await page.evaluate(() => window.__spineViewer.perspective.setDepthOrder(true));
+  const heroFeet = await bottomOf(page, hero);
+  const place = (fy) => page.evaluate(([id, y]) => {
+    const c = document.querySelector("#stage-canvas");
+    window.__spineViewer.perspective.placeSpriteFeet(id, c.clientWidth * .5, y);
+  }, [spine, fy]);
+  const order = () => page.evaluate(() => window.__spineViewer.perspective.drawOrder());
+  const canvasH = await page.evaluate(() => window.__spineViewer.activeCanvas.clientHeight);
+  await place(Math.min(canvasH * .99, heroFeet + canvasH * .05));
+  await expect.poll(order).toEqual([hero, spine]);
+  await place(heroFeet - canvasH * .05);
+  await expect.poll(order).toEqual([spine, hero]);
+  expect(await layoutOf(page, hero)).toEqual(heroBefore);
 });
 
 test("an exported wallpaper still draws a sprite hidden in the editor", async ({ page }) => {

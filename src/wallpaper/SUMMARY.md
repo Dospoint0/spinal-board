@@ -14,7 +14,7 @@ How it works: both entries use `wallpaper-core` to create the canvas and a `Scen
 | `wallpaper-core.js` | Shared boot helpers for both entries |
 
 ## Depends on
-`src/runtime/`, `src/library/` (live entry only).
+`src/runtime/` (public `SceneController` only: `applyState`, `spriteAtPoint`, `pressSprite`, `releaseSprite`, `relayout`; test probe `window.__lwpg.stage` uses `renderOnce`, `canvasPixels`, `spriteDrawOrder`), `src/library/` (live entry only).
 
 ## Gotchas
 - `export-wallpaper.js` must not import the manifest, storage or URL-override code; exports must stay self-contained.

@@ -18,7 +18,7 @@ How it works: `main.js` calls `createChrome(deps)` last, because it calls into m
 | `site-chrome.js` | Theme toggle, sound toggle, credits dialog, disclaimer dialog (plain exported functions) |
 
 ## Depends on
-`src/runtime/` (`scene.stageRenderer.resize`, not listed in the runtime interface), `../sfx.js` (`isSfxOn`, `setSfxOn`), localStorage keys `spinalBoard.uiTabs`, `spineViewer.panelCollapsed`, `spinalBoard.theme`, `spinalBoard.disclaimerSeen`.
+`src/runtime/` (`SceneController.relayout`), `../sfx.js` (`isSfxOn`, `setSfxOn`), localStorage keys `spinalBoard.uiTabs`, `spineViewer.panelCollapsed`, `spinalBoard.theme`, `spinalBoard.disclaimerSeen`.
 
 ## Gotchas
 - Listener order matters: `wireControls` adds the document click (popover closing) at its old spot after `layers.wireControls`; `wireStageResize` runs last in `wireEvents`; `initSiteControls` runs after `initSound` (the credits dialog adds a document keydown listener).

@@ -68,7 +68,7 @@ export function createPointerEditing(ctx, parts) {
         // (unless the perspective stacks sprites by depth instead).
         if (!dragState.front) {
           dragState.front = true;
-          if (!persp?.isDepthOrdering()) scene.stageRenderer.bringToFront(dragState.sprite.model);
+          if (!persp?.isDepthOrdering()) scene.bringSpriteToFront(dragState.sprite.id);
         }
         const { w, h } = canvasSize();
         if (dragState.foot && persp?.isAutoFor(dragState.sprite)) {
@@ -84,7 +84,7 @@ export function createPointerEditing(ctx, parts) {
         const dy = (ev.clientY - dragState.sy) / h;
         dragState.sprite.model.layoutConfig.x = dragState.startX + dx;
         dragState.sprite.model.layoutConfig.y = dragState.startY + dy;
-        scene.stageRenderer.resize();
+        scene.relayout();
         persp?.applyDepthOrder();
         updateEditOverlays();
       } else if (resizeState?.auto) {
@@ -101,7 +101,7 @@ export function createPointerEditing(ctx, parts) {
           const ratio = Math.min(5, Math.max(0.1, dist / resizeState.startDist));
           resizeState.sprite.model.layoutConfig.fw = resizeState.startFw * ratio;
           resizeState.sprite.model.layoutConfig.fh = resizeState.startFh * ratio;
-          scene.stageRenderer.resize();
+          scene.relayout();
           persp?.applyDepthOrder();
           updateEditOverlays();
         }

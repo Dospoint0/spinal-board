@@ -55,7 +55,7 @@ export function createSpriteKeys(ctx, parts) {
       sprite.groundAnchor = null;
       cfg.x = (cfg.x ?? 0.5) + (dx / w) * dirX;
       cfg.y = (cfg.y ?? 0.5) + dy / h;
-      scene.stageRenderer.resize();
+      scene.relayout();
       persp?.applyDepthOrder();
       parts.updateEditOverlays();
       scene.persistStage();

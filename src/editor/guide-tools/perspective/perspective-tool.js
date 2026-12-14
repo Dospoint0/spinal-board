@@ -345,8 +345,8 @@ export function initPerspective(ctx) {
       get depthOrdering() {
         return sizing.isDepthOrdering();
       },
-      /** Sprite ids in draw order, back to front. */
-      drawOrder: () => scene.stageRenderer.drawOrder().map((m) => scene.findSpriteByModel(m)?.id ?? null),
+      /** Sprite ids in draw order, back to front (only known sprites; no nulls). */
+      drawOrder: () => scene.spriteDrawOrder(),
       startEyeTest: interaction.startEyeTest,
       finishEyeTest: interaction.finishEyeTest,
       profiles: () => clone(state.profiles),

@@ -73,16 +73,26 @@ export function attachWallpaperInput({ canvas, scene }) {
   window.addEventListener("pointercancel", release);
   window.addEventListener("blur", release);
 
-  const fit = () => scene.stageRenderer.resize();
+  const fit = () => scene.relayout();
   window.addEventListener("resize", fit);
   new ResizeObserver(fit).observe(scene.stage);
   requestAnimationFrame(fit);
 }
 
-/** Tiny probe handle for automated tests of exported packages (harmless in
- *  production): becomes "ready" after the first post-boot frame. */
+/**
+ * In:   scene (SceneController of this wallpaper).
+ * Out:  none; sets window.__lwpg = { ready, stage }.
+ * Why:  tests of exported packages wait for "ready" (first post-boot frame) and
+ *   probe the stage through public SceneController methods only (harmless in
+ *   production). `stage.drawOrder()` returns the sprites' models bottom->top.
+ */
 export function exposeReadyProbe(scene) {
-  window.__lwpg = { ready: false, stage: scene.stageRenderer };
+  const stage = {
+    renderOnce: () => scene.renderOnce(),
+    canvasPixels: () => scene.canvasPixels(),
+    drawOrder: () => scene.spriteDrawOrder().map((id) => scene.sprites.get(id).model),
+  };
+  window.__lwpg = { ready: false, stage };
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
       window.__lwpg.ready = true;

@@ -5,7 +5,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Public interface (other modules may call only these)
 - Bundle entry `main.js` (dist/editor/editor.js, loaded by `index.html` and `editor.html`)
-- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility; no UI control yet)
+- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility; no UI control yet; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
 
 ## Files
 | File | Holds |
@@ -27,7 +27,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `sfx.js` | Editor UI sounds (played on sprite add/remove and by the perspective tool) |
 
 ## Depends on
-`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`.
+`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`.
 
 ## Libraries used
 - `wavesurfer.js`: audio trimming (`inspector/audio-snippet-editor.js`).

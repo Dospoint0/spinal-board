@@ -19,13 +19,12 @@ How it works: `main.js` calls `createInspector(deps)` once, after the scene-sett
 | `bubble-controls.js` | Speech-bubble settings, anchor bone, on-stage positioning |
 
 ## Depends on
-`src/runtime/` (`defaultClickAnimation`, `SPEEDS`, `saveAudioUpload`/`deleteAudioUpload`/`listAudioUploads`, `assetUrl`, `BUBBLE_SHAPES/THEMES/SIZES`, `BUBBLE_SAMPLE_TEXT`), `../scale-control.js` (instance passed in), server endpoint `api/audio` (POST upload, DELETE file).
+`src/runtime/` (`defaultClickAnimation`, `SPEEDS`, `saveAudioUpload`/`deleteAudioUpload`/`listAudioUploads`, `assetUrl`, `BUBBLE_SHAPES/THEMES/SIZES`, `BUBBLE_SAMPLE_TEXT`, `SceneController.playAudioUrl` for a custom audio line's play button), `../scale-control.js` (instance passed in), server endpoint `api/audio` (POST upload, DELETE file).
 
 ## Libraries used
 - `wavesurfer.js` (+ Regions plugin): waveform and draggable trim region, in `audio-snippet-editor.js` only.
 
 ## Gotchas
-- `audio-panel.js` calls `scene._playAudioUrl`, a private `SceneController` member (play button of a custom audio line).
 - `createInspector` must run before the scene emits events (boot loads sprites after every factory exists).
 - `wireControls` is called where wireEvents used to add the first inspector listener; the bubble Escape listener on `window` still comes after `onKeyDown`.
 - The snippet waveform is created on first use (`snippetEditor`), not at factory time.

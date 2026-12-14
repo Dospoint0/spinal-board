@@ -33,12 +33,12 @@ import { assetUrl } from "./asset-source.js";
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
  *       spriteAtPoint                         sprite access
  *     addSprite, removeSprite, activateSprite, loadSprite   add / remove / load
- *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, playAudioUrl,
- *       _stopSpriteAudio, _playAudioUrl, _playSnippet       voice audio
+ *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
+ *       playAudioUrl, _playSnippet            voice audio
  *     pressSprite, releaseSprite              click/hold behaviour
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
- *       spriteBones, _bubbleLayer, _spriteRect, _bubbleSource,
- *       _bubblePlaceFrom                      speech bubbles
+ *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
+ *       _bubbleSource, _bubblePlaceFrom       speech bubbles
  *     resetEdits, applySpriteColor            edits and colour
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
@@ -46,10 +46,13 @@ import { assetUrl } from "./asset-source.js";
  *       _syncLayers                           layers
  *     serializeSprite, captureStage, applyZOrder, persistStage, restoreStage,
  *       resetStage                            stage persistence
+ *     spriteDrawOrder, bringSpriteToFront,
+ *       setSpriteDrawOrder                    z-order by sprite id
  *     applyBackground, _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
  *       openBgDb, saveBgImage, loadBgImageBlob, deleteBgImage, applyBgImage
  *                                             background
- *     applyState, restoreSprites, resize      whole-scene state
+ *     applyState, restoreSprites, relayout    whole-scene state
+ *     renderOnce, canvasPixels, pixelSignature   diagnostics (tests, screenshots)
  */
 import { SpineModel, StageRenderer } from "./spine-player.js";
 import { AudioCatalog } from "./audio.js";
@@ -205,6 +208,11 @@ export class SceneController {
     return this.getActiveSprite()?.model ?? null;
   }
 
+  /**
+   * In:   model (a SpineModel, e.g. from sprite.model or getActivePlayer()).
+   * Out:  the sprite record that owns it, or null.
+   * Why:  public lookup for callers that hold a model rather than a sprite id.
+   */
   findSpriteByModel(model) {
     for (const s of this.sprites.values()) {
       if (s.model === model) return s;
@@ -483,7 +491,7 @@ export class SceneController {
         // The snippet's file no longer exists — fall through to random.
       }
       const line = custom[Math.floor(Math.random() * custom.length)];
-      this._playAudioUrl(sprite, line.url);
+      this.playAudioUrl(sprite, line.url);
       return;
     }
 
@@ -494,7 +502,7 @@ export class SceneController {
     const category = cats[Math.floor(Math.random() * cats.length)];
     const lines = sprite.audioEntry.categories.get(category);
     const line = lines[Math.floor(Math.random() * lines.length)];
-    this._playAudioUrl(sprite, line.url);
+    this.playAudioUrl(sprite, line.url);
   }
 
   /** Set (or clear with null) the audio snippet for a sprite and persist. */
@@ -515,13 +523,6 @@ export class SceneController {
     return sprite.audioSnippet;
   }
 
-  /** Play a whole audio URL (respects global volume; ignores per-sprite mute
-   *  so the editor can audition files on a muted element). */
-  playAudioUrl(sprite, url) {
-    if (this.audioVolume <= 0) return;
-    this._playAudioUrl(sprite, url);
-  }
-
   /** Stop whatever audio a sprite is playing (also used before a new play). */
   _stopSpriteAudio(sprite) {
     if (sprite.audio) {
@@ -532,8 +533,14 @@ export class SceneController {
     }
   }
 
-  /** Play a single URL through a fresh Audio element (respects volume). */
-  _playAudioUrl(sprite, url) {
+  /**
+   * In:   sprite record, url (audio asset path or object URL).
+   * Out:  none; stops the sprite's current audio and plays `url` whole at
+   *       audioVolume (even 0); ignores the sprite's `muted` flag.
+   * Why:  shared by voice lines (playSpriteAudio checks mute/volume first) and
+   *       the editor's audition button, which must work on muted sprites.
+   */
+  playAudioUrl(sprite, url) {
     this._stopSpriteAudio(sprite);
     try {
       const audio = new Audio(assetUrl(url));
@@ -643,6 +650,24 @@ export class SceneController {
     const id = this.bubbleEditId;
     this.bubbleEditId = null;
     if (id) this.bubbles?.hide(id, { immediate: true });
+  }
+
+  /**
+   * In:   none.
+   * Out:  sprite ids currently showing a bubble; [] before any bubble layer exists.
+   * Why:  tests and diagnostics read bubble state without reaching into BubbleLayer.
+   */
+  bubbleKeys() {
+    return this.bubbles?.keys ?? [];
+  }
+
+  /**
+   * In:   spriteId.
+   * Out:  { x, y, hx, hy, tip: { x, y } } of that sprite's bubble (BubbleLayer.boxOf), or null.
+   * Why:  tests and diagnostics check bubble placement without reaching into BubbleLayer.
+   */
+  bubbleBox(spriteId) {
+    return this.bubbles?.boxOf(spriteId) ?? null;
   }
 
   _bubbleLayer() {
@@ -984,6 +1009,41 @@ export class SceneController {
     this.stageRenderer.setDrawOrder(ordered);
   }
 
+  /**
+   * In:   none.
+   * Out:  sprite ids in draw order, bottom to top (topmost last).
+   * Why:  lets callers read the stacking without touching SpineModels.
+   */
+  spriteDrawOrder() {
+    return this.stageRenderer.drawOrder().map((model) => this.findSpriteByModel(model)?.id ?? null);
+  }
+
+  /**
+   * In:   spriteId.
+   * Out:  none; the sprite draws on top of its own layer. Unknown ids: no-op.
+   * Why:  a dragged sprite comes to the front, but never above higher layers.
+   */
+  bringSpriteToFront(spriteId) {
+    const sprite = this.sprites.get(spriteId);
+    if (sprite) this.stageRenderer.bringToFront(sprite.model);
+  }
+
+  /**
+   * In:   spriteIds, bottom to top (as `spriteDrawOrder()` returns them); unknown ids are dropped.
+   * Out:  true when applied. If the known ids do not name every sprite exactly once (partial list,
+   *       duplicates), nothing changes and it returns false (StageRenderer.setDrawOrder's rule).
+   * Why:  inverse of `spriteDrawOrder()`, so callers re-stack without touching SpineModels.
+   *       Does not regroup layers or persist the stage; the caller does either if needed.
+   */
+  setSpriteDrawOrder(spriteIds) {
+    if (!Array.isArray(spriteIds)) return false;
+    const models = spriteIds.map((id) => this.sprites.get(id)?.model).filter(Boolean);
+    this.stageRenderer.setDrawOrder(models);
+    // setDrawOrder silently rejects anything but a full permutation; compare to learn which.
+    const after = this.stageRenderer.drawOrder();
+    return after.length === models.length && after.every((m, i) => m === models[i]);
+  }
+
   persistStage() {
     if (!this.persist) return;
     const state = this.captureStage();
@@ -1295,7 +1355,39 @@ export class SceneController {
     return added;
   }
 
-  resize() {
+  /**
+   * In:   none.
+   * Out:  none; resizes the renderers to the canvas and re-lays out every sprite.
+   * Why:  call after the canvas size or a sprite's layoutConfig changed.
+   */
+  relayout() {
     this.stageRenderer.resize();
+  }
+
+  /**
+   * In:   none.
+   * Out:  none; draws one frame synchronously.
+   * Why:  tests and screenshots read the canvas right after this.
+   */
+  renderOnce() {
+    this.stageRenderer.renderOnce();
+  }
+
+  /**
+   * In:   none.
+   * Out:  { w, h, drawn, total } (drawn = non-transparent pixels), or null before GL exists.
+   * Why:  tests and screenshots check that something is on the stage.
+   */
+  canvasPixels() {
+    return this.stageRenderer.canvasPixels();
+  }
+
+  /**
+   * In:   none.
+   * Out:  number that changes when any pixel changes, or null before GL exists.
+   * Why:  tests and screenshots detect animation between two frames.
+   */
+  pixelSignature() {
+    return this.stageRenderer.pixelSignature();
   }
 }

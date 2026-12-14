@@ -6,8 +6,8 @@
  *   createSpriteLayout   build this part from the stage context
  *   canvasSize           stage canvas size in CSS px (never 0)
  *   pinSprite            freeze a sprite's rendered position and size as canvas fractions
- *   scaleActiveSprite    grow or shrink the active sprite by a factor (keyboard +/-)
- *   setSpriteScale       apply and persist a scale edit from the scale control
+ *   scaleActiveSprite    grow or shrink the active sprite by a factor (keyboard +/-; not locked ones)
+ *   setSpriteScale       apply and persist a scale edit from the scale control (not locked ones)
  */
 
 /** In: ctx (stage context: scene, scaleControl, getPerspective, getActiveSprite,
@@ -48,11 +48,13 @@ export function createSpriteLayout(ctx, parts) {
   }
 
   /** In: resize factor for the active sprite.
-   * Out: no return value; updates saved stage dimensions or character scale.
-   * Why: keyboard resizing must keep the sprite centered and obey perspective when active. */
+   * Out: no return value; updates saved stage dimensions or character scale
+   *   (nothing for a locked sprite).
+   * Why: keyboard resizing must keep the sprite centered and obey perspective when active;
+   *   B-007 lock rule: a locked sprite keeps its size (sprite-keys.js also checks). */
   function scaleActiveSprite(factor) {
     const sprite = getActiveSprite();
-    if (!sprite) return;
+    if (!sprite || sprite.locked) return;
     const persp = getPerspective();
     if (persp?.isAutoFor(sprite)) {
       persp.scaleBy(sprite, factor);
@@ -63,25 +65,32 @@ export function createSpriteLayout(ctx, parts) {
     const scale = cfg.scale || 1;
     cfg.fw = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fw ?? 0.2 / scale) * factor));
     cfg.fh = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fh ?? 0.2 / scale) * factor));
-    scene.stageRenderer.resize();
+    scene.relayout();
     parts.updateEditOverlays();
     scene.persistStage();
   }
 
-  /** In: normalized scale from the transform control.
-   * Out: no return value; updates and persists the active sprite's sizing.
-   * Why: scale edits affect either manual sizing or the perspective height, never both. */
+  /** In: normalized scale from the transform control (slider or numeric entry).
+   * Out: no return value; updates and persists the active sprite's sizing. A locked
+   *   sprite is unchanged and the control is re-rendered with its real value.
+   * Why: scale edits affect either manual sizing or the perspective height, never both;
+   *   B-007 lock rule blocks both for locked sprites. */
   function setSpriteScale(scale) {
     const sprite = getActiveSprite();
     if (!sprite) return;
     const persp = getPerspective();
+    if (sprite.locked) {
+      if (persp) persp.syncScaleControl(sprite);
+      else scaleControl.render(sprite.model.layoutConfig?.scale ?? 1);
+      return;
+    }
     if (persp?.isAutoFor(sprite)) {
       persp.setCharScale(sprite, scale);
       return;
     }
     sprite.model.layoutConfig.scale = scale;
     scaleControl.render(scale);
-    scene.stageRenderer.resize();
+    scene.relayout();
     parts.updateEditOverlays();
     scene.persistStage();
   }

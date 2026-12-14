@@ -38,14 +38,6 @@ Data needed from owner: preset guide geometry and camera views. Flow: whether pr
 
 ## Ready
 
-### B-016: Editor calls private runtime members
-From: found by agent (B-001.3b).
-Type: refactor | Status: ready | Size: S
-Modules: `src/editor/picker/thumbnailer.js`, `src/editor/inspector/audio-panel.js`, `src/runtime/`
-What: `Thumbnailer` calls `SpinePlayer._render`/`_disposeModel`, and the audio panel calls `SceneController._playAudioUrl`; none are in the runtime's public interface. The stage sub-module also reads `scene.stageRenderer.resize()/bringToFront()` and `sprite.model.modelRect/layoutConfig/mirror`, which are public in practice but not listed in `src/runtime/SUMMARY.md`. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
-Done when: the editor uses only runtime public interfaces; picker and audio specs pass.
-Needs: nothing (owner chose Option A, named public methods, 2026-12-14) | Depends on: none
-
 ### B-018: Runtime builds user-facing status text
 From: found by agent (B-007a).
 Type: refactor | Status: ready | Size: S
@@ -109,6 +101,21 @@ Done when: presets apply under the approved rules and scene files retain the cho
 Needs: preset geometry and application rule | Depends on: B-001.4
 
 ## Done
+
+### B-007b: Lock also blocks scale control and auto-sizing
+From: owner decision 2026-12-14.
+Type: feature | Status: done | Size: S
+Modules: `src/editor/stage/sprite-layout.js` (`setSpriteScale`, `scaleActiveSprite`), `src/editor/guide-tools/perspective/auto-sizing.js` (`applyAuto`, `placeFeet`, `setCharScale`)
+Checked 2026-12-14: two new tests in `elements.spec.js` (scale slider and numeric field refused on a locked sprite; auto-size leaves a locked sprite unchanged, resizes an unlocked one, and depth order still stacks both). 5 repeats of the spec 40/40; full Electron run 93/93. A refused scale edit re-renders the control with the real value.
+
+### B-016: Editor calls private runtime members
+From: found by agent (B-001.3b).
+Type: refactor | Status: done | Size: S
+Modules: `src/editor/picker/thumbnailer.js`, `src/editor/inspector/audio-panel.js`, `src/runtime/`
+What: `Thumbnailer` calls `SpinePlayer._render`/`_disposeModel`, and the audio panel calls `SceneController._playAudioUrl`; none are in the runtime's public interface. The stage sub-module also reads `scene.stageRenderer.resize()/bringToFront()` and `sprite.model.modelRect/layoutConfig/mirror`, which are public in practice but not listed in `src/runtime/SUMMARY.md`. Fixing it means adding a public method to `src/runtime/` (an interface change) or changing how thumbnails render.
+Done when: the editor uses only runtime public interfaces; picker and audio specs pass.
+Needs: nothing (owner chose Option A, named public methods, 2026-12-14) | Depends on: none
+Checked 2026-12-14: `grep stageRenderer` and underscore calls into runtime objects return nothing in `src/editor/` and `src/wallpaper/`. New public runtime methods: `SpinePlayer.renderFrame/unload`; `SceneController.relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `bubbleKeys`, `bubbleBox`, `renderOnce`, `canvasPixels`, `pixelSignature`; `playAudioUrl` now holds the old private body (its early return had no callers). Non-underscore `SpineModel` members used through `sprite.model` are listed in `src/runtime/SUMMARY.md`. Old private names deleted. Full Electron run 93/93.
 
 ### B-019: Spine 3.x models drew nothing
 From: found by agent (B-007a).

@@ -23,12 +23,11 @@ How it works: `main.js` runs `applyPersistedContentRoot` and `restoreBrowserLibr
 | `library-boot.js` | Boot steps: remembered content folder, browser library restore, asset list |
 
 ## Depends on
-`src/runtime/` (`assetUrl`, `setLocalAssetSource`, `SpinePlayer`, `defaultVariant`), `src/library/` (`browser-library.js` functions, `BUNDLED_CHARACTERS`), server endpoints `api/content`, `api/content/preview`.
+`src/runtime/` (`assetUrl`, `setLocalAssetSource`, `SpinePlayer` with its public `load`, `renderFrame`, `unload`, `defaultVariant`), `src/library/` (`browser-library.js` functions, `BUNDLED_CHARACTERS`), server endpoints `api/content`, `api/content/preview`.
 
 ## Gotchas
 - `library-boot.js` functions run before `createPicker` exists (top-level awaits in `main.js`); keep their order: content root, manifest, browser library.
 - A library too large to save (`QuotaExceededError`) is mounted in this tab only (`useTransientLibrary`); it sets `loadingScene` so scene auto-saves skip the swap.
-- `thumbnailer.js` calls `SpinePlayer` private methods (`_render`, `_disposeModel`).
 - `window.__spineViewer.thumbnailer` is the instance returned here; picker tests read its queue.
 
 ## Tests

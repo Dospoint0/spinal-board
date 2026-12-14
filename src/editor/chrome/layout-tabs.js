@@ -88,7 +88,7 @@ export function createLayoutTabs(ctx) {
    * Why: showing or hiding a bar changes the board's size after layout. */
   function afterChromeChange() {
     requestAnimationFrame(() => {
-      scene.stageRenderer.resize();
+      scene.relayout();
       guideTools.updateGuidesOverlay();
       stageInteraction.updateEditOverlays();
       syncChromeMetrics();

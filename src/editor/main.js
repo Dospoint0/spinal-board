@@ -16,7 +16,8 @@
  *   wireEvents                         call every sub-module's wiring in listener order
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
- *   window.__spineViewer               test and automation hook (incl. `elements`: lock/hide flags)
+ *   window.__spineViewer               test and automation hook (incl. `elements`: lock/hide flags;
+ *                                      `stage`: renderOnce/canvasPixels/pixelSignature/resize)
  *
  * NOTES
  *   Sub-modules never import this file; they get deps, getters, `shared`
@@ -587,7 +588,7 @@ guideTools.initPerspectiveTool();
 namedScenes.initScenes().then(async () => {
   await namedScenes.loadExamples();
   requestAnimationFrame(() => {
-    scene.stageRenderer.resize();
+    scene.relayout();
     stageInteraction.updateEditOverlays();
   });
   sprites.updateStageEmpty();
@@ -621,8 +622,16 @@ window.__spineViewer = {
   get activeId() {
     return scene.activeSpriteId;
   },
-  get stage() {
-    return scene.stageRenderer;
+  /** In: none (each member takes no arguments).
+   * Out: renderOnce/resize return nothing; canvasPixels/pixelSignature return the
+   *   SceneController diagnostics unchanged.
+   * Why: tests/e2e use only these four stage members; B-016 routes them through
+   *   public SceneController methods instead of handing out the scene's renderer. */
+  stage: {
+    renderOnce: () => scene.renderOnce(),
+    canvasPixels: () => scene.canvasPixels(),
+    pixelSignature: () => scene.pixelSignature(),
+    resize: () => scene.relayout(),
   },
   /** Centre of the active sprite's on-screen rect, in canvas-relative CSS px. */
   get activeCenter() {
@@ -647,13 +656,17 @@ window.__spineViewer = {
       bubble: s.bubble ? { ...s.bubble, lines: [...s.bubble.lines] } : null,
     }));
   },
-  /** Sprite ids that currently show a speech bubble. */
+  /** In: none (getter).
+   * Out: sprite ids that currently show a speech bubble ([] before any bubble).
+   * Why: B-016: read through the public `scene.bubbleKeys()`, not the bubble layer. */
   get bubbleKeys() {
-    return scene.bubbles?.keys ?? [];
+    return scene.bubbleKeys();
   },
-  /** Layout of a sprite's bubble on the stage (centre, half size, tail tip). */
+  /** In: spriteId.
+   * Out: layout of that sprite's bubble on the stage (centre, half size, tail tip), or null.
+   * Why: B-016: read through the public `scene.bubbleBox(id)`, not the bubble layer. */
   bubbleBox(spriteId) {
-    return scene.bubbles?.boxOf(spriteId) ?? null;
+    return scene.bubbleBox(spriteId);
   },
   get audioVolume() {
     return scene.audioVolume;

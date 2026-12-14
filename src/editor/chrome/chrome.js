@@ -77,7 +77,7 @@ export function createChrome(deps) {
    *   not re-laid-out, and guides, overlays and picker strips follow. */
   function wireStageResize() {
     const resizeHandler = () => {
-      scene.stageRenderer.resize();
+      scene.relayout();
       guideTools.getPerspective()?.onStageResize();
       guideTools.updateGuidesOverlay();
       stageInteraction.updateEditOverlays();
