@@ -96,7 +96,7 @@ test("static editor imports a local Spine folder, remembers it and downloads an 
 /** In: static editor page, browser context, and per-test ZIP output paths.
  * Out: assertions for PNG-only browser packaging and static playback.
  * Why: a browser ZIP must include all resources to replay edits without the editor or API. */
-test("B-021: browser ZIP export of an edited PNG alone draws offline", async ({ page, context }, testInfo) => {
+test("browser ZIP export of a cropped and smooth-resized PNG draws offline (B-021, B-040)", async ({ page, context }, testInfo) => {
   await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
   await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
   await page.goto(SITE);
@@ -105,8 +105,11 @@ test("B-021: browser ZIP export of an edited PNG alone draws offline", async ({ 
   await (await chooser).setFiles(resolve("tests/fixtures/media"));
   const characterId = "sample.png";
   await page.waitForFunction((id) => window.__spineViewer?.CHARACTERS.some((c) => c.id === id), characterId);
-  const imageEdits = { v: 1, ops: [{ op: "crop", x: 24, y: 24, w: 24, h: 48 }] };
-  await importSceneSprites(page, "B-021 browser PNG replay", [{ characterId, imageEdits }]);
+  const imageEdits = { v: 1, ops: [
+    { op: "crop", x: 24, y: 24, w: 24, h: 48 },
+    { op: "resize", w: 72, h: 24, method: "smooth" },
+  ] };
+  await importSceneSprites(page, "Browser PNG replay", [{ characterId, imageEdits }]);
   await page.waitForFunction(() => !!window.__spineViewer.player?.skeleton);
   const closePicker = page.locator("#picker-close");
   if (await closePicker.isVisible()) await closePicker.click();
@@ -123,7 +126,7 @@ test("B-021: browser ZIP export of an edited PNG alone draws offline", async ({ 
   await wallpaper.route("**/*", (route) => route.abort());
   await serveStatic(wallpaper, offline, extracted, (path) => !path.includes(".."), []);
   await wallpaper.goto(offline);
-  await expectEditedPngWallpaper(wallpaper, imageEdits, 0.5);
+  await expectEditedPngWallpaper(wallpaper, imageEdits, 3);
 });
 
 test("static editor can use and export the bundled CC0 demo without a local library", async ({ page, context }, testInfo) => {

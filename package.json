@@ -27,7 +27,6 @@
     "electron-builder": "^26.0.12",
     "esbuild": "^0.25.5",
     "gifuct-js": "^2.1.2",
-    "pica": "^10.0.3",
     "playwright": "^1.52.0",
     "wavesurfer.js": "^7.8.14"
   },

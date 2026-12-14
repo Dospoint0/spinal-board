@@ -4,23 +4,21 @@
  * INDEX
  *   isPngAsset         recognise a logical PNG URL before asset resolution
  *   canReplay          bound intermediate allocations and cumulative replay work
- *   smoothResizeWork   weighted work of one smooth (pica) resize
+ *   resizeSmooth       the browser's high-quality canvas resize (applyEdits hook)
  *   replayPngEdits     read pixels and build an edited canvas for WebGL upload (async)
  */
 import { applyEdits, RESIZE_METHODS } from "../pixel-editing/edit-list.js";
 
-// Replay runs on the main thread (pica's resizeBuffer is one blocking call), and
-// flood fill needs scratch space on top of RGBA buffers.
+// Replay runs on the main thread, and flood fill needs scratch space on top of
+// RGBA buffers.
 const MAX_SIDE = 4096;
 const MAX_PIXELS = 4 * 1024 * 1024;
 const MAX_WORK = 24 * 1024 * 1024;
 const OP_PASSES = { adjust: 3, colourKey: 3, fill: 4 };
-// Smooth resize, measured in Node at 2048x2048 against adjust (3 passes): about
-// 4-6 passes per pixel of its two buffers plus ~1.7 per filter tap; rounded up.
-const SMOOTH_PASSES_PER_PIXEL = 6;
-const SMOOTH_PASSES_PER_TAP = 2;
-const FILTER_WINDOW = { box: 0.5, hamming: 1, lanczos2: 2, lanczos3: 3 };
-const WIDEST_WINDOW = 3;
+// Use rounded-up allowances for the source upload and the filtered output
+// readback. Upscaling is the expensive case; see SUMMARY.md for measurements.
+const SMOOTH_PASSES_IN = 2;
+const SMOOTH_PASSES_OUT = 8;
 
 /** In: logical asset path or URL (before conversion to a local blob URL).
  * Out: whether the path, excluding query and fragment, has a PNG suffix.
@@ -31,7 +29,8 @@ export function isPngAsset(url) {
 
 /** In: decoded dimensions, normalised ops, and the GL texture-side limit.
  * Out: true if at least one op can run within the browser replay budget.
- * Why: even a small final texture may require a huge intermediate or many costly passes. */
+ * Why: even a small final texture may require a huge intermediate or many costly
+ *   passes; a smooth resize costs ~3-8 nearest resizes, so it has its own weight. */
 function canReplay(w, h, ops, maxTextureSize) {
   if (w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE || w * h > MAX_PIXELS) return false;
   let work = w * h; // readback
@@ -42,11 +41,6 @@ function canReplay(w, h, ops, maxTextureSize) {
       case "resize":
         // The pixel core skips unknown methods; they stay in the saved list.
         if (!RESIZE_METHODS.includes(op.method)) continue;
-        if (op.method !== "nearest") {
-          // pica's horizontal pass allocates a 16-bit buffer of op.w x h pixels.
-          if (op.w * h > MAX_PIXELS) return false;
-          work += smoothResizeWork(w, h, op);
-        }
         w = op.w;
         h = op.h;
         break;
@@ -74,30 +68,54 @@ function canReplay(w, h, ops, maxTextureSize) {
     }
     const pixels = w * h;
     if (w > MAX_SIDE || h > MAX_SIDE || pixels > MAX_PIXELS) return false;
-    work += Math.max(inputPixels, pixels) * (OP_PASSES[op.op] ?? 1);
+    work += op.op === "resize" && op.method === "smooth"
+      ? inputPixels * SMOOTH_PASSES_IN + pixels * SMOOTH_PASSES_OUT
+      : Math.max(inputPixels, pixels) * (OP_PASSES[op.op] ?? 1);
     if (work > MAX_WORK) return false;
     hasOperation = true;
   }
   return hasOperation && w <= maxTextureSize && h <= maxTextureSize && work + w * h <= MAX_WORK;
 }
 
-/** In: current size w x h and a normalised smooth resize op { w, h, method }.
- * Out: weighted pixel visits for pica's two passes (horizontal: op.w x h,
- *   vertical: op.w x op.h); a downscale widens each filter by the scale factor.
- * Why: a smooth resize costs tens of nearest copies per pixel; without its own
- *   weight a large one would block page load far beyond the budget. */
-function smoothResizeWork(w, h, op) {
-  const win = FILTER_WINDOW[op.method] ?? WIDEST_WINDOW;
-  const taps = (from, to) => 2 * win * Math.max(1, from / to);
-  const perPixel = (from, to) => SMOOTH_PASSES_PER_PIXEL + SMOOTH_PASSES_PER_TAP * taps(from, to);
-  return op.w * h * perPixel(w, op.w) + op.w * op.h * perPixel(h, op.h);
+/** In: image { width, height, data } straight-alpha RGBA; target size w x h.
+ * Out: Promise of a new w x h ImageData, straight alpha.
+ * Why: the edit core's "smooth" resize hook. putImageData premultiplies, so the
+ *   filter never pulls colour from under transparent pixels (createImageBitmap on
+ *   ImageData filters straight alpha in Chromium: dark fringes). willReadFrequently
+ *   requests CPU-backed canvases because both source upload and output readback run on the CPU.
+ * Side effects / errors: two temporary canvases, emptied before returning; throws
+ *   if either 2D context is unavailable or lost (replay keeps the original). */
+export async function resizeSmooth(image, w, h) {
+  const source = document.createElement("canvas");
+  const target = document.createElement("canvas");
+  try {
+    source.width = image.width;
+    source.height = image.height;
+    target.width = w;
+    target.height = h;
+    const from = source.getContext("2d", { willReadFrequently: true });
+    const to = target.getContext("2d", { willReadFrequently: true });
+    if (!from || !to) throw new Error("2d-context-unavailable");
+    const data = image.data instanceof Uint8ClampedArray ? image.data
+      : new Uint8ClampedArray(image.data.buffer, image.data.byteOffset, image.data.length);
+    from.putImageData(new ImageData(data, image.width, image.height), 0, 0);
+    to.imageSmoothingEnabled = true;
+    to.imageSmoothingQuality = "high";
+    to.drawImage(source, 0, 0, w, h);
+    const resized = to.getImageData(0, 0, w, h);
+    if (from.isContextLost?.() || to.isContextLost?.()) throw new Error("2d-context-lost");
+    return resized;
+  } finally {
+    source.width = 0;
+    target.width = 0;
+  }
 }
 
 /** In: decoded original image, normalised edit list and the stage GL context.
  * Out: Promise of an edited canvas sized for the result, or of null to keep the
  *   original image (never rejects).
  * Why: replay once from straight-alpha pixels without replacing the asset or breaking
- *   a load; async because smooth resize runs through pica.
+ *   a load; async because applyEdits awaits the smooth-resize hook.
  * Side effects: allocates and reads a temporary canvas only for a runnable list. */
 export async function replayPngEdits(source, edits, gl) {
   const { naturalWidth: w, naturalHeight: h } = source;
@@ -115,7 +133,7 @@ export async function replayPngEdits(source, edits, gl) {
     const input = ctx.getImageData(0, 0, w, h);
     // Drop the readback surface while the core allocates its own buffers.
     canvas.width = 0;
-    const { image, skipped } = await applyEdits(input, edits);
+    const { image, skipped } = await applyEdits(input, edits, { resizeSmooth });
     if (skipped.length === edits.ops.length) return null;
     if (image.width > Math.min(MAX_SIDE, maxTextureSize)
       || image.height > Math.min(MAX_SIDE, maxTextureSize)

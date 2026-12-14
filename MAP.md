@@ -56,7 +56,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Animation authoring writes into model assets. Layer/element lock and visibility are saved in scenes but not applied on export.
 
 ## Pre-approved (no need to ask)
-- Libraries (PNG toolset, 2026-12-14): cropperjs, pica, @jsquash/resize, glfx.js, gl-chromakey
+- Libraries (PNG toolset, 2026-12-14): cropperjs, @jsquash/resize, glfx.js, gl-chromakey. Smooth resize uses native Canvas 2D (B-040).
 - Patterns: per-sprite image edits stored as a replayable edit list in the scene
 
 ## Do not read

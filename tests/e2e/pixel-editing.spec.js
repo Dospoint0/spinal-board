@@ -1,8 +1,9 @@
 /**
  * Unit tests (Node) for the DOM-free pixel-editing core: the edit-list format
  * and normaliseEdits, and every op through applyEdits on small hand-made images
- * with exact expected pixels; smooth (pica) resize by properties: size, no dark
- * fringes at transparent edges, identical bytes on every run.
+ * with exact expected pixels; "smooth" resize through the resizeSmooth hook (a
+ * fake here), its "no-resizer" skip without one, and old method names read as
+ * "smooth". The real browser resize is tested in png-resize.spec.js.
  */
 import { test, expect } from "playwright/test";
 import { EDIT_LIST_VERSION, MAX_OPS, MAX_SIDE, OP_TYPES, RESIZE_METHODS, normaliseEdits, applyEdits } from "../../src/pixel-editing/edit-list.js";
@@ -196,7 +197,6 @@ test("applyEdits never mutates its input and always returns a new image", async 
     { op: "adjust", brightness: 0.1, hue: 0.3, saturation: 0.2 }, { op: "colourKey", r: 255, g: 0, b: 0, tolerance: 0.1 },
     { op: "fill", x: 1, y: 1, r: 1, g: 2, b: 3 }, { op: "flip", axis: "v" }, { op: "rotate", quarterTurns: 1 },
     { op: "resize", w: 5, h: 4 }, { op: "crop", x: 1, y: 1, w: 2, h: 2 },
-    { op: "resize", w: 5, h: 2, method: "lanczos3" },
   ];
   for (const op of ops) {
     const out = (await run(image, op)).image;
@@ -216,72 +216,79 @@ test("applyEdits reads ImageData-like and unaligned inputs; rejects bad images",
   expect(letters((await run(unaligned, { op: "flip", axis: "h" })).image)).toEqual(["GR"]);
   const bytes = { width: 2, height: 1, data: Uint8Array.from([...PALETTE.R, ...PALETTE.G]) };
   expect(letters((await run(bytes, { op: "rotate", quarterTurns: 1 })).image)).toEqual(["R", "G"]);
-  expect(letters((await run(unaligned, { op: "resize", w: 4, h: 2, method: "box" })).image)).toEqual(["RRGG", "RRGG"]);
+  expect(letters((await run(unaligned, { op: "resize", w: 4, h: 2 })).image)).toEqual(["RRGG", "RRGG"]);
   for (const bad of [null, { width: 2, height: 1, data: new Uint8ClampedArray(4) }, { width: 0, height: 0, data: new Uint8ClampedArray(0) }, { width: 1, height: 1, data: [0, 0, 0, 0] }]) {
     await expect(applyEdits(bad, [])).rejects.toThrow(TypeError);
   }
 });
 
-// Smooth resize. Sprite: one colour on transparent black (the worst case for
-// dark halos), a hard-edged block with a half-transparent ring around it.
-const SPRITE_RGB = [200, 120, 40];
-const SMOOTH = ["lanczos3", "lanczos2", "hamming", "box"];
-const sprite = (hidden = [0, 0, 0]) => {
-  const width = 24, height = 16, data = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const inner = x >= 7 && x < 17 && y >= 5 && y < 11;
-      const ring = x >= 6 && x < 18 && y >= 4 && y < 12;
-      data.set(inner || ring ? [...SPRITE_RGB, inner ? 255 : 128] : [...hidden, 0], (y * width + x) * 4);
-    }
-  }
-  return { width, height, data };
+// Smooth resize: the core only calls the caller's hook. This fake records its
+// calls and answers with a nearest resize, so results are exact.
+const fakeResizer = (calls, answer) => async (image, w, h) => {
+  calls.push([image.width, image.height, w, h]);
+  if (answer) return answer(image, w, h);
+  return (await applyEdits(image, [{ op: "resize", w, h }])).image;
 };
-// Largest visible darkening of any pixel: per channel (source - result) * alpha / 255,
-// i.e. how much darker it looks composited. Straight-alpha filtering without
-// premultiplying pulls the black under transparent pixels in (tens of levels).
-const darkFringe = (image) => {
-  let worst = 0;
-  for (let i = 0; i < image.data.length; i += 4) {
-    for (let c = 0; c < 3; c++) worst = Math.max(worst, ((SPRITE_RGB[c] - image.data[i + c]) * image.data[i + 3]) / 255);
-  }
-  return worst;
-};
+const OLD_NAMES = ["lanczos3", "lanczos2", "hamming", "box"];
 
-test("smooth resize: each method sizes exactly, filters edges and has no dark fringes", async () => {
-  expect(RESIZE_METHODS).toEqual(["nearest", ...SMOOTH]);
-  for (const method of SMOOTH) {
-    for (const [w, h] of [[48, 32], [12, 8], [37, 9]]) {
-      const { image, skipped } = await run(sprite(), { op: "resize", w, h, method });
-      expect(skipped, `${method} ${w}x${h}`).toEqual([]);
-      expect([image.width, image.height, image.data.length, image.data.constructor]).toEqual([w, h, w * h * 4, Uint8ClampedArray]);
-      expect(darkFringe(image), `${method} ${w}x${h} darkening`).toBeLessThanOrEqual(1);
-      const alphas = new Set();
-      for (let i = 3; i < image.data.length; i += 4) alphas.add(image.data[i]);
-      expect(alphas.has(0) && alphas.has(255), `${method} ${w}x${h} keeps clear and solid areas`).toBe(true);
-      if (method !== "box") expect(alphas.size, `${method} ${w}x${h} blends edges`).toBeGreaterThan(3);
-    }
-  }
+test("normaliseEdits reads the old smooth method names as smooth; others stay as written", () => {
+  expect(RESIZE_METHODS).toEqual(["nearest", "smooth"]);
+  const raw = [...OLD_NAMES, "smooth", "nearest", "Lanczos3", "hqx"].map((method) => ({ op: "resize", w: 4, h: 3, method }));
+  const methods = normaliseEdits(raw).ops.map((op) => op.method);
+  expect(methods).toEqual(["smooth", "smooth", "smooth", "smooth", "smooth", "nearest", "Lanczos3", "hqx"]);
+  expect(normaliseEdits(normaliseEdits(raw))).toEqual(normaliseEdits(raw));
 });
 
-test("smooth resize: identical bytes on every run, whatever colour hides under alpha 0", async () => {
-  for (const method of SMOOTH) {
-    const ops = [{ op: "resize", w: 37, h: 9, method }, { op: "resize", w: 19, h: 30, method }];
-    const first = Array.from((await run(sprite(), ...ops)).image.data);
-    expect(Array.from((await run(sprite(), ...ops)).image.data), method).toEqual(first);
-    expect(Array.from((await run(sprite([255, 255, 255]), ...ops)).image.data), `${method} hidden white`).toEqual(first);
+test("smooth resize without a hook is skipped as no-resizer; the rest of the list still runs", async () => {
+  const image = pic(["RG", "BY"]);
+  for (const method of ["smooth", "lanczos3"]) {
+    const out = await run(image, { op: "resize", w: 4, h: 4, method }, { op: "flip", axis: "h" });
+    expect(out.skipped, method).toEqual([{ index: 0, op: "resize", reason: "no-resizer" }]);
+    expect(letters(out.image)).toEqual(["GR", "YB"]);
   }
-  // opaque input stays fully opaque
-  const opaque = await run(pic(["RG", "BY"]), { op: "resize", w: 5, h: 3, method: "lanczos3" });
-  for (let i = 3; i < opaque.image.data.length; i += 4) expect(opaque.image.data[i]).toBe(255);
-});
-
-test("smooth resize keeps its place in a list: later ops see its result; limits still apply", async () => {
-  const out = await run(sprite(), { op: "resize", w: 48, h: 32, method: "hamming" }, { op: "crop", x: 0, y: 0, w: 10, h: 10 },
-    { op: "resize", w: 20000, h: 20000, method: "lanczos3" }, { op: "resize", w: 4, h: 4, method: "Lanczos3" });
-  expect([out.image.width, out.image.height]).toEqual([10, 10]);
-  expect(out.skipped).toEqual([
-    { index: 2, op: "resize", reason: "too-large" },
-    { index: 3, op: "resize", reason: "unsupported-method" },
+  const notHook = await applyEdits(image, [{ op: "resize", w: 4, h: 4, method: "smooth" }], { resizeSmooth: "yes" });
+  expect(notHook.skipped).toEqual([{ index: 0, op: "resize", reason: "no-resizer" }]);
+  // limits and unknown names are reported first, hook or not
+  const calls = [];
+  const limits = await applyEdits(image, [{ op: "resize", w: 20000, h: 20000, method: "smooth" },
+    { op: "resize", w: 4, h: 4, method: "Lanczos3" }], { resizeSmooth: fakeResizer(calls) });
+  expect(limits.skipped).toEqual([
+    { index: 0, op: "resize", reason: "too-large" },
+    { index: 1, op: "resize", reason: "unsupported-method" },
   ]);
+  expect(calls).toEqual([]);
+});
+
+test("smooth resize runs through the hook in list order; later ops see its result; input unchanged", async () => {
+  const image = pic(["RG", "BY"]);
+  const before = Array.from(image.data);
+  const calls = [];
+  const out = await applyEdits(image, [
+    { op: "rotate", quarterTurns: 1 }, { op: "resize", w: 4, h: 4, method: "smooth" },
+    { op: "crop", x: 2, y: 0, w: 2, h: 4 }, { op: "resize", w: 2, h: 1, method: "box" },
+  ], { resizeSmooth: fakeResizer(calls) });
+  expect(calls).toEqual([[2, 2, 4, 4], [2, 4, 2, 1]]);
+  expect(out.skipped).toEqual([]);
+  expect(letters(out.image)).toEqual(["GG"]);
+  expect(Array.from(image.data)).toEqual(before);
+  // a hook may answer with Uint8Array data or even its own input: the result is
+  // still a new Uint8ClampedArray image
+  const bytes = await applyEdits(image, [{ op: "resize", w: 1, h: 1, method: "smooth" }],
+    { resizeSmooth: fakeResizer([], () => ({ width: 1, height: 1, data: Uint8Array.from(PALETTE.W) })) });
+  expect([bytes.image.data.constructor, letters(bytes.image)]).toEqual([Uint8ClampedArray, ["W"]]);
+  const same = await applyEdits(image, [{ op: "resize", w: 2, h: 2, method: "smooth" }],
+    { resizeSmooth: fakeResizer([], (input) => input) });
+  expect(same.image.data.buffer).not.toBe(image.data.buffer);
+  expect(letters(same.image)).toEqual(["RG", "BY"]);
+  expect(Array.from(image.data)).toEqual(before);
+});
+
+test("smooth resize hook failures reject applyEdits", async () => {
+  const image = pic(["RG", "BY"]);
+  const list = [{ op: "resize", w: 3, h: 3, method: "smooth" }];
+  const wrongSize = fakeResizer([], () => pic(["RG", "BY"]));
+  await expect(applyEdits(image, list, { resizeSmooth: wrongSize })).rejects.toThrow(TypeError);
+  await expect(applyEdits(image, list, { resizeSmooth: fakeResizer([], () => null) })).rejects.toThrow(TypeError);
+  const failing = async () => { throw new Error("resize-failed"); };
+  await expect(applyEdits(image, list, { resizeSmooth: failing })).rejects.toThrow("resize-failed");
 });

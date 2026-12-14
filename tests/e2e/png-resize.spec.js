@@ -1,10 +1,11 @@
 /**
- * B-029: smooth (pica) PNG resize replays in the editor and in an offline export.
+ * B-040: native smooth PNG resize replays in the editor and in an offline export.
  *
  * INDEX
  *   editorGeometry   read aspect and center of each loaded sprite
  *   signatureOf      load one edited PNG sprite alone and read the stage signature
- *   Editor tests: smooth resize draws (and differs from nearest); work budget
+ *   Browser tests: native resize preserves transparent edges; bundled editor
+ *     draws smooth and legacy edits; work budget
  *   Export test:  server export of a smooth-resized PNG alone replays offline
  */
 import { readFileSync, rmSync } from "node:fs";
@@ -47,20 +48,44 @@ async function signatureOf(page, name, imageEdits) {
   });
 }
 
+test("native smooth resize keeps transparent pixels from darkening visible edges", async ({ page }) => {
+  await page.goto("/");
+  const { alphas, darkening, hiddenColourIgnored } = await page.evaluate(async () => {
+    const { resizeSmooth } = await import("/src/runtime/png-replay.js");
+    const edge = (hidden) => ({ width: 2, height: 1, data: new Uint8ClampedArray([200, 120, 40, 255, hidden, hidden, hidden, 0]) });
+    const { data } = await resizeSmooth(edge(0), 16, 1);
+    const white = (await resizeSmooth(edge(255), 16, 1)).data;
+    const alphas = new Set();
+    let darkening = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = data[i + 3];
+      alphas.add(alpha);
+      for (const [channel, expected] of [200, 120, 40].entries()) {
+        darkening = Math.max(darkening, (expected - data[i + channel]) * alpha / 255);
+      }
+    }
+    return { alphas: [...alphas], darkening, hiddenColourIgnored: data.every((value, i) => value === white[i]) };
+  });
+  expect(alphas).toEqual(expect.arrayContaining([0, 255]));
+  expect(alphas.length).toBeGreaterThan(2);
+  expect(darkening).toBeLessThanOrEqual(2);
+  expect(hiddenColourIgnored).toBe(true);
+});
+
 /** In: editor page with the fixture library.
- * Out: assertions that every smooth method replays in the bundled editor.
- * Why: pica must run inside the browser bundle, not only in Node tests. */
-test("B-029: smooth-resized PNG sprites draw in the editor and differ from nearest", async ({ page }) => {
+ * Out: assertions for filtered pixels and migration of old saved method names.
+ * Why: both native smooth edits and legacy scene files must replay in the bundle. */
+test("B-040: native smooth resize differs from nearest; legacy methods replay as smooth", async ({ page }) => {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await bootEditor(page);
   const resize = (method) => ({ v: 1, ops: [{ op: "resize", w: 75, h: 25, method }] });
-  const nearest = await signatureOf(page, "B-029 nearest", resize("nearest"));
-  for (const method of ["lanczos3", "lanczos2", "hamming", "box"]) {
-    expect(await signatureOf(page, `B-029 ${method}`, resize(method)), method).not.toBe(nearest);
-  }
+  const nearest = await signatureOf(page, "B-040 nearest", resize("nearest"));
+  const smooth = await signatureOf(page, "B-040 smooth", resize("smooth"));
+  expect(smooth).not.toBe(nearest);
+  expect(await signatureOf(page, "B-040 legacy", resize("lanczos3"))).toBe(smooth);
   const saved = await page.evaluate(async () => (await window.__spineViewer.scenes.fileObject()).state.sprites);
-  expect(saved[0].imageEdits).toEqual(resize("box"));
+  expect(saved[0].imageEdits).toEqual(resize("smooth"));
   expect(errors).toEqual([]);
 });
 
@@ -68,30 +93,30 @@ test("B-029: smooth-resized PNG sprites draw in the editor and differ from neare
  * Out: assertions that a smooth resize over the replay budget loads the original
  *   while the same nearest resize replays, and the list stays saved.
  * Why: a smooth resize costs far more than a nearest copy; the budget must see that. */
-test("B-029: smooth resize counts against the replay work budget", async ({ page }) => {
+test("B-040: smooth resize counts against the replay work budget", async ({ page }) => {
   await bootEditor(page);
   const big = (method) => ({ v: 1, ops: [{ op: "resize", w: 2400, h: 1600, method }] });
-  await importSceneSprites(page, "B-029 budget", [
+  await importSceneSprites(page, "B-040 budget", [
     { characterId: PNG, x: 0.3, imageEdits: big("nearest") },
-    { characterId: PNG, x: 0.7, imageEdits: big("lanczos3") },
+    { characterId: PNG, x: 0.7, imageEdits: big("smooth") },
   ]);
   await expect.poll(() => editorGeometry(page)).toEqual([[1.5, 0.3, 0.5], [1, 0.7, 0.5]]);
   const saved = await page.evaluate(async () => (await window.__spineViewer.scenes.fileObject()).state.sprites);
-  expect(saved.map((s) => s.imageEdits)).toEqual([big("nearest"), big("lanczos3")]);
+  expect(saved.map((s) => s.imageEdits)).toEqual([big("nearest"), big("smooth")]);
 });
 
 /** In: editor page and its server export fixture directory.
  * Out: assertions that the exported package replays the smooth resize offline.
- * Why: exported wallpapers bundle their own runtime; pica must work there with
- *   no network, editor or API. */
-test("B-029: server export of a smooth-resized PNG replays offline", async ({ page }) => {
+ * Why: exported wallpapers bundle their own runtime; the browser hook must work
+ *   with no network, editor or API. */
+test("B-040: server export of a smooth-resized PNG replays offline", async ({ page }) => {
   await bootEditor(page);
-  const name = "B-029 server PNG resize";
+  const name = "B-040 server PNG resize";
   const characterId = PNG;
   const source = readFileSync(join(".fixtures/library/custom_assets", characterId));
   const imageEdits = { v: 1, ops: [
     { op: "crop", x: 0, y: 24, w: 96, h: 48 },
-    { op: "resize", w: 150, h: 50, method: "lanczos3" },
+    { op: "resize", w: 150, h: 50, method: "smooth" },
   ] };
   await importSceneSprites(page, name, [{ characterId, imageEdits }]);
   await expect.poll(() => editorGeometry(page)).toEqual([[3, 0.5, 0.5]]);
