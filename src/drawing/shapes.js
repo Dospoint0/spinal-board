@@ -1,64 +1,71 @@
 /**
- * shapes.js: the hitbox shape model and cleaning saved shape data.
+ * shapes.js: the saved hitbox shape model and cleaning saved shape data.
  *
  * INDEX
- *   SHAPE_TYPES     the four shape types, in a fixed order
- *   MAX_VERTICES    most vertices a polygon or freehand shape keeps
+ *   SHAPE_TYPES     the two saved shape types, in a fixed order
+ *   MAX_VERTICES    most vertices a saved shape keeps
  *   normaliseShape  validated, cleaned copy of raw shape data, or null
- *   _cleanPoints    internal: finite, de-duplicated flat point list, or null
+ *   _cleanPolygon   internal: cleaned closed outline with area, or null
+ *   _cleanPath      internal: finite, de-duplicated flat point list
  *   _decimate       internal: evenly keep at most `max` vertices
  *   _hasArea        internal: whether an outline is not all on one line
  *
  * NOTES
- *   Shapes are plain data in one local 2D space (units-agnostic numbers; in
- *   practice a bone's local space, see bone-space.js):
- *     { type: "rect",     x, y, w, h }          corner (x, y), w > 0, h > 0
- *     { type: "ellipse",  cx, cy, rx, ry }      centre, radii > 0, axis-aligned
- *     { type: "polygon",  points: [x, y, ...] } >= 3 vertices, closed implicitly
- *     { type: "freehand", points: [x, y, ...] } a drawn lasso, closed implicitly
- *   Every other function in src/drawing/ trusts shapes that went through
- *   normaliseShape (or were built in this exact form).
+ *   Saved shapes are plain data in one local 2D space (units-agnostic numbers;
+ *   in practice a bone's local space, see bone-space.js):
+ *     { type: "polygon", points: [x, y, ...] }         >= 3 vertices, closed implicitly, has area
+ *     { type: "stroke",  points: [x, y, ...], width }  >= 1 vertex, open polyline, width > 0
+ *   `width` is the stroke's full thickness (round pen: radius = width / 2).
+ *   Rectangles, squares, circles/ellipses and lassos are drawing aids only
+ *   (drawing-aids.js); they are committed as polygons. Every other function in
+ *   src/drawing/ trusts shapes that went through normaliseShape (or were built
+ *   in this exact form).
  */
 
-export const SHAPE_TYPES = Object.freeze(["rect", "ellipse", "polygon", "freehand"]);
+export const SHAPE_TYPES = Object.freeze(["polygon", "stroke"]);
 export const MAX_VERTICES = 2048;
 
 /** In: raw: anything (usually parsed JSON from a saved file).
  * Out: a new shape with only the documented fields, or null when it is unusable
- *   (unknown type, non-finite numbers, zero size, fewer than 3 distinct vertices).
+ *   (type other than polygon/stroke, bad points, width not finite and > 0).
  * Why: loaders and the runtime must be able to trust shapes without re-checking;
- *   negative rect sizes / radii are flipped, vertex counts capped at MAX_VERTICES. */
+ *   vertex counts are capped at MAX_VERTICES. */
 export function normaliseShape(raw) {
   if (!raw || typeof raw !== "object") return null;
-  switch (raw.type) {
-    case "rect": {
-      let { x, y, w, h } = raw;
-      if (![x, y, w, h].every(Number.isFinite)) return null;
-      if (w < 0) { x += w; w = -w; }
-      if (h < 0) { y += h; h = -h; }
-      return w > 0 && h > 0 ? { type: "rect", x, y, w, h } : null;
-    }
-    case "ellipse": {
-      const { cx, cy } = raw;
-      const rx = Math.abs(raw.rx), ry = Math.abs(raw.ry);
-      if (![cx, cy, rx, ry].every(Number.isFinite)) return null;
-      return rx > 0 && ry > 0 ? { type: "ellipse", cx, cy, rx, ry } : null;
-    }
-    case "polygon":
-    case "freehand": {
-      const points = _cleanPoints(raw.points);
-      return points ? { type: raw.type, points } : null;
-    }
-    default:
-      return null;
+  if (raw.type === "polygon") {
+    const points = _cleanPolygon(raw.points);
+    return points ? { type: "polygon", points } : null;
   }
+  if (raw.type === "stroke") {
+    const { width } = raw;
+    if (!Number.isFinite(width) || width <= 0) return null;
+    const path = _cleanPath(raw.points);
+    if (!path || path.length < 2) return null;
+    const points = path.length > MAX_VERTICES * 2 ? _decimate(path, MAX_VERTICES) : path;
+    return { type: "stroke", points, width };
+  }
+  return null;
 }
 
 /** In: raw: expected a flat [x, y, ...] array; anything else is rejected.
- * Out: new flat array without non-finite pairs, repeated neighbours or a closing
- *   copy of the first vertex, capped at MAX_VERTICES; null if < 3 vertices or no area.
- * Why: saved or hand-edited data may hold junk; outlines must be closed polygons. */
-function _cleanPoints(raw) {
+ * Out: cleaned list (see _cleanPath) without a closing copy of the first vertex,
+ *   capped at MAX_VERTICES; null if < 3 vertices or all on one line.
+ * Why: polygons are closed implicitly, and an outline without area can never be hit. */
+function _cleanPolygon(raw) {
+  const out = _cleanPath(raw);
+  if (!out) return null;
+  while (out.length > 2 && out[out.length - 2] === out[0] && out[out.length - 1] === out[1]) out.length -= 2;
+  if (out.length < 6) return null;
+  const pts = out.length > MAX_VERTICES * 2 ? _decimate(out, MAX_VERTICES) : out;
+  return _hasArea(pts) ? pts : null;
+}
+
+/** In: raw: expected a flat [x, y, ...] array; anything else is rejected.
+ * Out: new flat array without non-finite pairs or repeated neighbours (not
+ *   capped); null for a non-array.
+ * Why: saved or hand-edited data may hold junk; a stroke may end where it began,
+ *   so only polygons strip a closing copy (in _cleanPolygon). */
+function _cleanPath(raw) {
   if (!Array.isArray(raw)) return null;
   const out = [];
   for (let i = 0; i + 1 < raw.length; i += 2) {
@@ -68,16 +75,13 @@ function _cleanPoints(raw) {
     if (n && out[n - 2] === x && out[n - 1] === y) continue;
     out.push(x, y);
   }
-  while (out.length > 2 && out[out.length - 2] === out[0] && out[out.length - 1] === out[1]) out.length -= 2;
-  if (out.length < 6) return null;
-  const pts = out.length > MAX_VERTICES * 2 ? _decimate(out, MAX_VERTICES) : out;
-  return _hasArea(pts) ? pts : null;
+  return out;
 }
 
 /** In: pts: flat point list with more than `max` vertices; max >= 2.
  * Out: new flat list of `max` vertices spread evenly along the index range,
  *   keeping the first and last vertex.
- * Why: caps oversized saved strokes while keeping their overall outline
+ * Why: caps oversized saved shapes while keeping their overall form
  *   (truncating would cut the shape off instead). */
 function _decimate(pts, max) {
   const n = pts.length >> 1, out = new Array(max * 2);
