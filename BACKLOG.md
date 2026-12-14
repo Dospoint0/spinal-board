@@ -36,8 +36,9 @@ Needs: nothing | Depends on: (b) B-039
 
 ### B-033: Backdrop adjustments
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready after B-032a | Size: L
+Type: feature | Status: B-033a done / B-033b waits on B-039 | Size: L
 Modules: `src/runtime/` (backdrop drawing and saving), `src/guides/` + `src/editor/guide-tools/` (guides follow the backdrop transform), `src/editor/` (appearance panel in background mode)
+B-033a done 2026-12-15: `bg.adjust` { tint, brightness, rgb, scale, x, y, rotation } saved/imported/exported; adjusted images draw into one stage-sized canvas (colour baked once) shown on the CSS path and uploaded on the WebGL path, so both match; guides use the same placement via `imageFrame(..., place)`. Tests: normaliser, colours, surround colour, guides on image features under scale+move+turn, CSS↔GL ≤3/255, reload/reset, offline export. 194/194 incl. Electron. B-033b: background-mode panel controls + stage dragging.
 What: tint, brightness, RGB channels, scale/position and rotation for backdrop IMAGES (videos: long-term), saved in the scene and exported. Default framing stays cover (largest crop that fills the scene); scaling down shows the scene background colour around it. Perspective guides follow the backdrop. Edited from the appearance panel in background mode (panel controls plus dragging on the stage in that mode); with no selection the panel shows the background.
 Done when: each adjustment shows in the editor and an exported wallpaper; guides stay on the same image features after scale/move/rotate; full suite passes.
 Needs: nothing; adjustments must render identically on the CSS path and the WebGL path (B-032) | Depends on: B-032a; B-039 for controls
