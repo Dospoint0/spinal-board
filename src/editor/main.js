@@ -209,7 +209,7 @@ const stageInteraction = createStageInteraction({
 });
 
 // Guide tools (./guide-tools/): the aspect-ratio frame and the perspective
-// tool instance (./perspective-ui.js, created at boot).
+// tool instance (./guide-tools/perspective/perspective-tool.js, created at boot).
 const guideTools = createGuideTools({
   scene,
   charactersById,

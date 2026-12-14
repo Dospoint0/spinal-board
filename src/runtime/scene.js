@@ -101,7 +101,7 @@ export class SceneController {
     this.layers = [{ id: "layer-1", name: "Layer 1" }];
 
     /** Perspective guides + auto-size settings of the current scene (owned
-     *  and normalised by the editor's src/editor/perspective-ui.js). */
+     *  and normalised by the editor's src/editor/guide-tools/perspective/ and src/guides/guide-settings.js). */
     this.perspective = null;
 
     /** Called with captureStage() every time the stage is persisted (the

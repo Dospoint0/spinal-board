@@ -24,7 +24,7 @@ Data needed from owner: preset guide geometry and camera views. Flow: whether pr
 ## Ready
 
 ### B-001.3: Split `editor/main.js` into editor sub-modules
-Type: refactor | Status: in-progress | Size: L
+Type: refactor | Status: done | Size: L
 What: one step per sub-module, each verified: (a) scenes and persistence, (b) library picker and library switching, (c) inspector incl. audio and bubbles, (d) layers, (e) stage interaction and edit overlays, (f) chrome/layout. Also separate DOM-free sizing/depth logic in `perspective-ui.js` into `guides/`.
 Done when: `main.js` only composes sub-modules; every sub-module has a `SUMMARY.md`; full test suite passes after each step.
 Depends on: B-001.9
@@ -33,7 +33,8 @@ Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factor
 (c) done 2026-12-14: `src/editor/inspector/` (playback, appearance, audio panel, snippet trimming, bubbles; audio-snippet-editor moved in; unused `resetEdits` deleted); main.js → 1685 lines; full Electron run 70/70.
 (d) done 2026-12-14: `src/editor/layers/` (`createLayers`); main.js → 1622 lines; full Electron run 70/70. No test clicks layer controls (B-014 adds one).
 (e) done 2026-12-14: `src/editor/stage/` (sprite layout, edit overlays, pointer editing, sprite keys) and `src/editor/guide-tools/` (aspect guides, perspective tool owner); main.js → 1299 lines; full Electron run 71/71.
-(f) done 2026-12-14: `chrome/`, `export-controls/`, `sprites/`, `scene-settings/`, plus `blob-data-url.js`; site-chrome moved into `chrome/`. main.js is now the composition root (730 lines: factory wiring, key router, test hook); full Electron run 71/71. Remaining: separate DOM-free sizing/depth logic from `perspective-ui.js` into `guides/` (step g).
+(f) done 2026-12-14: `chrome/`, `export-controls/`, `sprites/`, `scene-settings/`, plus `blob-data-url.js`; site-chrome moved into `chrome/`. main.js is now the composition root (730 lines: factory wiring, key router, test hook); full Electron run 71/71. 
+(g) done 2026-12-14: DOM-free logic moved from `perspective-ui.js` into `src/guides/` (`guide-settings`, `guide-elements`, `backdrop-frame`, `line-geometry`, `auto-size`, `depth-order`) with 10 new Node-side tests (`guides-math.spec.js`); the UI became `src/editor/guide-tools/perspective/` (10 files). Full Electron run 81/81. The guide overlay's per-frame `renderOverlay` was restructured with fewer allocations per frame, but not measured.
 
 ## In progress
 

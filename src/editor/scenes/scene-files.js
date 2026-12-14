@@ -23,7 +23,8 @@
  *   default perspective guides for its bundled backdrop.
  */
 import { MAX_SPRITES } from "../../runtime/scene.js";
-import { normaliseSettings, validGuideSet } from "../perspective-ui.js";
+import { normaliseSettings } from "../../guides/guide-settings.js";
+import { validGuideSet } from "../../guides/guide-elements.js";
 
 const SCENE_FILE_FORMAT = "spinal-board-scene";
 const EXAMPLES_URL = "assets/examples/examples.json";

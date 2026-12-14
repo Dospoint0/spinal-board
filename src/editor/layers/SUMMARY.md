@@ -1,6 +1,6 @@
 # src/editor/layers/
 Responsible for: the layer controls of the editor: the per-sprite layer select (options and its change listener), the Layers button, and the layers panel rows (rename, move up/down, delete) plus the add-layer field.
-Not responsible for: layer data and ordering rules (`SceneController` in `src/runtime/`), choosing the select's value for the active sprite (`../inspector/`), closing the panel on an outside click or in preview (`../chrome/`), depth order within a layer (`../perspective-ui.js`).
+Not responsible for: layer data and ordering rules (`SceneController` in `src/runtime/`), choosing the select's value for the active sprite (`../inspector/`), closing the panel on an outside click or in preview (`../chrome/`), depth order within a layer (`../guide-tools/perspective/auto-sizing.js`, using `src/guides/depth-order.js`).
 How it works: `main.js` calls `createLayers(deps)` once, before `createInspector` (which fills the select through `populateLayerSelect`) and before the scene emits events. `main.js` calls `populateLayerSelect` and `rebuildLayersPanel` on `layersChanged` and after a scene loads. Every edit goes through public `SceneController` layer methods. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)

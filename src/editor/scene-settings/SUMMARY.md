@@ -1,6 +1,6 @@
 # src/editor/scene-settings/
 Responsible for: footer controls for scene-wide settings: the background menu (colours, custom colour, image/video file, bundled backdrops), the list of bundled backdrop presets offered in that menu, and the master audio volume slider's listener and value after a scene loads.
-Not responsible for: applying and persisting backgrounds (`SceneController.applyBackground`/`applyBgImage` in `src/runtime/`), saving the scene record on a background change (`bgChanged` subscription in `../main.js` calls `../scenes/`), guide defaults per backdrop (`../perspective-ui.js`).
+Not responsible for: applying and persisting backgrounds (`SceneController.applyBackground`/`applyBgImage` in `src/runtime/`), saving the scene record on a background change (`bgChanged` subscription in `../main.js` calls `../scenes/`), guide defaults per backdrop (`../guide-tools/perspective/`).
 How it works: `main.js` calls `createSceneSettings(deps)` first among the factories, so `backdrops` can be handed to guide tools and scenes. On `bgChanged` `main.js` calls `syncBackgroundControls`; after a scene loads it calls `syncVolumeControl`. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)

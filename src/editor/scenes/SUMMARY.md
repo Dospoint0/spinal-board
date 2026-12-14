@@ -1,6 +1,6 @@
 # src/editor/scenes/
 Responsible for: named scenes (save, load, switch, create, rename, delete, boot/migration), the scene list in the scenes popover, scene-file export/import, and seeding the bundled example and demo scenes.
-Not responsible for: the stage snapshot itself (`SceneController` in `src/runtime/`), guide maths and the perspective tool (`../perspective-ui.js`), the background menu and bundled backdrop list (`../scene-settings/`), wallpaper export (`src/export/`).
+Not responsible for: the stage snapshot itself (`SceneController` in `src/runtime/`), guide maths (`src/guides/`) and the perspective tool (`../guide-tools/perspective/`), the background menu and bundled backdrop list (`../scene-settings/`), wallpaper export (`src/export/`).
 How it works: `main.js` calls `createScenes(deps)` once and keeps the result as `namedScenes`. `named-scenes.js` stores scene records in localStorage (background blobs in IndexedDB via the controller); `scene-files.js` builds on it for JSON files and examples; `scene-list.js` draws the list. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)
@@ -16,7 +16,7 @@ How it works: `main.js` calls `createScenes(deps)` once and keeps the result as 
 | `scene-list.js` | Named-scene list rows (rename opens `../name-entry.js`) |
 
 ## Depends on
-`src/runtime/` (`MAX_SPRITES`; the `SceneController` passed in), `../perspective-ui.js` (`newScenePerspective`, `normaliseSettings`, `validGuideSet`), `../name-entry.js` (`requestName`).
+`src/runtime/` (`MAX_SPRITES`; the `SceneController` passed in), `src/guides/` (`newScenePerspective`, `normaliseSettings` in `guide-settings.js`; `validGuideSet` in `guide-elements.js`), `../name-entry.js` (`requestName`).
 
 ## Gotchas
 - `loadingScene` blocks auto-saves while a scene is applied; the picker sub-module also sets it during a transient library switch, which is why it stays in `main.js`.

@@ -9,10 +9,10 @@
  *   wireControls          connect the guides select (inside createGuideTools)
  *
  * NOTES
- *   The perspective tool itself is ../perspective-ui.js; this file only
+ *   The perspective tool itself is ./perspective/ (perspective-tool.js); this file only
  *   creates it and hands it to the other concerns through getPerspective.
  */
-import { initPerspective } from "../perspective-ui.js";
+import { initPerspective } from "./perspective/perspective-tool.js";
 import { createAspectGuides } from "./aspect-guides.js";
 
 /** In: deps {
@@ -27,7 +27,7 @@ export function createGuideTools(deps) {
   const { scene, charactersById, scaleControl, getActiveSprite, pinSprite, updateEditOverlays, playSound, backdropPresets } = deps;
   const { stage, stageCanvas, statusEl, guidesSelect, scaleRange } = deps.elements;
   const aspect = createAspectGuides(deps);
-  /** Perspective tool (../perspective-ui.js); created at boot by initPerspectiveTool. */
+  /** Perspective tool (./perspective/perspective-tool.js); created at boot by initPerspectiveTool. */
   let persp = null;
 
   /** In: none (uses deps).

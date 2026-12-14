@@ -24,7 +24,7 @@
  *   scenesData, currentSceneId and loadingScene are owned by main.js and reached
  *   through deps.shared, because other editor concerns read or set them too.
  */
-import { newScenePerspective } from "../perspective-ui.js";
+import { newScenePerspective } from "../../guides/guide-settings.js";
 import { renderSceneList } from "./scene-list.js";
 
 const SCENES_KEY = "spineViewer.scenes";

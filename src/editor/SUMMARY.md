@@ -17,11 +17,10 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
 | `layers/` | Layer select, layers panel (add, rename, reorder, delete) |
 | `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize, active-sprite keys, scale edits |
-| `guide-tools/` | Aspect-ratio frame and the perspective tool instance |
+| `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size and depth-order wiring) |
 | `scene-settings/` | Background menu (colours, file, bundled backdrops) and master volume |
 | `export-controls/` | Export and Open folder buttons (server export or browser download) |
 | `chrome/` | Layouts and panel tabs, preview, popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
-| `perspective-ui.js` | Guide panel, stage calibration, automatic sizing and depth order (created by `guide-tools/`) |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `name-entry.js` | `requestName`: prompt-free in-page form to enter a new name (scene and layer rename) |
 | `blob-data-url.js` | `blobToDataUrl`: Blob to data: URL (scene files, export) |
@@ -39,7 +38,6 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - Electron does not support `window.prompt`; use HTML forms (`name-entry.js` for names).
 - Sub-modules export a `createX(deps)` factory and never import `main.js` or each other; they get getters or `shared` get/set accessors for state `main.js` owns, and other sub-modules' factory results. When two need each other, the one created first gets late-bound wrappers (`() => other.fn()`). Library boot steps run before any factory and are plain exported functions.
 - Keep `wireEvents` and the boot sequence in their order: it is the listener order on `window`/`document`.
-- `perspective-ui.js` mixes DOM and sizing logic; separating it is part of B-001.3.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export specs)
+`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export specs); the guide maths it calls: `guides-math`, `perspective-math`
