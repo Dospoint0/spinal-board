@@ -15,7 +15,7 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 ## Ready
 
-Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1: B-028, B-029, B-030, B-038 (parallel, one module set each). Phase 2: B-031a, B-035/B-036/B-034a runtime parts, B-010. Phase 3: editor UI (B-039, B-031b, B-033, B-034b, B-037).
+Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1: B-028, B-029, B-030, B-038 (parallel, one module set each). Phase 2: bubble zoom fix, B-031a, B-032a, B-034a–B-036a runtime parts, B-033 runtime part, B-010. Phase 3: editor UI (B-039, B-031b, B-033, B-034b, B-037).
 
 ### B-029: Smooth PNG resize through pica
 From: owner choice 2026-12-14 (B-021 remainder; brush/eraser skipped).
@@ -51,19 +51,19 @@ Needs: nothing | Depends on: (b) B-039
 
 ### B-032: Sprite blend modes (Normal, Multiply, Screen, Additive)
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: needs-decision | Size: M
-Modules: `src/runtime/` (StageRenderer), `src/editor/` (selector)
-What: per-sprite blend mode, saved and exported. The backdrop is a CSS background behind the shared transparent WebGL canvas, so blending a sprite with the backdrop needs a rendering decision (see Questions).
-Done when: each mode blends the sprite with what is behind it in the editor and wallpapers.
-Needs: decision on backdrop rendering | Depends on: B-039 for the selector
+Type: feature | Status: ready (a) / waits on B-039 (b) | Size: L
+Modules: (a) `src/runtime/` (StageRenderer, backdrop); (b) `src/editor/` (selector)
+What: per-sprite blend mode, saved and exported. Owner decision 2026-12-14: the backdrop stays a CSS background/video by default; while at least one sprite uses a non-Normal mode, the runtime draws the backdrop (image or video, same cover framing) inside the WebGL canvas so the modes blend with it, and switches back when none do.
+Done when: (a) each mode blends with the backdrop and sprites behind it in the editor and wallpapers; the CSS and WebGL backdrop paths match pixel-for-pixel within tolerance; Normal-only scenes keep today's frame cost; (b) selector in quick edit.
+Needs: nothing | Depends on: (b) B-039
 
 ### B-033: Backdrop adjustments
 From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready after B-032 decision | Size: L
+Type: feature | Status: ready after B-032a | Size: L
 Modules: `src/runtime/` (backdrop drawing and saving), `src/guides/` + `src/editor/guide-tools/` (guides follow the backdrop transform), `src/editor/` (appearance panel in background mode)
 What: tint, brightness, RGB channels, scale/position and rotation for the backdrop image/video, saved in the scene and exported. Perspective guides follow the backdrop. Edited from the appearance panel, which switches between background and selected asset and shows the background with no selection.
 Done when: each adjustment shows in the editor and an exported wallpaper; guides stay on the same image features after scale/move/rotate; full suite passes.
-Needs: the B-032 rendering decision decides how this is drawn | Depends on: B-039 for controls
+Needs: nothing; adjustments must render identically on the CSS path and the WebGL path (B-032) | Depends on: B-032a; B-039 for controls
 
 ### B-034: Per-sprite light / colour grade
 From: owner D2 answers 2026-12-14 (scene-fit effects, per sprite, "Scene look" section).
@@ -104,14 +104,6 @@ Modules: `src/editor/` (chrome, inspector, guide-tools, layers, stage), both edi
 What: bottom-left strip: guides button (pops out the perspective panel with the aspect-ratio select; controls ordered by the agent), overall zoom, selected element name, active layer, wallpaper resolution/aspect, sprite count (n / 30), key hints for the current mode. Right panel: quick edit (scale, tint, opacity, blend mode, rotation), then the remaining sections, then "Scene look". Appearance panel switches between background and selected asset and shows the background with nothing selected; other panels with nothing selected show "Select an item to begin editing".
 Done when: every existing control remains reachable and its tests pass with updated selectors; new layout states tested; screenshots provided for owner review.
 Needs: nothing further | Depends on: B-038, B-031a, B-034a–B-036a
-
-### B-028: Regression test for PNG edits after a character swap
-From: found by agent (B-021b).
-Type: improvement | Status: ready | Size: S
-Modules: `tests/` (`png-replay.spec.js`)
-What: the runtime ties each restored `imageEdits` list to the character it was loaded with, so the Character button cannot apply a crop to a replacement asset or save it under another id. Nothing tests this yet. Route: `#character-btn`, picker search, `img01.png` from the stress fixtures.
-Done when: after swapping an edited PNG sprite to another PNG, the new asset draws at its source size and the scene file has no `imageEdits`; swapping back restores the edits while the page stays open.
-Needs: nothing | Depends on: B-021b (done).
 
 ## In progress
 
@@ -187,6 +179,12 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-028: Regression test for PNG edits after a character swap
+From: found by agent (B-021b).
+Type: improvement | Status: done | Size: S
+Changed: `png-replay.spec.js` swaps a cropped `samples/sample.png` sprite to `img01.png` through `#character-btn` and picker search, then back.
+Checked 2026-12-14: the replacement draws at its 96×96 source size and saves no `imageEdits`; swapping back restores 48×24 and the original list. 5/5 repeats; full suite 135 passed, 3 skipped. Mutating the built bundle (replay on any character; save under any character) made the test fail at the matching assertion.
 
 ### B-021b: Replay saved PNG edits on load
 From: B-021 (owner-approved per-sprite edit lists).
