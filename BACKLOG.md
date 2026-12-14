@@ -38,14 +38,6 @@ Data needed from owner: preset guide geometry and camera views. Flow: whether pr
 
 ## Ready
 
-### B-019: Spine 3.x models draw nothing unless a 4.x model draws first
-From: found by agent (B-007a).
-Type: bug | Status: ready | Size: S
-Modules: `src/runtime/` (`StageRenderer._frame`, `_rendererFor`, `SpineModel.draw`)
-What: a stage holding only a 3.7/3.8 model renders 0 pixels; it draws only when a 4.x model drew earlier in the same frame (suspected GL state only the 4.x renderer sets). `playback.spec.js` "every supported Spine version loads" passes only because the default 4.0 sprite stays on stage. Affects the editor and exported wallpapers.
-Done when: a stage with only a 3.7 or 3.8 model draws it; reproducing test added; full suite passes.
-Needs: nothing | Depends on: none
-
 ### B-016: Editor calls private runtime members
 From: found by agent (B-001.3b).
 Type: refactor | Status: ready | Size: S
@@ -117,6 +109,16 @@ Done when: presets apply under the approved rules and scene files retain the cho
 Needs: preset geometry and application rule | Depends on: B-001.4
 
 ## Done
+
+### B-019: Spine 3.x models drew nothing
+From: found by agent (B-007a).
+Type: bug | Status: done | Size: S
+Modules: `src/runtime/` (`StageRenderer._frame`, `_rendererFor`, `SpineModel.draw`)
+What: a stage holding only a 3.7/3.8 model renders 0 pixels; it draws only when a 4.x model drew earlier in the same frame (suspected GL state only the 4.x renderer sets). `playback.spec.js` "every supported Spine version loads" passes only because the default 4.0 sprite stays on stage. Affects the editor and exported wallpapers.
+Done when: a stage with only a 3.7 or 3.8 model draws it; reproducing test added; full suite passes.
+Needs: nothing | Depends on: none
+Root cause: the 3.7/3.8 atlas parsers take page size from the parse-time stand-in texture (reported 1×1), so region UVs were in pixels; `attachPageTexture` attached the real texture without fixing them, so every lookup hit the transparent edge. The "needs a 4.x model first" symptom was a misreading: 3.x never drew. Also affected 3.x picker thumbnails and exported wallpapers.
+Checked 2026-12-14: new tests in `playback.spec.js` ("a Spine 3.8 / 3.7 JSON model alone on the stage draws") failed with 0 pixels before and pass after (3.8 alone: 0 -> 84,979 pixels). Fix in `runtime-loader.js` (`STAND_IN_PX`, `attachPageTexture` rescales UVs once per page at load; no per-frame work). Full Electron run 91/91.
 
 ### B-007a: Lock/visibility state and persistence (split from B-007)
 From: B-007 ("the state/persistence logic can proceed after B-001.3"; B-001.3 is done).

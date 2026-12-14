@@ -14,6 +14,16 @@
  * matches its own version header. JSON skeletons carry the version in their
  * "skeleton"."spine" field. We detect version + format from the file and
  * dispatch accordingly — no per-character configuration needed.
+ *
+ * INDEX
+ *   detectSkeletonVersion     version string from a binary .skel header
+ *   jsonSkeletonVersion       internal: version from a JSON skeleton
+ *   detectSkeleton            format (json/binary) and version of a payload
+ *   runtimeLabelFor           runtime label for a version (status text)
+ *   pickRuntime               runtime namespace that decodes a version
+ *   isLegacyRuntime           true for the 3.7/3.8 runtimes
+ *   legacyAtlasTextureLoader  parse-only stand-in textures for 3.x atlases
+ *   attachPageTexture         attach a real texture to a page (fixes 3.x UVs)
  */
 
 /**
@@ -119,13 +129,16 @@ export function isLegacyRuntime(runtime) {
   return runtime === window.spine37 || runtime === window.spine38;
 }
 
+/** Width and height (px) the legacy stand-in texture reports while parsing. */
+const STAND_IN_PX = 1;
+
 /**
- * Atlas texture loader for the legacy (3.7/3.8) runtimes. Their
- * TextureAtlas constructor REQUIRES a texture loader and calls methods on the
- * returned object (setFilters/getImage) while parsing the atlas text. The
- * returned stand-in is only used during parsing: real GL textures are created
- * and attached later by the player (page.texture + region.texture).
- * @returns {(path: string) => object|null}
+ * In:   runtime namespace.
+ * Out:  for 3.7/3.8, a loader returning a parse-only stand-in texture; else undefined.
+ * Why:  the 3.x TextureAtlas constructor REQUIRES a loader and calls it while
+ *       parsing; real GL textures are attached later (attachPageTexture).
+ *       The 3.x parser takes the page size from the stand-in's getImage()
+ *       (STAND_IN_PX), so region UVs come out in pixels until attachPageTexture.
  */
 export function legacyAtlasTextureLoader(runtime) {
   if (!isLegacyRuntime(runtime)) return undefined;
@@ -142,27 +155,36 @@ export function legacyAtlasTextureLoader(runtime) {
     restore() {},
     dispose() {},
     getImage() {
-      return { width: 1, height: 1 };
+      return { width: STAND_IN_PX, height: STAND_IN_PX };
     },
   });
 }
 
 /**
- * Attach a real GL texture to an atlas page. The 4.x runtimes expose
- * page.setTexture(texture); the 3.x runtimes do not — their parser already
- * set region.texture = page.texture at construction (from the stand-in), and
- * the renderer reads UV-normalizing dimensions from region.texture.getImage(),
- * so every region of the page must be repointed to the real texture.
+ * In:   page and atlas (parsed TextureAtlas), texture (real GLTexture of the page).
+ * Out:  none; the page and its regions use the texture. Call once per page.
+ * Why:  4.x pages have setTexture(). 3.x pages do not: every region must be
+ *       repointed (the renderer reads region.texture), and the page size and
+ *       region UVs, which the parser computed against the 1×1 stand-in
+ *       (pixels, not 0..1), are rescaled to the real image size (B-019).
  */
 export function attachPageTexture(page, texture, atlas) {
   if (typeof page.setTexture === "function") {
     page.setTexture(texture);
     return;
   }
+  const { width, height } = texture.getImage();
+  const sx = STAND_IN_PX / width;
+  const sy = STAND_IN_PX / height;
   page.texture = texture;
-  if (atlas && atlas.regions) {
-    for (const region of atlas.regions) {
-      if (region.page === page) region.texture = texture;
-    }
+  page.width = width;
+  page.height = height;
+  for (const region of atlas.regions) {
+    if (region.page !== page) continue;
+    region.texture = texture;
+    region.u *= sx;
+    region.u2 *= sx;
+    region.v *= sy;
+    region.v2 *= sy;
   }
 }
