@@ -83,11 +83,14 @@ const guidesSelect = $("guides-select");
 const guidesOverlay = $("guides-overlay");
 const statusEl = $("status");
 const stage = $("stage");
+// Everything drawn in stage px (canvas, background, bubbles, overlays) lives in
+// #stage-content, the box the view zoom scales; the stage's own UI stays in #stage.
+const stageContent = $("stage-content");
 const stageCanvas = $("stage-canvas");
 
 // applyHidden: the editor does not draw or hit-test hidden sprites and parts
 // (wallpapers keep the runtime default and still show them).
-const scene = new SceneController(stageCanvas, stage, CHARACTERS, { applyHidden: true });
+const scene = new SceneController(stageCanvas, stageContent, CHARACTERS, { applyHidden: true });
 
 const picker = $("picker");
 
@@ -211,7 +214,7 @@ const stageInteraction = createStageInteraction({
   getActiveSprite,
   getPerspective: () => guideTools.getPerspective(),
   syncControlsToActive: () => inspector.syncControlsToActive(),
-  elements: { stage, stageCanvas, editToggleBtn: $("edit-btn") },
+  elements: { stageContent, stageCanvas, editToggleBtn: $("edit-btn") },
 });
 
 // Guide tools (./guide-tools/): the aspect-ratio frame and the perspective
@@ -225,7 +228,7 @@ const guideTools = createGuideTools({
   updateEditOverlays: stageInteraction.updateEditOverlays,
   playSound,
   backdropPresets: sceneSettings.backdrops.presetNames,
-  elements: { stage, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange },
+  elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange },
 });
 
 // Layers (./layers/): the per-sprite layer select and the layers panel.

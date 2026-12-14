@@ -22,7 +22,7 @@ import { createSpriteKeys } from "./sprite-keys.js";
  *     scene: SceneController; scaleControl: the shared scale slider (../scale-control.js);
  *     getActiveSprite(); getPerspective(): the perspective tool or null (../guide-tools/);
  *     syncControlsToActive(): refresh the inspector after a drag or resize (../inspector/);
- *     elements: { stage, stageCanvas, editToggleBtn } }
+ *     elements: { stageContent (#stage-content: overlays go here), stageCanvas, editToggleBtn } }
  * Out: { pinSprite, updateEditOverlays, removeOverlay, setEditMode, isEditMode,
  *   setSpriteScale, handleSpriteKey, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */

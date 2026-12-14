@@ -279,6 +279,29 @@ button:active {
   overflow: hidden;
 }
 
+/* Stage view zoom (B-038, src/editor/view-zoom/): functional rules only, no
+   design. #stage-scroll lets a zoomed-in stage scroll. #stage-content keeps
+   the stage content at its unzoomed size (JS sets its width, height and
+   transform) and clips it to the stage, as #stage did before. isolation keeps
+   the paint order the same at every zoom: stage content under the stage's own
+   UI (panel tabs, empty-stage card, perspective panel). */
+#stage-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+
+#stage-content {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: clip;
+  transform-origin: 0 0;
+  isolation: isolate;
+}
+
 /* Right-side element settings panel */
 #settings-panel {
   flex: 0 0 300px;

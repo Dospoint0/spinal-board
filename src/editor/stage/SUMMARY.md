@@ -5,7 +5,7 @@ How it works: `main.js` calls `createStageInteraction(deps)` once, before `creat
 
 ## Public interface (only `main.js` calls these)
 - `createStageInteraction(deps)` in `stage.js` -> `{ pinSprite, updateEditOverlays, removeOverlay, setEditMode, isEditMode, setSpriteScale, handleSpriteKey, wireControls }`
-- `deps`: `scene`, `scaleControl`, `getActiveSprite()`, `getPerspective()` (late-bound to `../guide-tools/`), `syncControlsToActive()` (late-bound to `../inspector/`), `elements { stage, stageCanvas, editToggleBtn }`
+- `deps`: `scene`, `scaleControl`, `getActiveSprite()`, `getPerspective()` (late-bound to `../guide-tools/`), `syncControlsToActive()` (late-bound to `../inspector/`), `elements { stageContent, stageCanvas, editToggleBtn }` (`stageContent` is `#stage-content`; overlay boxes go there, in stage px)
 - `pinSprite` and `updateEditOverlays` are also handed to `../guide-tools/` (perspective tool); `setSpriteScale` and `updateEditOverlays` to `../inspector/`.
 
 ## Files

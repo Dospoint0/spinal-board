@@ -5,7 +5,7 @@ How it works: `main.js` calls `createGuideTools(deps)` once, right after `create
 
 ## Public interface (only `main.js` calls these)
 - `createGuideTools(deps)` in `guide-tools.js` -> `{ getPerspective, initPerspectiveTool, restoreGuides, applyGuides, updateGuidesOverlay, cycleGuides, wireControls }`
-- `deps`: `scene`, `charactersById`, `scaleControl`, `getActiveSprite()`, `pinSprite(sprite)` and `updateEditOverlays()` (`../stage/`), `playSound(name)` (`../sfx.js`), `backdropPresets()` (`../scene-settings/`), `elements { stage, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange }`
+- `deps`: `scene`, `charactersById`, `scaleControl`, `getActiveSprite()`, `pinSprite(sprite)` and `updateEditOverlays()` (`../stage/`), `playSound(name)` (`../sfx.js`), `backdropPresets()` (`../scene-settings/`), `elements { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange }` (`stage` = `#stage` hosts the perspective panel; `stageContent` = `#stage-content` hosts the perspective overlay; the aspect frame `#guides-overlay` sits in `#stage-content` and is sized from `stageCanvas`)
 - `getPerspective` is handed to `../stage/` (late-bound), `../inspector/` and `../scenes/`; `updateGuidesOverlay` and `getPerspective` are also called by `../chrome/` (resize, chrome changes).
 
 ## Files

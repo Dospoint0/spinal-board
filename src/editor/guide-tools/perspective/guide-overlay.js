@@ -28,18 +28,19 @@ import { uprightHeightPx } from "../../../guides/auto-size.js";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const COLORS = { ground: "#38e8ff", height: "#ffcf33", horizon: "#ff4d6d", eye: "#d08bff", ruler: "#9dff8a" };
 
-/** In: deps { stage, scene, state, model (perspective-model.js) }.
+/** In: deps { stageContent (#stage-content, zoomed with the canvas), scene, state,
+ *   model (perspective-model.js) }.
  * Out: { svg, renderOverlay, scheduleOverlay, heightAtCanvas }.
  * Why: drawing is separate from the pointer handling that drives it
- *   (calibration-interaction.js).
- * Side effects / errors: appends the overlay SVG to the stage. */
-export function createGuideOverlay({ stage, scene, state, model }) {
+ *   (calibration-interaction.js); drawn in canvas px, it stays aligned at any zoom.
+ * Side effects / errors: appends the overlay SVG to the stage content box. */
+export function createGuideOverlay({ stageContent, scene, state, model }) {
   const { canvasSize, frame, effective, solvedUsable } = model;
 
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.id = "perspective-overlay";
   svg.classList.add("persp-overlay", "hidden");
-  stage.appendChild(svg);
+  stageContent.appendChild(svg);
 
   /** In: SVG tag, attributes (null values skipped), parent (default the overlay).
    * Out: the new element, appended to parent.

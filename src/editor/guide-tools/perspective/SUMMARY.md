@@ -34,7 +34,7 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 
 ## Gotchas
 - `state.settings` is the same object as `scene.perspective`; `onSceneLoaded` replaces both. Read `state.settings` at use time in event handlers.
-- Creation order is the DOM order (panel before overlay SVG in the stage) and the listener order; keep it.
+- Creation order is the listener order; keep it. The panel goes into `#stage` (UI, never zoomed); the overlay SVG into `#stage-content` (stage px, zoomed with the canvas).
 - B-011: the master switch lives inside the panel; neither opening the panel nor loading a scene seeds guides. Explicit off→on uses eye level only with a transparent/colour backdrop and no guides (including a cleared set). The select is present only for an exact preset match on those backdrops; no preset id is saved.
 - Off pauses overlay, sizing and depth re-stacking without changing the guides, anchors, draw order or independent options. Guide editing and calibration controls are inactive; any unfinished placement/eye test/marker work is canceled. Ordinary stage edits still work.
 - PLACEHOLDER: not designed: the master button (`#persp-enabled`) and off wording; the preset select (`#persp-preset`) and its wording (`preset-text.js`).

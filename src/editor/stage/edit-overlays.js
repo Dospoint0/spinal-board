@@ -9,13 +9,13 @@
  *   removeOverlay        drop one sprite's overlay (the sprite left the stage)
  */
 
-/** In: ctx (stage context: scene, state, getPerspective, elements.stage/stageCanvas);
+/** In: ctx (stage context: scene, state, getPerspective, elements.stageContent/stageCanvas);
  *   parts (filled by stage.js; canvasSize and pinSprite are read at call time).
  * Out: { updateEditOverlays, removeOverlay }
  * Why: overlays follow the sprite's rendered rect, so they live next to the edit state. */
 export function createEditOverlays(ctx, parts) {
   const { scene, state, getPerspective } = ctx;
-  const { stage, stageCanvas } = ctx.elements;
+  const { stageContent, stageCanvas } = ctx.elements;
 
   /** In: sprite on the stage.
    * Out: the sprite's overlay element (created and stored on sprite.overlay once).
@@ -66,7 +66,7 @@ export function createEditOverlays(ctx, parts) {
 
     ov.appendChild(remove);
     ov.appendChild(handle);
-    stage.appendChild(ov);
+    stageContent.appendChild(ov); // in stage px, zoomed with the canvas
     sprite.overlay = ov;
     return ov;
   }

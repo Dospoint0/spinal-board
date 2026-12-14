@@ -19,13 +19,14 @@ import { createAspectGuides } from "./aspect-guides.js";
  *     scene: SceneController; charactersById; scaleControl (../scale-control.js);
  *     getActiveSprite(); pinSprite(sprite), updateEditOverlays(): stage (../stage/);
  *     playSound(name): ../sfx.js; backdropPresets(): bundled backdrop file names (../scene-settings/);
- *     elements: { stage, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange } }
+ *     elements: { stage (#stage: hosts the perspective panel), stageContent (#stage-content:
+ *       hosts the perspective overlay), stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange } }
  * Out: { getPerspective, initPerspectiveTool, restoreGuides, applyGuides,
  *   updateGuidesOverlay, cycleGuides, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
 export function createGuideTools(deps) {
   const { scene, charactersById, scaleControl, getActiveSprite, pinSprite, updateEditOverlays, playSound, backdropPresets } = deps;
-  const { stage, stageCanvas, statusEl, guidesSelect, scaleRange } = deps.elements;
+  const { stage, stageContent, stageCanvas, statusEl, guidesSelect, scaleRange } = deps.elements;
   const aspect = createAspectGuides(deps);
   /** Perspective tool (./perspective/perspective-tool.js); created at boot by initPerspectiveTool. */
   let persp = null;
@@ -38,6 +39,7 @@ export function createGuideTools(deps) {
     persp = initPerspective({
       scene,
       stage,
+      stageContent,
       stageCanvas,
       statusEl,
       footerAnchor: guidesSelect.closest("label"),
