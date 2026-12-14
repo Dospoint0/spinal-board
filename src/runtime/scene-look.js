@@ -7,6 +7,7 @@
  *   normaliseHaze     depth haze { color, strength } or null when off (B-036)
  *   normaliseDepth    saved perspective depth 0..1, or null (no solved perspective)
  *   hazeUniform       [r, g, b, amount] for the compositor, or null when nothing shows
+ *   normaliseShadow   contact shadow { size, softness, darkness, offset, direction } or null (B-035)
  *
  * NOTES
  *   Grade: final channel = tint × RGB multiplier × brightness × (1 − strength + strength × light),
@@ -48,6 +49,18 @@ export function hazeUniform(haze, depth) {
   if (!(amount > 0)) return null;
   const n = Number.parseInt(haze.color.slice(1), 16);
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255, amount];
+}
+
+/** In: raw saved shadow (anything; null/undefined = off).
+ * Out: { size 0.1..3, softness 0..1, darkness 0..1, offset 0..1, direction [0, 360) } or null.
+ * Why: off by default and when fully transparent; defaults fill missing fields. */
+export function normaliseShadow(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const num = (v, min, max, d) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d);
+  const darkness = num(raw.darkness, 0, 1, 0.5);
+  if (!(darkness > 0)) return null;
+  const direction = ((num(raw.direction, -1e6, 1e6, 0) % 360) + 360) % 360;
+  return { size: num(raw.size, 0.1, 3, 1), softness: num(raw.softness, 0, 1, 0.5), darkness, offset: num(raw.offset, 0, 1, 0), direction };
 }
 
 /** In: normalised grade or null. Out: [r, g, b] multipliers in 0..1.

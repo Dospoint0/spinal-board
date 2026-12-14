@@ -22,6 +22,7 @@
  *     _ensureGL   internal: initialize shared WebGL before attaching models
  *     setBackdrop / setModelBlendMode / setModelHaze   opt-in compositor inputs
  *     _prepareBlend / _releaseBlend     switch and manage the blended stage pass
+ *     _drawShadow   contact shadow under a model's feet, before the model (B-035)
  *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
@@ -60,6 +61,7 @@ import { loadCompanion, companionStatus } from "./companion-load.js";
 import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.js";
 import { BlendCompositor } from "./blend-compositor.js";
 import { StageBackdrop } from "./stage-backdrop.js";
+import { ContactShadow, shadowEllipse } from "./contact-shadow.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -182,6 +184,7 @@ export class SpineModel {
     this.mirror = false; // horizontally mirrored (flips the rendered image)
     this.blendMode = "normal"; // assigned by scene/StageRenderer, never by a loaded asset
     this.haze = null; // [r, g, b, amount] depth haze (B-036), set through StageRenderer.setModelHaze
+    this.shadow = null; // normalised contact shadow settings (B-035), drawn by StageRenderer
     this._turn = null; // orientation is kept when the underlying model reloads
     this._placement = null; // fitted canvas and unrotated camera position
     /** "spine" (skeleton) | "image" (single image) | "video" (webm texture)
@@ -1467,6 +1470,8 @@ export class StageRenderer {
     this._backdrop = new StageBackdrop(onBackdropComposited);
     this._compositor = null;
     this._blendUnavailable = false;
+    this._shadows = null; // ContactShadow, created by the first shadowed model
+    this._shadowUnavailable = false;
     this._raf = 0;
     this._lastTime = 0;
     this._disposed = false;
@@ -1593,6 +1598,24 @@ export class StageRenderer {
     }
     this._backdrop.setComposited(false);
     return null;
+  }
+
+  /** In: a visible, laid-out model with `shadow` settings. Out: none.
+   * Why: the shadow sits on the ground under the feet and must draw before the model.
+   * Side effects / errors: creates the shadow pass once; on failure shadows are skipped. */
+  _drawShadow(model) {
+    const placed = model._placement;
+    if (this._shadowUnavailable || !placed || !model.bounds.w) return;
+    try {
+      this._shadows ??= new ContactShadow(this.gl);
+    } catch (error) {
+      this._shadowUnavailable = true;
+      console.warn("[stage] contact shadows unavailable", error);
+      return;
+    }
+    const hx = model.bounds.w / (2 * placed.zoom), hy = model.bounds.h / (2 * placed.zoom);
+    const e = shadowEllipse(placed, hx, hy, model._turn, model.mirror, model.shadow);
+    this._shadows.draw(e, placed.width, placed.height, model.shadow);
   }
 
   /** In: none. Out: none; restores CSS and disposes blend targets.
@@ -1777,6 +1800,7 @@ export class StageRenderer {
       }
       const renderer = model.runtime ? this._rendererFor(model.runtime) : null;
       if (!renderer) continue;
+      if (model.shadow && model.skeleton) this._drawShadow(model);
       if (!compositor || (model.blendMode === "normal" && !model.haze)) model.draw(renderer);
       else if (model.skeleton && model.camera) {
         compositor.beginSprite();
@@ -1840,6 +1864,8 @@ export class StageRenderer {
     this._disposed = true;
     this._stopLoop();
     this._releaseBlend();
+    this._shadows?.dispose();
+    this._shadows = null;
     this._compositeCandidates.clear();
     for (const { renderer } of this.renderers.values()) {
       try {

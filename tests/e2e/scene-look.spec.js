@@ -9,6 +9,8 @@ import { test, expect } from "playwright/test";
 import { bootEditor } from "./helpers.js";
 import { normaliseGrade, gradeFactors, hazeUniform } from "../../src/runtime/scene-look.js";
 import { hazeDepth } from "../../src/guides/depth-order.js";
+import { shadowEllipse } from "../../src/runtime/contact-shadow.js";
+import { normaliseShadow } from "../../src/runtime/scene-look.js";
 
 const SPRITE = { characterId: "samples/sample.png", x: 0.5, y: 0.5, fw: 0.3, fh: 0.3, tint: "#80c040" };
 
@@ -124,6 +126,64 @@ test("an offline wallpaper uses the saved haze depth", async ({ page, request },
   await page.goto(`${dir}index.html`);
   await page.waitForFunction(() => window.__lwpg?.ready);
   expect(await page.evaluate(() => window.__lwpg.stage.drawOrder()[0].haze)).toEqual([1, 1, 1, 0.25]);
+});
+
+test("shadow settings and ellipse geometry follow the feet, rotation and mirror", () => {
+  expect(normaliseShadow(null)).toBeNull();
+  expect(normaliseShadow({ darkness: 0 })).toBeNull();
+  expect(normaliseShadow({})).toEqual({ size: 1, softness: 0.5, darkness: 0.5, offset: 0, direction: 0 });
+  expect(normaliseShadow({ size: 9, direction: -90 })).toMatchObject({ size: 3, direction: 270 });
+  const s = normaliseShadow({ size: 1, offset: 0 });
+  expect(shadowEllipse({ x: 100, y: 100 }, 20, 50, null, false, s)).toEqual({ cx: 100, cy: 150, rx: 20, ry: 5 });
+  const turned = shadowEllipse({ x: 100, y: 100 }, 20, 50, { cos: 0, sin: 1 }, false, s);
+  expect([turned.cx, turned.cy]).toEqual([50, 100]); // a quarter turn clockwise puts the feet on the left
+  const pushed = normaliseShadow({ offset: 0.5, direction: 0 });
+  expect(shadowEllipse({ x: 100, y: 100 }, 20, 50, null, true, pushed).cx).toBe(80); // mirrored offset
+});
+
+test("contact shadow draws under the feet, follows rotation, saves and exports", async ({ page, request }, info) => {
+  await openWhiteSprite(page, { y: 0.4, shadow: { size: 1.6, softness: 0, darkness: 1 } });
+  const probe = (fx, fy) => page.evaluate(([fx, fy]) => {
+    const { player, activeCanvas: c } = window.__spineViewer;
+    const r = player.modelRect(c.clientWidth, c.clientHeight);
+    const hx = (r.right - r.left) / 2, hy = (r.bottom - r.top) / 2;
+    const x = (r.left + r.right) / 2 + fx * hx, y = (r.top + r.bottom) / 2 + fy * hy;
+    return [x / c.clientWidth, y / c.clientHeight];
+  }, [fx, fy]);
+  // Just outside the body at foot level (within 1.6 × half-width) and just below the feet.
+  const side = await probe(1.3, 1);
+  const below = await probe(0, 1.05);
+  await expect.poll(async () => (await rgbaAt(page, ...side))[3]).toBeGreaterThan(200);
+  expect((await rgbaAt(page, ...side)).slice(0, 3)).toEqual([0, 0, 0]);
+  expect((await rgbaAt(page, ...below))[3]).toBeGreaterThan(200);
+  // The body still draws above its shadow.
+  expect(near(await rgbaAt(page, ...(await probe(0, 0.9))), [128, 192, 64, 255])).toBe(true);
+
+  await page.evaluate(() => {
+    const v = window.__spineViewer;
+    v.elements.setRotation(v.activeId, 90);
+  });
+  // The feet moved to the left: no shadow below the old feet, shadow just left of the turned body.
+  const isShadow = (p) => p[3] > 200 && p[0] === 0 && p[1] === 0 && p[2] === 0;
+  expect(isShadow(await rgbaAt(page, ...below))).toBe(false);
+  const left = await page.evaluate(() => {
+    const { player, activeCanvas: c } = window.__spineViewer;
+    const r = player.modelRect(c.clientWidth, c.clientHeight); // unrotated fit
+    const hy = (r.bottom - r.top) / 2;
+    return [((r.left + r.right) / 2 - hy * 1.05) / c.clientWidth, (r.top + r.bottom) / 2 / c.clientHeight];
+  });
+  expect(isShadow(await rgbaAt(page, ...left))).toBe(true);
+  const saved = await page.evaluate(async () => (await window.__spineViewer.scenes.fileObject()).state.sprites[0]);
+  expect(saved.shadow).toEqual({ size: 1.6, softness: 0, darkness: 1, offset: 0, direction: 0 });
+
+  const name = `B-035a shadow ${info.retry}`;
+  const res = await request.post("/api/export", { data: { name, scene: { sprites: [saved], bg: { mode: "transparent", color: "#000000" } } } });
+  expect(res.ok()).toBe(true);
+  const dir = `/.fixtures/exports/${encodeURIComponent(name)}/`;
+  await page.route("**/*", (route) => new URL(route.request().url()).pathname.startsWith(dir) ? route.continue() : route.abort());
+  await page.goto(`${dir}index.html`);
+  await page.waitForFunction(() => window.__lwpg?.ready);
+  expect(await page.evaluate(() => window.__lwpg.stage.drawOrder()[0].shadow)).toEqual(saved.shadow);
 });
 
 test("colour grade multiplies on top of the tint, saves, reloads and resets", async ({ page }) => {

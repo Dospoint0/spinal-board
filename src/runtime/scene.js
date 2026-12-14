@@ -44,7 +44,7 @@ import { assetUrl } from "./asset-source.js";
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
  *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, setSpriteHaze,
- *       setSpriteHazeDepth, resetEdits,
+ *       setSpriteHazeDepth, setSpriteShadow, resetEdits,
  *       applySpriteColor                      sprite appearance
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
@@ -70,7 +70,7 @@ import { normaliseBubble } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
 import { blendMode } from "./blend-compositor.js";
 import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
-import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUniform } from "./scene-look.js";
+import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUniform, normaliseShadow } from "./scene-look.js";
 import { BackdropPainter } from "./backdrop-painter.js";
 
 export const MAX_SPRITES = 30;
@@ -327,6 +327,8 @@ export class SceneController {
       /** Scene look: depth haze and its 0..1 perspective depth (null = no perspective). */
       haze: normaliseHaze(settings?.haze),
       hazeDepth: normaliseDepth(settings?.hazeDepth),
+      /** Scene look: contact shadow under the feet (null = off). */
+      shadow: normaliseShadow(settings?.shadow),
       audioEntry: null,
       audioCategories: new Set(),
       savedAudioCategories:
@@ -391,6 +393,7 @@ export class SceneController {
     model.setRotation(settings?.rotation);
     model.blendMode = blendMode(settings?.blendMode) ?? "normal";
     model.haze = hazeUniform(sprite.haze, sprite.hazeDepth); // read by addModel below
+    model.shadow = sprite.shadow;
     model.layer = sprite.layer;
     this._applySpriteFlags(sprite); // before load: the model re-applies parts on every load
     this.sprites.set(id, sprite);
@@ -887,6 +890,22 @@ export class SceneController {
     return true;
   }
 
+  /** In: sprite ID and shadow settings (see scene-look.js) or null to turn it off.
+   * Out: true if the normalised shadow changed.
+   * Why: B-035 entry point; the stage draws it under the feet before the sprite.
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteShadow(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return false;
+    const shadow = normaliseShadow(raw);
+    if (JSON.stringify(shadow) === JSON.stringify(sprite.shadow)) return false;
+    sprite.shadow = shadow;
+    sprite.model.shadow = shadow;
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
   /** In: sprite ID and perspective depth 0..1 (null = no solved perspective).
    * Out: true if it changed. Why: the editor's perspective tool feeds depth; wallpapers
    *   only read the saved value. No persist here (the caller batches it). */
@@ -1102,6 +1121,7 @@ export class SceneController {
       brightness: s.brightness ?? 1,
       rgb: { r: s.rgb?.r ?? 1, g: s.rgb?.g ?? 1, b: s.rgb?.b ?? 1 },
       ...(s.grade ? { grade: { ...s.grade } } : {}),
+      ...(s.shadow ? { shadow: { ...s.shadow } } : {}),
       ...(s.haze ? { haze: { ...s.haze }, ...(s.hazeDepth != null ? { hazeDepth: s.hazeDepth } : {}) } : {}),
       mirror: s.model.mirror ?? false,
       ...(s.model.rotation ? { rotation: s.model.rotation } : {}),
