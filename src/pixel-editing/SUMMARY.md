@@ -21,7 +21,7 @@ How it works: `normaliseEdits` keeps valid operations in order. `applyEdits` (as
 No other `src/` module.
 
 ## Libraries used
-- pica 10 (`smooth-resize.js` only): `resizeBuffer` with `features: ["js"]`, so Node, the editor and exported wallpapers run the same integer maths and give identical bytes. No workers (resizeBuffer never uses them; the probe worker is a blob URL), no WASM (same bytes, but keeps its memory for the page's lifetime and needs `wasm-unsafe-eval` under a strict CSP), no `cib` (browser-dependent). Adds ~83 KB (unminified) to each bundle.
+- pica 10 (`smooth-resize.js` only, imported as `pica/pica_main`, the build without the unused inline worker): `resizeBuffer` with `features: ["js"]`, so Node, the editor and exported wallpapers run the same integer maths and give identical bytes. No workers (resizeBuffer never uses them; the probe worker is a blob URL), no WASM (same bytes, but keeps its memory for the page's lifetime and needs `wasm-unsafe-eval` under a strict CSP), no `cib` (browser-dependent). Adds ~63 KB (unminified) to each bundle.
 - Cropper.js, jSquash, glfx.js and gl-chromakey are approved for later UI/browser paths, not installed.
 
 ## Performance-critical

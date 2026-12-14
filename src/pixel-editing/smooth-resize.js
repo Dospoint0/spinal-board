@@ -23,7 +23,7 @@
  *   wallpapers, so a list replays to identical bytes everywhere.
  */
 
-import Pica from "pica"; // a factory function, not a class
+import Pica from "pica/pica_main"; // a factory function, not a class; main-thread build without the unused inline worker
 
 export const SMOOTH_RESIZE_METHODS = Object.freeze(["lanczos3", "lanczos2", "hamming", "box"]);
 

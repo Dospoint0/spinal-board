@@ -1,7 +1,7 @@
 # src/runtime/
 Responsible for: playing a scene: loading models and media, shared-canvas rendering, click animations, voice audio, speech bubbles and lock/visibility flags of sprites and their parts. Shared by the editor, wallpapers and (later) the viewer.
 Not responsible for: editor controls (incl. enforcing locks), library inventory (`src/library/`), guide solving (`src/guides/`) or packaging (`src/export/`).
-How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite loads through `SpriteAdapters` into a `SpineModel`, drawn every frame by `StageRenderer`. Still PNG edits replay from the decoded source at load. `runtime-loader` picks the Spine runtime version, `live2d` wraps the user-provided Cubism runtime, and `asset-source` resolves asset URLs.
+How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite loads through `SpriteAdapters` into a `SpineModel`, drawn every frame by `StageRenderer`. Still PNG edits replay (async, through `src/pixel-editing/`; smooth resizes use pica) from the decoded source at load, before the previous model is disposed. `runtime-loader` picks the Spine runtime version, `live2d` wraps the user-provided Cubism runtime, and `asset-source` resolves asset URLs.
 
 ## Public interface (other modules may call only these)
 - `scene.js`: `SceneController`, `MAX_SPRITES`, `CLICK_DEFAULTS`, `defaultClickAnimation`, `defaultVariant`. Option `applyHidden` (default false; editor passes true): only then do hidden sprites/parts stop drawing and hit-testing.
@@ -23,7 +23,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `scene.js` | Scene controller: sprites, layers, flags, click handling, serialisation |
 | `spine-player.js` | Model playback (incl. hidden parts) and the shared-canvas `StageRenderer` |
 | `sprite-adapters.js` | Classify library entries and load them as sprites |
-| `png-replay.js` | Bound browser replay and bridge PNG decode, RGBA edit lists and WebGL textures |
+| `png-replay.js` | Bound async browser replay (incl. smooth-resize weight) and bridge PNG decode, RGBA edit lists and WebGL textures |
 | `runtime-loader.js` | Detect skeleton version, choose the Spine runtime, attach 3.x atlas textures |
 | `load-error.js` | Internal error codes and data; convert thrown failures to load status objects |
 | `live2d.js` / `asset-source.js` | Live2D/Cubism integration (user-supplied runtime) / map asset paths to URLs or local files |
@@ -36,7 +36,8 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), vendored 
 - `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.
 
 ## Gotchas
-- PNG replay preflights the source and every intermediate/result: max 4096 px per side **and** 4,194,304 pixels total (4096×4096 does not fit), plus 25,165,824 weighted pixel visits per replay. The uploaded result must fit WebGL `MAX_TEXTURE_SIZE`. Over budget or unable to replay, load the original without dropping edits; unsupported resize methods stay saved and are skipped.
+- PNG replay preflights the source and every intermediate/result: max 4096 px per side **and** 4,194,304 pixels total (4096×4096 does not fit), plus 25,165,824 weighted pixel visits per replay. The uploaded result must fit WebGL `MAX_TEXTURE_SIZE`. Over budget or unable to replay, load the original without dropping edits; resize methods other than nearest/lanczos3/lanczos2/hamming/box stay saved and are skipped. Smooth resizes weigh 6 passes per pixel plus 2 per filter tap on pica's two buffers, and pica's horizontal buffer (new width × old height) must fit the pixel cap; lanczos3 fits roughly up to 1024²→512². Replay runs on the main thread.
+- `loadImageAsset` awaits PNG replay before disposing the current model and re-checks `_loadToken`; a superseded load frees its edited canvas and leaves the current model untouched.
 - PNG canvas readback produces straight-alpha RGBA but can round RGB under partial transparency or discard it at zero alpha.
 - PNG edits are bound to the restored character ID, not the reused sprite record. In-place swaps to other character IDs neither replay nor save them; switching back to the same ID on that live sprite can reuse them.
 - Statuses carry codes and data; words live in the editor (B-018, B-023). Only native errors carry `message` as diagnostic data. Spine `loaded.name` is "" for unnamed skeletons (the editor picks the fallback word).
@@ -47,4 +48,4 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), vendored 
 - Live2D hidden parts (Cubism part opacity 0, re-applied after motions) are untested (no Cubism runtime in tests). Live2D hit tests use the whole canvas rectangle, so hidden parts still catch clicks.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
 
-Tests: `tests/e2e/playback.spec.js`, `stage.spec.js`, `bubbles.spec.js`, `elements.spec.js` (lock/hide flags), `editor-controls.spec.js` (mirror in place, old mirrored scene files, B-025)
+Tests: `tests/e2e/png-replay.spec.js`, `png-resize.spec.js` (PNG edits), `playback.spec.js`, `stage.spec.js`, `bubbles.spec.js`, `elements.spec.js` (lock/hide flags), `editor-controls.spec.js` (mirror in place, old mirrored scene files, B-025)

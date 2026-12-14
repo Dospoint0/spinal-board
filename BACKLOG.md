@@ -8,6 +8,10 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
+### Product questions from B-029 (non-blocking; no PNG tool UI yet)
+- **Smooth-resize budget:** replay runs on the main thread with the existing work budget, so smooth resizes over about 1 megapixel (e.g. lanczos3 512²→1024²) load the original image instead. Options: keep the budget; raise it for smooth resizes (longer one-off freeze at load); or move replay to a worker later (no freeze, more code).
+- **Lanczos light rim:** at hard transparent edges, lanczos can brighten the outermost opaque pixels (e.g. (200,120,40) → (248,149,50)); box and hamming do not. Accept, or ask for a fix (own filter pass, more code).
+
 ### Design input still needed
 - **D3 — Layers / elements:** row contents and the order of visibility, lock and edit actions.
 - **D4 — Asset configurer:** first asset on the standalone page, right-side tools and order, unsaved edits on embedded exit.
@@ -16,14 +20,6 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 ## Ready
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1: B-028, B-029, B-030, B-038 (parallel, one module set each). Phase 2: bubble zoom fix, B-031a, B-032a, B-034a–B-036a runtime parts, B-033 runtime part, B-010. Phase 3: editor UI (B-039, B-031b, B-033, B-034b, B-037).
-
-### B-029: Smooth PNG resize through pica
-From: owner choice 2026-12-14 (B-021 remainder; brush/eraser skipped).
-Type: feature | Status: ready | Size: M
-Modules: `src/pixel-editing/` (`edit-list.js`, `geometry-ops.js`), `src/runtime/png-replay.js` (caller)
-What: `resize` ops with method `lanczos3`, `lanczos2`, `hamming` or `box` replay through `pica().resizeBuffer`; `nearest` stays in the core. `applyEdits` becomes async (approved interface change). Budgets and size limits still apply; methods outside the list stay saved and are skipped as today.
-Done when: Node tests resize a transparent-edged image with each method (dimensions, no dark alpha fringes, deterministic output); the editor and an offline-exported wallpaper both show a smooth-resized PNG sprite; full suite passes.
-Needs: nothing (pica installed as a devDependency) | Depends on: none
 
 ### B-030: `.spinal.json` v1 read path
 From: B-022 (owner chose inline steps per trigger, 2026-12-14).
@@ -179,6 +175,13 @@ Done when: `viewer.html` opens supported models without starting the scene edito
 Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
 
 ## Done
+
+### B-029: Smooth PNG resize through pica
+From: owner choice 2026-12-14 (B-021 remainder).
+Type: feature | Status: done | Size: M
+Changed: `src/pixel-editing/smooth-resize.js` runs `lanczos3`, `lanczos2`, `hamming`, `box` through `pica/pica_main` (`features: ["js"]`: identical bytes in Node, editor and wallpapers; no workers or WASM). `applyEdits` is async; `png-replay.js` awaits it with its own smooth-resize weight; `SpinePlayer.loadImageAsset` awaits replay before disposing the current model and re-checks its load token.
+Checked 2026-12-14: three Node tests (sizes, dark-fringe metric ≤ 1 vs 22–24 naive, determinism, limits) and new `png-resize.spec.js` (editor, budget fallback, offline server export); full suite 140 passed, 3 skipped. Switching to `pica/pica_main` saved ~20 KB per bundle; PNG specs 23/23 after. Timings at 2048² in `src/pixel-editing/SUMMARY.md`.
+Open (owner): see "Questions for the owner" (smooth-resize budget; lanczos light rim).
 
 ### B-028: Regression test for PNG edits after a character swap
 From: found by agent (B-021b).
