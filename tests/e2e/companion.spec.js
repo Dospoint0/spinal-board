@@ -1,9 +1,7 @@
 /**
- * `.spinal.json` companion read path (B-030): a fixture library with one
- * skeleton carrying a valid companion and one carrying a broken companion.
- * The decoded data must appear on the model in the editor (server library and
- * browser folder library), in a server export and in a browser ZIP export,
- * offline; the broken companion must never stop its model from loading.
+ * Companion fixtures: a playable skeleton with a usable companion and one with
+ * broken JSON. Both editor library modes load the skeletons, and both packagers
+ * preserve the usable file but report and omit the broken one (B-030/B-041).
  *
  * INDEX
  *   writeCompanionLibrary   build the temporary two-character fixture library
@@ -110,6 +108,9 @@ async function expectWallpaperModels(page) {
       without: models.filter((m) => m.companion === null).length,
     };
   }).toEqual({ loaded: [true, true], companions: [EXPECTED], without: 1 });
+  const baked = JSON.parse(await page.locator("#lwpg-scene").textContent());
+  expect(baked.characters.find(({ id }) => id === "hero").variants.normal.companion).toBe("assets/hero/hero.spinal.json");
+  expect(baked.characters.find(({ id }) => id === "broken").variants.normal).not.toHaveProperty("companion");
 }
 
 test.beforeAll(() => {
@@ -178,7 +179,7 @@ for (const { characterId, outcome, issues, reason, supersede } of [
   });
 }
 
-test("server: the editor model exposes its companion, a broken one still loads, the export keeps it offline", async ({ page, request }) => {
+test("server: an offline export preserves usable companions and reports omissions", async ({ page, request }) => {
   const lib = join(TMP, "companion-lib");
   const name = "B-030 companion server";
   const warnings = [];
@@ -198,11 +199,17 @@ test("server: the editor model exposes its companion, a broken one still loads, 
 
     const exporting = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/export");
     await page.locator("#export-btn").click();
-    expect((await exporting).ok()).toBe(true);
+    const response = await exporting;
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).omittedCompanions).toEqual([{ path: "broken/broken.spinal.json", reason: "companionNotJson" }]);
+    await expect(page.locator("#status")).toContainText("Omitted companion files: broken/broken.spinal.json");
     const root = join(EXPORTS, name);
     try {
       expect(readFileSync(join(root, "assets", "hero", "hero.spinal.json"), "utf8")).toBe(JSON.stringify(RAW));
-      expect(existsSync(join(root, "assets", "broken", "broken.spinal.json"))).toBe(true);
+      expect(existsSync(join(root, "assets", "broken", "broken.spinal.json"))).toBe(false);
+      const files = execFileSync("unzip", ["-Z1", join(EXPORTS, `${name}.zip`)], { encoding: "utf8" }).split("\n");
+      expect(files).toContain("assets/hero/hero.spinal.json");
+      expect(files).not.toContain("assets/broken/broken.spinal.json");
       const packageUrl = new URL(`/.fixtures/exports/${encodeURIComponent(name)}/`, page.url()).href;
       await page.route("**/*", (route) => (route.request().url().startsWith(packageUrl) ? route.continue() : route.abort()));
       await page.goto(`${packageUrl}index.html`);
@@ -217,7 +224,7 @@ test("server: the editor model exposes its companion, a broken one still loads, 
   }
 });
 
-test("browser: a folder library model exposes its companion and the ZIP export keeps it offline", async ({ page, context }, testInfo) => {
+test("browser: an offline ZIP preserves usable companions and reports omissions", async ({ page, context }, testInfo) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
@@ -240,9 +247,11 @@ test("browser: a folder library model exposes its companion and the ZIP export k
   await page.locator("#export-btn").click();
   const zip = testInfo.outputPath("companion.zip");
   await (await downloading).saveAs(zip);
+  await expect(page.locator("#status")).toContainText("Omitted companion files: broken/broken.spinal.json");
   const files = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).split("\n");
   expect(files).toContain("assets/hero/hero.spinal.json");
-  expect(files).toContain("assets/broken/broken.spinal.json");
+  expect(files).not.toContain("assets/broken/broken.spinal.json");
+  expect(execFileSync("unzip", ["-p", zip, "assets/hero/hero.spinal.json"], { encoding: "utf8" })).toBe(JSON.stringify(RAW));
   const extracted = testInfo.outputPath("companion");
   await mkdir(extracted, { recursive: true });
   execFileSync("unzip", ["-q", zip, "-d", extracted]);

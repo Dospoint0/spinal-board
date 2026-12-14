@@ -51,6 +51,8 @@
       "src/library/library-scan.js",
       "src/library/bundled-library.js",
       "src/runtime/bubble-config.js",
+      "src/runtime/companion-format.js",
+      "src/drawing/shapes.js",
       "dist/**/*",
       "vendor/spine-3.7.94/**/*",
       "vendor/spine-3.8.95/**/*",

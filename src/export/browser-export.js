@@ -23,6 +23,7 @@
  *     fromLibrary                       resolve a manifest URL to a provider file
  *     copy                              include a provider file and return its archive URL
  *     prepareAtlas                      package a Spine atlas and its textures
+ *     prepareCompanion                  keep usable bytes or report the omitted file
  *     prepareLive2D                     package a Live2D model and its dependencies
  *       rewrite                         copy and rebase a model file reference
  *     prepareAudio                      package audio for a character
@@ -31,6 +32,7 @@ import { listAudioUploads } from "../runtime/audio.js";
 import { isSafeArchivePath, storedZip } from "./browser-export-zip.js";
 import { bundledWallpaperAsset } from "../library/bundled-library.js";
 import { bubbleFontFiles, EXPORT_FONT_DIR } from "../runtime/bubble-config.js";
+import { COMPANION_LIMITS, readCompanionBytes } from "../runtime/companion-format.js";
 
 const COMPOSITOR_SPINE_VERSION = "4.1.56";
 const SPINE_VERSIONS = ["3.7.94", "3.8.95", "4.0.31", COMPOSITOR_SPINE_VERSION, "4.2.120"];
@@ -128,8 +130,8 @@ Cubism 2 models (model.json/.moc) are not supported.
 
 /**
  * In: package name, scene, optional backdrop, manifest (`library/` URLs), and provider (unprefixed, unescaped paths).
- * Out: ZIP Blob and download metadata; does not start a download. Spine variants
- *   keep their `.spinal.json` companion when the provider has it.
+ * Out: ZIP Blob, download metadata and `omittedCompanions` ({ path, reason }[]);
+ *   does not start a download. Spine variants keep usable companions byte-for-byte.
  * Why: a standalone wallpaper needs the scene, its packaged assets, and their playback runtimes.
  * Side effects / errors: reads static resources and available audio uploads; rejects on packaging failure.
  */
@@ -140,6 +142,7 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
   const paths = [...assets.paths()].filter(isSafeArchivePath);
 
   const files = new Map();
+  const omittedCompanions = new Map();
   const registry = new Map();
   const preparedAtlases = new Set();
   const audioById = new Map();
@@ -170,6 +173,29 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
     if (!data) return null;
     if (!files.has(dest)) files.set(dest, data);
     return urlPath(dest);
+  }
+
+  /** In: a Spine variant's optional companion manifest URL.
+   * Out: packaged URL or null; records rejected paths and reason codes.
+   * Why: validate the same Blob that goes into the ZIP, without rewriting usable files. */
+  async function prepareCompanion(ref) {
+    if (!ref || omittedCompanions.has(ref)) return null;
+    const path = fromLibrary(ref);
+    const blob = path && assets.get(path);
+    let reason = "companionReadFailed";
+    if (blob) {
+      const dest = assetPath(path);
+      if (blob.size > COMPANION_LIMITS.maxBytes) reason = "companionTooLarge";
+      else {
+        try { reason = readCompanionBytes(await blob.arrayBuffer()).reason; } catch { /* unreadable */ }
+      }
+      if (!reason) {
+        files.set(dest, blob);
+        return urlPath(dest);
+      }
+    }
+    omittedCompanions.set(ref, { path: path || ref, reason });
+    return null;
   }
 
   async function prepareAtlas(atlas) {
@@ -212,7 +238,7 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
     if (dir) {
       for (const file of paths) {
         // Dedicated model folders may include additional files for Cubism.
-        if (file.startsWith(dir) && isVisible(file)) copy(file, `assets/${file}`);
+        if (file.startsWith(dir) && isVisible(file) && !/\.spinal\.json$/i.test(file)) copy(file, `assets/${file}`);
       }
     }
     // A model at the library root does not own the entire library. Copy its
@@ -299,8 +325,7 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
         if (!skel || !atlas) continue;
         entry ??= { id: char.id, name: char.name, kind, variant, variants: Object.create(null), audio: await prepareAudio(char) };
         entry.variants[variant] = { skel: copy(skel), atlas: await prepareAtlas(atlas) };
-        // Optional `.spinal.json` companion, copied verbatim (the runtime validates it).
-        const companion = copy(fromLibrary(variants[variant]?.companion));
+        const companion = await prepareCompanion(variants[variant]?.companion);
         if (companion) entry.variants[variant].companion = companion;
       }
       snapshot.variant = variant;
@@ -394,5 +419,6 @@ export async function exportBrowserWallpaper({ name, scene, bgFile = null, chara
     bytes: [...files.values()].reduce((n, file) => n + file.size, 0),
     zipBytes: blob.size,
     sprites: sprites.length,
+    omittedCompanions: [...omittedCompanions.values()],
   };
 }

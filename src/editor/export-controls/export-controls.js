@@ -6,6 +6,7 @@
  * INDEX
  *   createExportControls   bind the export buttons; return what main.js calls
  *   bgBlobInfo             file extension and video flag of a background blob
+ *   companionWarning       format paths of omitted companions for the status line
  *   exportCurrentScene     package the current scene (inside createExportControls)
  *   openExportedFolder     ask the server to reveal an export (inside createExportControls)
  *   wireControls           connect the Export and Open folder buttons (inside createExportControls)
@@ -24,6 +25,15 @@ function bgBlobInfo(blob) {
   if (type.includes("webp")) return { video: false, ext: "webp" };
   if (type.includes("gif")) return { video: false, ext: "gif" };
   return { video: false, ext: "png" };
+}
+
+/** In: export report with optional omitted companion records.
+ * Out: a status-line suffix, or an empty string if none were omitted.
+ * Why: an otherwise successful package can still be missing optional user edits. */
+function companionWarning(report) {
+  if (!report.omittedCompanions?.length) return "";
+  // PLACEHOLDER: not designed (B-041 export warning wording).
+  return ` — Omitted companion files: ${report.omittedCompanions.map(({ path }) => path).join(", ")}`;
 }
 
 /** In: deps {
@@ -67,7 +77,7 @@ export function createExportControls(deps) {
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
-        statusEl.textContent = `Downloaded ${report.filename} (${report.sprites} sprite(s), ${report.files} files)`;
+        statusEl.textContent = `Downloaded ${report.filename} (${report.sprites} sprite(s), ${report.files} files)${companionWarning(report)}`;
         return;
       }
       const payload = { name: rec.name, scene: rec.state };
@@ -91,7 +101,7 @@ export function createExportControls(deps) {
       openFolderBtn.disabled = false;
       const mb = ((data.bytes || 0) / (1024 * 1024)).toFixed(1);
       const zipNote = data.zip ? " (+ .zip for Octos)" : "";
-      statusEl.textContent = `Exported "${rec.name}" (${data.sprites} sprite(s), ${data.files} files, ${mb} MB) → ${data.displayPath}${zipNote}`;
+      statusEl.textContent = `Exported "${rec.name}" (${data.sprites} sprite(s), ${data.files} files, ${mb} MB) → ${data.displayPath}${zipNote}${companionWarning(data)}`;
       // Open-folder step: show the result in the OS file manager (best effort).
       openExportedFolder(data.name);
     } catch (err) {

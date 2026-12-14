@@ -27,7 +27,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 | `src/export/` | Browser-side wallpaper ZIP packaging | `src/runtime/`, `src/library/` |
 | `src/wallpaper/` | Wallpaper entries (live page and exported package) | `src/runtime/`, `src/library/` |
 | `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, view-zoom, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
-| `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/bubble-config.js`, Node APIs |
+| `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/` (bubble config, companion decoder), Node APIs |
 | `electron/` | Desktop process, local server lifecycle, native folder bridge | `scripts/serve.mjs`, Electron |
 | `tests/` | Browser, desktop and pure-function regression coverage | Built editor, local server and public sample fixtures |
 

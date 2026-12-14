@@ -7,7 +7,7 @@ resolves scene sprites, copies the referenced assets, and writes a static wallpa
 ## Public interface (other modules may call only these)
 - `node scripts/serve.mjs [port]` serves on loopback; APIs: `/api/manifest`, `/api/content`, `/api/content/preview`, `/api/audio`, `/api/export`, `/api/export/open`.
 - `scanContentRoot(contentDir)` returns `{ characters, warnings }` from a local library.
-- `buildPackage({ name, scene, bgFile?, contentDir?, exportDir? })` returns a promise of folder/ZIP paths and counts; also exported: `CONTENT_DIR`, `exportRootDir()`, `openInFileManager(absPath)`, `sanitizeSceneName(name)`, `isAudioPath(path)`.
+- `buildPackage({ name, scene, bgFile?, contentDir?, exportDir? })` returns a promise of folder/ZIP paths, counts and `omittedCompanions: [{ path, reason }]`; also exported: `CONTENT_DIR`, `exportRootDir()`, `openInFileManager(absPath)`, `sanitizeSceneName(name)`, `isAudioPath(path)`.
 - `buildFixtureLibrary({ force? })` prepares `FIXTURE_LIBRARY` for tests; build/tool commands are in `MAP.md` or the script headers.
 
 ## Files
@@ -23,7 +23,7 @@ resolves scene sprites, copies the referenced assets, and writes a static wallpa
 | `fetch-fixtures.mjs` | Test library preparation |
 
 ## Depends on
-`src/library/` for scanning and bundled assets, `src/runtime/bubble-config.js` for font selection, built wallpaper templates, and vendored runtime files.
+`src/library/` for scanning and bundled assets, `src/runtime/bubble-config.js` for fonts, `src/runtime/companion-format.js` for companion validation, built wallpaper templates, and vendored runtime files.
 
 ## Libraries used
 - Node.js built-ins; `esbuild` for Pages and local Cubism builds. ZIP creation uses system `zip` (POSIX) or PowerShell `Compress-Archive` (Windows).
@@ -33,7 +33,7 @@ resolves scene sprites, copies the referenced assets, and writes a static wallpa
 
 ## Gotchas
 - Runtime files, licenses, and HTML script tags follow the final registry: any Spine uses all supported versions; media-only needs Spine 4.1.56 for compositing; an empty registry needs none.
-- Spine `.spinal.json` companions (B-030) are copied verbatim (no validation here; the wallpaper runtime decodes them); `/api/manifest` mounts a variant's `companion` URL like `skel`/`atlas`.
+- `/api/manifest` mounts `companion` like `skel`/`atlas`. Export validates the exact bytes it will write and reports unusable companions without dropping the skeleton. Keep the decoder and `src/drawing/shapes.js` in Electron's file list (B-041).
 - Baked JSON escapes `<` before embedding it in a script element; parsing restores the original scene data.
 
 ## Tests
