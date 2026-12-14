@@ -48,6 +48,7 @@ From: owner D2 answers 2026-12-14 (scene-fit effects, per sprite, "Scene look" s
 Type: feature | Status: ready | Size: M
 Modules: (a) `src/runtime/`; (b) `src/editor/` Scene look section
 What: a per-sprite light colour and strength (colour grade) applied on top of tint/brightness/RGB, saved and exported.
+B-034a done 2026-12-15: `grade { color, strength }` folds into the model colour (× (1 − s + s × light)); saved, reloaded, reset by Reset edits; pixel-tested. 196/196 incl. Electron.
 Done when: grade changes pixels as specified in editor and wallpaper, round-trips; controls in Scene look; full suite passes.
 Needs: nothing | Depends on: (b) B-039
 
@@ -56,6 +57,7 @@ From: owner D2 answers 2026-12-14.
 Type: feature | Status: ready | Size: M
 Modules: (a) `src/runtime/` (shadow drawn under the feet, before the sprite); (b) editor Scene look section
 What: optional soft shadow under a sprite's floor anchor with size, softness, darkness and offset/direction (off by default), following mirror, scale, rotation and perspective size; saved and exported.
+B-035a done 2026-12-15: `shadow { size, softness, darkness, offset, direction }`; one small premultiplied quad per shadow before its sprite, flat on the ground under the rotated feet, mirrored offset. Pixel + geometry tests, offline export. 30 shadowed sprites: 0.148 ms/frame median, same as without. 202/202 incl. Electron.
 Done when: shadow draws under the feet in editor and wallpaper, follows movement, round-trips; frame cost measured with 30 sprites.
 Needs: nothing | Depends on: (b) B-039
 
@@ -64,6 +66,7 @@ From: owner D2 answers 2026-12-14.
 Type: feature | Status: ready | Size: M
 Modules: (a) `src/runtime/` (fade toward a haze colour), `src/guides/` (depth amount from the solved perspective); (b) editor Scene look section
 What: optional per-sprite haze colour and strength, scaled by the sprite's perspective depth; without solved perspective the haze uses its strength alone.
+B-036a done 2026-12-15: `haze { color, strength }` + saved `hazeDepth` (0 near .. 1 far, `hazeDepth(ppm, nearPpm)` in src/guides, fed by the perspective tool; null without a solve). Hazed sprites composite offscreen without moving the backdrop into WebGL. Tests: maths, pixels, farther sprite deeper, offline export. 200/200 incl. Electron.
 Done when: farther sprites get more haze with perspective on; round-trips and exports; full suite passes.
 Needs: nothing | Depends on: (b) B-039
 
