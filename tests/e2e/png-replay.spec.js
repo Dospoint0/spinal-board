@@ -4,13 +4,18 @@
  * INDEX
  *   editorGeometry    read aspect and center of each loaded sprite
  *   savedSprites      read sprite snapshots from the current scene file
+ *   drawnSizes        read the drawn pixel size of each loaded sprite
+ *   pickCharacter     swap the active sprite through the Character button
  *   Editor tests: per-sprite replay on import/reload, invalid lists/non-PNG,
- *                 unavailable canvas replay
+ *                 unavailable canvas replay, edits bound to the character
+ *                 across Character swaps (B-028)
  */
 import { test, expect } from "playwright/test";
 import { bootEditor, importSceneSprites, renderedPixels } from "./helpers.js";
 
 const PNG = "samples/sample.png";
+/** Pixel size of tests/fixtures/media/sample.png; the stress/imgNN.png fixtures are copies of it. */
+const SOURCE_SIZE = [96, 96];
 
 /** In: editor page.
  * Out: array of [aspect, relative x, relative y], or null for an unloaded sprite.
@@ -34,6 +39,32 @@ function editorGeometry(page) {
  * Why: check the persisted edit-list format, not the raw imported settings. */
 function savedSprites(page) {
   return page.evaluate(async () => (await window.__spineViewer.scenes.fileObject()).state.sprites);
+}
+
+/** In: editor page.
+ * Out: array of [width, height] in whole image pixels (bounds carry float noise), or null without bounds.
+ * Why: a still image's bounds are its (replayed or source) pixel size, independent of fit and zoom. */
+function drawnSizes(page) {
+  return page.evaluate(() => window.__spineViewer.players.map((model) => {
+    const { w, h } = model.bounds ?? {};
+    return w && h ? [Math.round(w), Math.round(h)] : null;
+  }));
+}
+
+/** In: editor page with an active sprite, a picker search query, and a predicate on card ids.
+ * Out: promise of the id of the one matching card that was clicked, once the picker closed.
+ * Why: B-028 must swap through the Character button and picker search, not automation hooks. */
+async function pickCharacter(page, query, matches) {
+  await page.locator("#character-btn").click();
+  await expect(page.locator("#picker")).toHaveClass(/change-mode/);
+  await page.locator("#picker-search").fill(query);
+  const visible = page.locator('.picker-cell:not([style*="display: none"])');
+  await expect(visible.first()).toBeVisible();
+  const ids = (await visible.evaluateAll((cells) => cells.map((cell) => cell.dataset.id))).filter(matches);
+  expect(ids, `one card for "${query}"`).toHaveLength(1);
+  await page.locator(`.picker-cell[data-id=${JSON.stringify(ids[0])}]`).click();
+  await expect(page.locator("#picker")).toBeHidden();
+  return ids[0];
 }
 
 /** In: editor page with its standard library.
@@ -110,4 +141,28 @@ test("B-021: unavailable canvas replay still draws the original PNG", async ({ p
   expect(await renderedPixels(page)).toBeGreaterThan(500);
   expect((await savedSprites(page))[0].imageEdits).toEqual(imageEdits);
   expect(errors).toEqual([]);
+});
+
+/** In: editor page with one cropped PNG sprite imported from a scene file.
+ * Out: assertions on drawn size and saved scene data after swapping to another PNG and back.
+ * Why: B-028: restored edits belong to the character they were loaded with; the
+ *   Character button must not crop a replacement asset or save the edits under its id. */
+test("B-028: Character swap neither replays nor saves PNG edits on another PNG; swapping back restores them", async ({ page }) => {
+  await bootEditor(page);
+  const imageEdits = { v: 1, ops: [{ op: "crop", x: 8, y: 12, w: 48, h: 24 }] };
+  const sceneId = await importSceneSprites(page, "PNG swap", [{ characterId: PNG, imageEdits }]);
+  await page.waitForFunction((id) => window.__spineViewer?.scenes.current() === id, sceneId);
+  await expect.poll(() => drawnSizes(page), { message: "edited original" }).toEqual([[48, 24]]);
+
+  const swapped = await pickCharacter(page, "img01", (id) => id !== PNG && /(^|\/)img01\.png$/.test(id));
+  await expect.poll(() => drawnSizes(page), { message: "replacement draws at source size" }).toEqual([SOURCE_SIZE]);
+  await expect.poll(() => savedSprites(page), { message: "replacement saved without edits" })
+    .toEqual([expect.not.objectContaining({ imageEdits: expect.anything() })]);
+  expect((await savedSprites(page))[0].characterId).toBe(swapped);
+  expect(await renderedPixels(page)).toBeGreaterThan(500);
+
+  expect(await pickCharacter(page, "sample", (id) => id === PNG)).toBe(PNG);
+  await expect.poll(() => drawnSizes(page), { message: "original replays its edits again" }).toEqual([[48, 24]]);
+  await expect.poll(() => savedSprites(page), { message: "original saved with its edits" })
+    .toEqual([expect.objectContaining({ characterId: PNG, imageEdits })]);
 });
