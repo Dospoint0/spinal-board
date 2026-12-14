@@ -10,11 +10,11 @@
  *
  * NOTES
  *   Input is the same source the stage gets (StageBackdrop.update): { color, url, video,
- *   painter }. Cover placement comes from src/guides/backdrop-frame.js imageFrame; the
+ *   painter }. Cover placement matches src/guides/backdrop-frame.js imageFrame (runtime
+ *   keeps no dependency on src/guides, like backdrop-painter.js); the
  *   adjusted painter canvas is already placed and colour-baked. Runs once per call into a
  *   throwaway canvas: never touches the render loop, the CSS backdrop or the GL pass.
  */
-import { imageFrame } from "../guides/backdrop-frame.js";
 import { averageColour } from "./colour-match.js";
 
 /** PROVISIONAL: owner may tune. Sample box = sprite box grown by this × its size per side. */
@@ -68,9 +68,10 @@ function drawBackdrop(ctx, source, image, stageW, stageH) {
   const media = video ? (video.readyState >= 2 ? video : null) : image;
   const mw = video ? video.videoWidth : image?.naturalWidth, mh = video ? video.videoHeight : image?.naturalHeight;
   if (!media || !mw || !mh) return false;
-  const f = imageFrame(stageW, stageH, mw, mh); // CSS background-size / object-fit: cover
+  // CSS background-size / object-fit: cover, centred (= imageFrame without placement).
+  const s = Math.max(stageW / mw, stageH / mh);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(media, f.ox, f.oy, mw * f.s, mh * f.s);
+  ctx.drawImage(media, (stageW - mw * s) / 2, (stageH - mh * s) / 2, mw * s, mh * s);
   return true;
 }
 

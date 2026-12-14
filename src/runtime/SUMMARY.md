@@ -48,7 +48,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `speech-bubble.js`, `bubble-config.js` | Speech-bubble drawing and its DOM-free settings |
 | `companion-format.js` / `companion-load.js` | Pure `.spinal.json` v1 decoder (untrusted input, frozen copy) / optional fetch + decode for a Spine load |
 
-Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (`normaliseShape` for hitbox shapes), `src/guides/` (`imageFrame` for the auto-match cover crop), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
+Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (`normaliseShape` for hitbox shapes), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
 
 ## Performance-critical
 - `StageRenderer._frame` draws every sprite each frame; measure before adding work. Hidden flags cost one boolean check per model; hidden parts cost nothing when none are hidden.

@@ -5,7 +5,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Public interface (other modules may call only these)
 - Bundle entry `main.js` (dist/editor/editor.js, loaded by `index.html` and `editor.html`)
-- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility `setRotation(id, degrees)` for B-031a and `setBlendMode(id, mode)` for B-032a, `setGrade`/`setHaze`/`setShadow(id, settings)` for B-034a–B-036a; `background.setAdjust(adjust)` / `background.state` for B-033a; no UI controls yet; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
+- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility `setRotation(id, degrees)` for B-031a and `setBlendMode(id, mode)` for B-032a, `setGrade`/`setHaze`/`setShadow(id, settings)` for B-034a–B-036a, `backdropColourAround(id)` / `autoMatch(id)` for B-037; `background.setAdjust(adjust)` / `background.state` for B-033a; their panel controls exist since Phase 3; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
 
 ## Files
 | File | Holds |
@@ -19,9 +19,9 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `panel-modes/` | Which right-panel parts show: appearance panel in asset or background mode, the empty message (B-039) |
 | `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
 | `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
-| `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize, active-sprite keys, scale edits |
+| `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize/rotate (corner zones, B-031b), active-sprite keys, scale edits |
 | `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size, depth-order wiring, empty-backdrop presets) |
-| `scene-settings/` | Background menu (colours, file, bundled backdrops) and master volume |
+| `scene-settings/` | Background mode: background menu (colours, file, bundled backdrops), backdrop image adjustments and stage drag (B-033b), master volume |
 | `export-controls/` | Export and Open folder buttons (server export or browser download) |
 | `chrome/` | Layouts and panel tabs, preview, scenes-popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |

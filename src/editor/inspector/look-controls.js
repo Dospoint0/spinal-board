@@ -16,7 +16,8 @@
  *   PLACEHOLDER: not designed (controls, ranges shown as % / °).
  */
 
-/** In: ctx (inspector context: scene, getActiveSprite, autoMatchSprite(id) (optional),
+/** In: ctx (inspector context: scene, getActiveSprite, autoMatchSprite(id) -> Promise<changed>
+ *   (optional; SceneController.autoMatchSprite, B-037), statusEl,
  *   elements: lookAutoMatch, lookGradeColor, lookGradeRange, lookGradeValue, lookHazeColor,
  *   lookHazeRange, lookHazeValue, lookShadowCheck, lookShadowOptions and the shadow
  *   size/softness/darkness/offset/direction ranges and outputs).
@@ -95,7 +96,17 @@ export function createLookControls(ctx) {
     for (const input of [el.lookHazeColor, el.lookHazeRange]) input.addEventListener("input", haze);
     el.lookShadowCheck.addEventListener("change", shadow);
     for (const [, range] of shadowFields) range.addEventListener("input", shadow);
-    el.lookAutoMatch.addEventListener("click", withSprite((s) => ctx.autoMatchSprite?.(s.id)));
+    el.lookAutoMatch.addEventListener("click", withSprite(async (s) => {
+      if (!ctx.autoMatchSprite) return;
+      el.lookAutoMatch.disabled = true;
+      try {
+        const changed = await ctx.autoMatchSprite(s.id);
+        // PLACEHOLDER: not designed (wording).
+        if (!changed) el.statusEl.textContent = "Auto-match: nothing new to match from this backdrop";
+      } finally {
+        el.lookAutoMatch.disabled = false;
+      }
+    }));
   }
 
   return { syncLookControls, wireLookControls };

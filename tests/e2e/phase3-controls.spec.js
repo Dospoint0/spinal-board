@@ -5,8 +5,9 @@
  * INDEX
  *   savedState       the current scene file's state (sprites and bg)
  *   activeSaved      the saved record of the active sprite
- *   Tests: Quick edit blend + rotation (lock refuses, reload shows values);
- *     Scene look grade, haze and shadow; backdrop image adjustments and stage drag.
+ *   Tests: Quick edit blend + rotation (lock refuses, reload shows values, edit box
+ *     turns); Scene look grade, haze and shadow; auto-match button; backdrop image
+ *     adjustments and stage drag.
  */
 import { test } from "playwright/test";
 import { bootEditor, expect, showBackgroundPanel } from "./helpers.js";
@@ -136,4 +137,28 @@ test("Background mode: backdrop image adjustments, stage drag, hidden for solid 
   await page.locator("#mode-background").click();
   await page.locator("#background-select").selectOption("#ffffff");
   await expect(section).toBeHidden();
+});
+
+test("Scene look: the auto-match button sets tint and light from a solid backdrop, once", async ({ page }) => {
+  await bootEditor(page);
+  await showBackgroundPanel(page);
+  await page.locator("#background-color").evaluate((el) => { el.value = "#336699"; el.dispatchEvent(new Event("input")); });
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.background.state.color)).toBe("#336699");
+  await page.locator("#mode-asset").click();
+  await page.locator("#look-auto-match").click();
+  await expect(page.locator("#tint-color")).toHaveValue("#ccd9e6");
+  await expect(page.locator("#look-grade-color")).toHaveValue("#55aaff");
+  await expect(page.locator("#look-grade-range")).toHaveValue("35");
+  expect((await activeSaved(page)).grade).toEqual({ color: "#55aaff", strength: 0.35 });
+  // Nothing stays live: a manual edit afterwards is kept.
+  await page.locator("#look-grade-range").fill("10");
+  await expect.poll(async () => (await activeSaved(page)).grade?.strength).toBe(0.1);
+});
+
+test("rotation from the panel turns the edit box", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#edit-btn").click();
+  await page.locator("#rotation-range").fill("20");
+  const id = await page.evaluate(() => window.__spineViewer.activeId);
+  await expect(page.locator(`.edit-overlay[data-sprite-id="${id}"]`)).toHaveCSS("transform", /matrix\(0\.93/);
 });

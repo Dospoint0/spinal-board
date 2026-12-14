@@ -163,6 +163,8 @@ scene.on("animationsChanged", (sprite, names, selected) => {
 
 scene.on("settingsApplied", (sprite) => {
   if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive();
+  // Rotation from any control turns the edit box too (B-031b).
+  if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
 });
 
 scene.on("audioReady", (sprite) => {
@@ -312,6 +314,8 @@ const inspector = createInspector({
   populateLayerSelect: layers.populateLayerSelect,
   setPreview: (on) => chrome.setPreview(on),
   statusText,
+  // B-037: samples the backdrop around the sprite, sets tint + light (one shot).
+  autoMatchSprite: (id) => scene.autoMatchSprite(id),
   elements: {
     characterLabel: $("character-label"),
     variantSelect: $("variant-select"),

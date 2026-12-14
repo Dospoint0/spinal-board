@@ -39,8 +39,8 @@ export function createAppearanceControls(ctx) {
     const sprite = getActiveSprite();
     const degrees = Number(raw);
     if (!sprite || raw === "" || !Number.isFinite(degrees)) return;
+    // A change emits settingsApplied; main.js then refreshes the inputs and the edit box.
     if (!scene.setSpriteRotation(sprite.id, degrees)) showRotation(sprite.model.rotation);
-    updateEditOverlays();
   }
 
   /** In: sprite (the active scene sprite).
