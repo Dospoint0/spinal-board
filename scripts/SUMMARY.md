@@ -33,7 +33,8 @@ resolves scene sprites, copies the referenced assets, and writes a static wallpa
 
 ## Gotchas
 - Runtime files, licenses, and HTML script tags follow the final registry: any Spine uses all supported versions; media-only needs Spine 4.1.56 for compositing; an empty registry needs none.
+- Spine `.spinal.json` companions (B-030) are copied verbatim (no validation here; the wallpaper runtime decodes them); `/api/manifest` mounts a variant's `companion` URL like `skel`/`atlas`.
 - Baked JSON escapes `<` before embedding it in a script element; parsing restores the original scene data.
 
 ## Tests
-`tests/e2e/export.spec.js`, `tests/e2e/bundled-export.spec.js`, and `tests/e2e/library.spec.js`; use the Playwright command in `MAP.md`. Coverage of other tools: TODO: not yet reviewed.
+`tests/e2e/export.spec.js`, `tests/e2e/bundled-export.spec.js`, `tests/e2e/library.spec.js` and `tests/e2e/companion.spec.js`; use the Playwright command in `MAP.md`. Coverage of other tools: TODO: not yet reviewed.

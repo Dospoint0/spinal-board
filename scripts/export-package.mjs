@@ -216,7 +216,8 @@ export async function buildPackage(opts) {
 
   /**
    * In: one scene sprite.
-   * Out: a packaged character entry or null if unresolved.
+   * Out: a packaged character entry or null if unresolved; a Spine variant keeps
+   *   its `companion` URL when the library had one.
    * Why: deduplicate shared assets and bake the URLs the exported viewer will use.
    * Side effects / errors: copies assets and adds resolved entries to the registry.
    */
@@ -260,7 +261,11 @@ export async function buildPackage(opts) {
       const audio = (char.audio || [])
         .map((u) => queueCopy(join(contentDir, u)))
         .filter(Boolean);
-      entry = { id, name: char.name, kind: "spine", variant, variants: { [variant]: { skel, atlas } }, audio };
+      // The optional `.spinal.json` companion travels verbatim; the wallpaper
+      // runtime validates it and loads the model without it when broken.
+      const companion = v.companion ? queueCopy(join(contentDir, v.companion)) : null;
+      const packaged = companion ? { skel, atlas, companion } : { skel, atlas };
+      entry = { id, name: char.name, kind: "spine", variant, variants: { [variant]: packaged }, audio };
     } else if (kind === "live2d") {
       // Whole model folder (moc3, textures, motions, pose/physics, …) — a
       // model needs all of it. Live2D is experimental/unsupported; the

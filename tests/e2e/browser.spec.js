@@ -2,7 +2,6 @@
  * Browser-only editor, local folder access and ZIP playback regressions.
  *
  * INDEX
- *   serveStatic    serve only the allowed files of a simulated static site
  *   tinyWav        generate a voice clip for a ZIP export
  *   savedLibrary   inspect how a chosen folder was stored
  *   Export tests: local Spine, PNG-only replay, bundled CC0 demo
@@ -14,27 +13,11 @@ import { chromium } from "playwright";
 import { readFile, mkdir, copyFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { renderedPixels, importSceneSprites, expectEditedPngWallpaper } from "./helpers.js";
+import { renderedPixels, importSceneSprites, expectEditedPngWallpaper, serveStatic } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
-const TYPES = { html: "text/html", css: "text/css", js: "text/javascript", json: "application/json", png: "image/png", jpg: "image/jpeg", ogg: "audio/ogg", woff2: "font/woff2", md: "text/markdown" };
 const artifact = /^(?:index\.html|wallpaper\.html|style\.css|dist\/(?:editor\/editor|template(?:-static)?\/wallpaper)\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE)|assets\/(?:[\w-]+\/)*[\w.-]+)$/;
 const HERO40_FILES = ["hero40_00.skel", "hero40_00.atlas", "hero40_cover_00.skel", "hero40_cover_00.atlas", "spineboy.png"];
-
-// Emulate project Pages under a subpath, with no API or access to the fixture library.
-async function serveStatic(page, base, root, allow, requests) {
-  await page.route(`${base}**`, async (route) => {
-    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(new URL(base).pathname.length)) || "index.html";
-    requests.push([route.request().method(), path]);
-    if (!allow(path)) return route.fulfill({ status: 404 });
-    try {
-      const body = await readFile(resolve(root, path));
-      await route.fulfill({ body, contentType: TYPES[path.split(".").at(-1)] || "application/octet-stream" });
-    } catch {
-      await route.fulfill({ status: 404 });
-    }
-  });
-}
 
 function tinyWav() {
   const wave = Buffer.alloc(44 + 8000);
