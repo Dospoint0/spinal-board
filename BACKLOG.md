@@ -33,14 +33,6 @@ Progress: (a) done 2026-12-14: `src/editor/scenes/` (`createScenes(deps)` factor
 (c) done 2026-12-14: `src/editor/inspector/` (playback, appearance, audio panel, snippet trimming, bubbles; audio-snippet-editor moved in; unused `resetEdits` deleted); main.js → 1685 lines; full Electron run 70/70.
 (d) done 2026-12-14: `src/editor/layers/` (`createLayers`); main.js → 1622 lines; full Electron run 70/70. No test clicks layer controls (B-014 adds one).
 
-### B-014: Layer rename uses the same unsupported prompt
-From: found by agent.
-Type: bug | Status: ready | Size: S
-Modules: `src/editor/` (`rebuildLayersPanel`)
-What: layer renaming uses `window.prompt`, which Electron does not support; reuse the prompt-free rename form from scene renaming.
-Done when: a real desktop interaction renames a layer without `window.prompt`; a regression test is added.
-Depends on: B-001.3 (d)
-
 ## In progress
 
 ### B-001: Restructure without changing behavior
@@ -122,6 +114,13 @@ Done when: the editor uses only runtime public interfaces; picker and audio spec
 Needs: decision (runtime interface change) | Depends on: none
 
 ## Done
+
+### B-014: Layer rename uses the same unsupported prompt
+From: found by agent.
+Type: bug | Status: done | Size: S
+Modules: `src/editor/layers/`, new `src/editor/name-entry.js`
+What: layer rename called `window.prompt` (unsupported in Electron). The prompt-free rename form moved from `scenes/scene-list.js` into `name-entry.js` (still marked PLACEHOLDER: not designed), and layers and scenes both use it. Field label for layers reuses the old prompt text "Layer name".
+Checked 2026-12-14: new `tests/e2e/layers.spec.js` failed before the fix (no form appeared with `window.prompt` removed) and passes after it, covering trimmed rename, reload, Escape and blank input. Full Electron run 71/71. Like the B-012 test, it runs in Chromium with `window.prompt` removed rather than driving the Electron window. Behavior change: renaming a layer to its current name no longer commits.
 
 ### B-001.4–B-001.9: Move files into the approved modules
 Type: refactor | Status: done | Size: M

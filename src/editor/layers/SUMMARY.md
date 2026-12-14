@@ -14,13 +14,14 @@ How it works: `main.js` calls `createLayers(deps)` once, before `createInspector
 | `layers.js` | `createLayers` factory: layer select, layers panel rows, control wiring |
 
 ## Depends on
-`src/runtime/` (`SceneController`: `layers`, `addLayer`, `removeLayer`, `renameLayer`, `reorderLayer`, `setSpriteLayer`).
+`src/runtime/` (`SceneController`: `layers`, `addLayer`, `removeLayer`, `renameLayer`, `reorderLayer`, `setSpriteLayer`), `../name-entry.js` (`requestName`, the prompt-free rename form).
 
 ## Gotchas
-- Rename still uses `window.prompt`, which Electron does not support, so layer rename does not work on desktop (BACKLOG B-014; `../scenes/scene-list.js` has the prompt-free form).
+- The rename form opens inside the panel row (`trigger.after`), so clicks in it count as inside the panel and do not close it. Renaming to the same name commits nothing.
+- The add-layer input's placeholder is also "Layer name"; tests must scope the rename field to the dialog.
 - Panel rows capture their layer index when built; `rebuildLayersPanel` must run after every layer change (main.js does this on `layersChanged`).
 - The Layers button stops click propagation, so the document "click outside closes the panel" listener in `main.js` does not close it right away.
 - `wireControls` runs at the old "Layer controls" spot in `wireEvents`; it adds listeners only to layer nodes.
 
 ## Tests
-No spec clicks the layer controls; layers are covered through the `window.__spineViewer.layers` hook (`basics.spec.js`, `scenes.spec.js`, `editing.spec.js`, `perspective.spec.js`).
+`tests/e2e/layers.spec.js` (rename through the real panel with `window.prompt` removed: trim, reload, Escape, blank). Other layer behaviour goes through the `window.__spineViewer.layers` hook (`basics.spec.js`, `scenes.spec.js`, `editing.spec.js`, `perspective.spec.js`).

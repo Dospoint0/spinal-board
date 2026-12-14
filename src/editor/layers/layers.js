@@ -10,8 +10,9 @@
  *
  * NOTES
  *   Layer data lives in the SceneController; this file only shows and edits it.
- *   Rename still uses window.prompt (BACKLOG B-014).
+ *   Rename uses the in-page form from ../name-entry.js (no window.prompt).
  */
+import { requestName } from "../name-entry.js";
 
 /** In: deps {
  *     scene: SceneController; getActiveSprite(): the active sprite or null;
@@ -38,7 +39,7 @@ export function createLayers(deps) {
   /** In: none (reads scene.layers).
    * Out: no return value; rebuilds one row per layer (rename, up, down, delete).
    * Why: rows capture their layer and index, so they are redrawn on every change.
-   * Side effects: rename asks for the name with window.prompt (BACKLOG B-014). */
+   * Side effects: rename opens the in-page name form (../name-entry.js) after the button. */
   function rebuildLayersPanel() {
     layersList.innerHTML = "";
     scene.layers.forEach((layer, index) => {
@@ -50,10 +51,9 @@ export function createLayers(deps) {
       name.className = "layer-name";
       name.textContent = layer.name;
       name.title = "Rename layer";
-      name.addEventListener("click", () => {
-        const n = window.prompt("Layer name", layer.name);
-        if (n != null && n.trim()) scene.renameLayer(layer.id, n.trim());
-      });
+      name.addEventListener("click", () =>
+        requestName(name, "Layer name", layer.name, (n) => scene.renameLayer(layer.id, n))
+      );
 
       const up = document.createElement("button");
       up.type = "button";

@@ -13,10 +13,10 @@ How it works: `main.js` calls `createScenes(deps)` once and keeps the result as 
 | `scenes.js` | `createScenes` factory and the scene panel's button wiring |
 | `named-scenes.js` | Scene records: storage, switching, create/rename/delete, boot |
 | `scene-files.js` | Scene-file export/import, demo scene, bundled examples |
-| `scene-list.js` | Named-scene list rows and prompt-free rename form |
+| `scene-list.js` | Named-scene list rows (rename opens `../name-entry.js`) |
 
 ## Depends on
-`src/runtime/` (`MAX_SPRITES`; the `SceneController` passed in), `../perspective-ui.js` (`newScenePerspective`, `normaliseSettings`, `validGuideSet`).
+`src/runtime/` (`MAX_SPRITES`; the `SceneController` passed in), `../perspective-ui.js` (`newScenePerspective`, `normaliseSettings`, `validGuideSet`), `../name-entry.js` (`requestName`).
 
 ## Gotchas
 - `loadingScene` blocks auto-saves while a scene is applied; the picker sub-module also sets it during a transient library switch, which is why it stays in `main.js`.
@@ -25,4 +25,4 @@ How it works: `main.js` calls `createScenes(deps)` once and keeps the result as 
 - `main.js` must create the factory before boot (`initScenes`) and before `wireEvents`; `ANIME_BACKDROP_PREFIX` and `blobToBase64` are declared above that call.
 
 ## Tests
-`tests/e2e/scenes.spec.js`, `perspective.spec.js` (scene files, examples), `browser.spec.js` (demo scene), mostly through `window.__spineViewer.scenes`.
+`tests/e2e/scenes.spec.js`, `editor-controls.spec.js` (rename without a native prompt), `perspective.spec.js` (scene files, examples), `browser.spec.js` (demo scene), mostly through `window.__spineViewer.scenes`.
