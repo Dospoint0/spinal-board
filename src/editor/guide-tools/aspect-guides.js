@@ -12,11 +12,11 @@
 
 const GUIDES_KEY = "spineViewer.guides";
 
-/** In: ctx (guide-tools context: elements.stage, guidesSelect, guidesOverlay).
+/** In: ctx (guide-tools context: elements.stageCanvas, guidesSelect, guidesOverlay).
  * Out: { restoreGuides, applyGuides, updateGuidesOverlay, cycleGuides }
  * Why: the frame shows how the wallpaper crops on screens of another shape. */
 export function createAspectGuides(ctx) {
-  const { stage, guidesSelect, guidesOverlay } = ctx.elements;
+  const { stageCanvas, guidesSelect, guidesOverlay } = ctx.elements;
 
   /** In: none (reads localStorage).
    * Out: no return value; sets the select if the saved value is still offered, then applies.
@@ -39,17 +39,18 @@ export function createAspectGuides(ctx) {
     updateGuidesOverlay();
   }
 
-  /** In: none (reads the select value "w/h" or "off" and the stage size).
+  /** In: none (reads the select value "w/h" or "off" and the stage size in stage px).
    * Out: no return value; sizes the frame to the largest w:h box that fits, or hides it.
-   * Why: the stage changes size with the window and the editor chrome. */
+   * Why: the stage changes size with the window and the editor chrome; the frame sits in
+   *   #stage-content with the canvas, so it is sized in the canvas's own px (any zoom). */
   function updateGuidesOverlay() {
     const [rw, rh] = (guidesSelect.value || "off").split("/").map(Number);
     if (!rw || !rh) {
       guidesOverlay.classList.add("hidden");
       return;
     }
-    const w = stage.clientWidth || 1;
-    const h = stage.clientHeight || 1;
+    const w = stageCanvas.clientWidth || 1;
+    const h = stageCanvas.clientHeight || 1;
     const gw = Math.min(w, (h * rw) / rh);
     const gh = (gw * rh) / rw;
     guidesOverlay.style.width = `${gw}px`;

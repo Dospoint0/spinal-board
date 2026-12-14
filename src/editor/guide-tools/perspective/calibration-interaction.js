@@ -12,7 +12,7 @@
  *   startCalibration               enter head/feet marker calibration for a sprite
  *   endCalibration                 leave calibration, saving the markers or not
  *   cancelInteractions             drop transient placement, calibration and drag state
- *   localPoint                     pointer event -> canvas px
+ *   localPoint                     pointer event -> canvas px (any view zoom)
  *   endHandleDrag                  finish dragging a guide or marker handle
  */
 import { canvasToUv } from "../../../guides/backdrop-frame.js";
@@ -21,7 +21,7 @@ import { dragMarker, isDefaultMarkers } from "../../../guides/auto-size.js";
 import { RECIPES } from "./placement-recipes.js";
 import { guideId } from "./guide-id.js";
 
-/** In: deps { scene, stage, stageCanvas, statusEl, charactersById, getActiveSprite,
+/** In: deps { scene, stage, clientToStage, statusEl, charactersById, getActiveSprite,
  *   pinSprite, updateEditOverlays, playSound, state, model, sizing (auto-sizing.js),
  *   svg, panel (elements), renderPanel, setPanelOpen (guide-panel.js),
  *   renderOverlay, scheduleOverlay (guide-overlay.js), recompute(), guidesChanged(),
@@ -32,7 +32,7 @@ import { guideId } from "./guide-id.js";
  * Side effects / errors: adds pointer listeners to the overlay and stage and a
  *   capturing keydown listener on window. */
 export function createCalibrationInteraction(deps) {
-  const { scene, stage, stageCanvas, statusEl, charactersById, state, model, sizing, svg, panel } = deps;
+  const { scene, stage, clientToStage, statusEl, charactersById, state, model, sizing, svg, panel } = deps;
   const { renderPanel, renderOverlay, scheduleOverlay, recompute, guidesChanged } = deps;
   const { canvasSize, frame, ownGuides, markers, heightInfo, setProfile } = model;
   const { applyAll, syncScaleControl } = sizing;
@@ -225,10 +225,10 @@ export function createCalibrationInteraction(deps) {
 
   /** In: pointer event.
    * Out: { x, y } in canvas px.
-   * Why: all tool coordinates are relative to the stage canvas. */
+   * Why: all tool coordinates are relative to the stage canvas; clientToStage
+   *   (../../view-zoom/) undoes the view zoom and scroll. */
   function localPoint(ev) {
-    const rect = stageCanvas.getBoundingClientRect();
-    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
+    return clientToStage(ev.clientX, ev.clientY);
   }
 
   svg.addEventListener("pointerdown", (ev) => {

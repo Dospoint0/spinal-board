@@ -26,7 +26,7 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 | `sprite-size-section.js` | "Size & height" section for the selected sprite |
 
 ## Depends on
-`src/guides/` (all files), `src/runtime/` `SceneController` (`relayout`, `persistStage`, `sprites`, `layers`, `spriteDrawOrder` and `setSpriteDrawOrder(ids)` for `applyDepthOrder` and the `debug.drawOrder` test handle; the sprite record's `locked` flag (B-007)), the `ctx` passed in (scene, stage elements, scale control, stage callbacks, sfx, backdrop presets). localStorage keys `spinalBoard.units`, `.characterProfiles`, `.backdropGuides`, `.guidesVisible`.
+`src/guides/` (all files), `src/runtime/` `SceneController` (`relayout`, `persistStage`, `sprites`, `layers`, `spriteDrawOrder` and `setSpriteDrawOrder(ids)` for `applyDepthOrder` and the `debug.drawOrder` test handle; the sprite record's `locked` flag (B-007)), the `ctx` passed in (scene, stage elements, scale control, stage callbacks, sfx, backdrop presets, `clientToStage` from `../../view-zoom/`: every pointer position goes through it in `localPoint`). localStorage keys `spinalBoard.units`, `.characterProfiles`, `.backdropGuides`, `.guidesVisible`.
 
 ## Performance-critical
 - `renderOverlay` (`guide-overlay.js`) runs once per animation frame while the pointer moves over the stage with the panel open; it rebuilds the SVG. Keep it free of extra allocation and indirection.
@@ -34,11 +34,11 @@ How it works: `../guide-tools.js` calls `initPerspective(ctx)` once at boot. It 
 
 ## Gotchas
 - `state.settings` is the same object as `scene.perspective`; `onSceneLoaded` replaces both. Read `state.settings` at use time in event handlers.
-- Creation order is the DOM order (panel before overlay SVG in the stage) and the listener order; keep it.
+- Creation order is the listener order; keep it. The panel goes into `#stage` (UI, never zoomed); the overlay SVG into `#stage-content` (stage px, zoomed with the canvas).
 - B-011: the master switch lives inside the panel; neither opening the panel nor loading a scene seeds guides. Explicit off→on uses eye level only with a transparent/colour backdrop and no guides (including a cleared set). The select is present only for an exact preset match on those backdrops; no preset id is saved.
 - Off pauses overlay, sizing and depth re-stacking without changing the guides, anchors, draw order or independent options. Guide editing and calibration controls are inactive; any unfinished placement/eye test/marker work is canceled. Ordinary stage edits still work.
 - PLACEHOLDER: not designed: the master button (`#persp-enabled`) and off wording; the preset select (`#persp-preset`) and its wording (`preset-text.js`).
 - Lock rule (B-007): `applyAuto`, `placeFeet` and `setCharScale` leave a `sprite.locked` sprite's layout, anchor and character scale alone (`setCharScale` re-renders the scale control with the real value). `isAutoFor` still counts it, so its controls look the same, and `applyDepthOrder` still stacks it.
 
 ## Tests
-`tests/e2e/perspective.spec.js` (real panel switch, overlay/sizing/order suspension, presets, reload/import and legacy settings; `debug.presetId`), `tests/e2e/elements.spec.js` (locked sprite: not auto-sized, character scale refused, still depth-stacked), `tests/e2e/guides-math.spec.js` (the maths it calls), `tests/e2e/perspective-math.spec.js` (pins `height-text.js` and `solver-text.js` output).
+`tests/e2e/zoom.spec.js` (overlay and handles aligned at 50%/200%, handle drag at 200%), `tests/e2e/perspective.spec.js` (real panel switch, overlay/sizing/order suspension, presets, reload/import and legacy settings; `debug.presetId`), `tests/e2e/elements.spec.js` (locked sprite: not auto-sized, character scale refused, still depth-stacked), `tests/e2e/guides-math.spec.js` (the maths it calls), `tests/e2e/perspective-math.spec.js` (pins `height-text.js` and `solver-text.js` output).

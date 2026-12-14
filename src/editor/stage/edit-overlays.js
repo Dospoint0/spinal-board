@@ -9,18 +9,19 @@
  *   removeOverlay        drop one sprite's overlay (the sprite left the stage)
  */
 
-/** In: ctx (stage context: scene, state, getPerspective, elements.stage/stageCanvas);
+/** In: ctx (stage context: scene, state, getPerspective, clientToStage, elements.stageContent);
  *   parts (filled by stage.js; canvasSize and pinSprite are read at call time).
  * Out: { updateEditOverlays, removeOverlay }
  * Why: overlays follow the sprite's rendered rect, so they live next to the edit state. */
 export function createEditOverlays(ctx, parts) {
-  const { scene, state, getPerspective } = ctx;
-  const { stage, stageCanvas } = ctx.elements;
+  const { scene, state, getPerspective, clientToStage } = ctx;
+  const { stageContent } = ctx.elements;
 
   /** In: sprite on the stage.
    * Out: the sprite's overlay element (created and stored on sprite.overlay once).
    * Why: the resize handle starts a resize (state.resizeState) that pointer-editing.js continues;
-   *   on a locked sprite (checked at pointerdown) it starts none. */
+   *   on a locked sprite (checked at pointerdown) it starts none. Distances are in stage px
+   *   (clientToStage), so the resize is the same at any view zoom. */
   function ensureEditOverlay(sprite) {
     if (sprite.overlay) return sprite.overlay;
     const ov = document.createElement("div");
@@ -50,7 +51,8 @@ export function createEditOverlays(ctx, parts) {
       if (!r) return;
       const cx = (r.left + r.right) / 2;
       const cy = (r.top + r.bottom) / 2;
-      const dist = Math.hypot(ev.clientX - cx, ev.clientY - cy) || 1;
+      const p = clientToStage(ev.clientX, ev.clientY);
+      const dist = Math.hypot(p.x - cx, p.y - cy) || 1;
       parts.pinSprite(sprite); // freeze position + size before resizing
       const cfg = sprite.model.layoutConfig;
       const resizeState = { sprite, startDist: dist, startFw: cfg.fw, startFh: cfg.fh };
@@ -58,15 +60,13 @@ export function createEditOverlays(ctx, parts) {
       if (getPerspective()?.isAutoFor(sprite)) {
         // Auto-sized: the handle edits the character scale (0.1–2). Measure
         // from the starting centre so the growing box doesn't feed back.
-        const box = stageCanvas.getBoundingClientRect();
-        Object.assign(resizeState, { auto: true, cx: box.left + cx, cy: box.top + cy, startCharScale: sprite.charScale ?? 1 });
-        resizeState.startDist = Math.hypot(ev.clientX - resizeState.cx, ev.clientY - resizeState.cy) || 1;
+        Object.assign(resizeState, { auto: true, cx, cy, startCharScale: sprite.charScale ?? 1 });
       }
     });
 
     ov.appendChild(remove);
     ov.appendChild(handle);
-    stage.appendChild(ov);
+    stageContent.appendChild(ov); // in stage px, zoomed with the canvas
     sprite.overlay = ov;
     return ov;
   }

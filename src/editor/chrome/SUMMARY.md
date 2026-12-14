@@ -5,7 +5,7 @@ How it works: `main.js` calls `createChrome(deps)` last, because it calls into m
 
 ## Public interface (only `main.js` calls these)
 - `createChrome(deps)` in `chrome.js` -> `{ setPreview, toggleAllUiParts, restorePanelState, initSiteControls, wireControls, wireStageResize }`
-- `deps`: `scene`, factory results `stageInteraction` (`../stage/`), `guideTools` (`../guide-tools/`), `inspector` (`stopBubblePlacement`), `picker` (`closePicker`, `fitPickerStrips`), `sprites` (`updateStageEmpty`), `elements { stage, statusEl, previewBtn, previewHint, layersPanel, scenesPanel, panelToggle, panelOpen }`
+- `deps`: `scene`, factory results `stageInteraction` (`../stage/`), `guideTools` (`../guide-tools/`), `inspector` (`stopBubblePlacement`), `picker` (`closePicker`, `fitPickerStrips`), `sprites` (`updateStageEmpty`), `viewZoom` (`applyView`, `../view-zoom/`), `elements { stage, statusEl, previewBtn, previewHint, layersPanel, scenesPanel, panelToggle, panelOpen }`
 - `setPreview` also reaches `../inspector/` through a late-bound wrapper in `main.js`.
 
 ## Files
@@ -24,7 +24,7 @@ How it works: `main.js` calls `createChrome(deps)` last, because it calls into m
 - Listener order matters: `wireControls` adds the document click (popover closing) at its old spot after `layers.wireControls`; `wireStageResize` runs last in `wireEvents`; `initSiteControls` runs after `initSound` (the credits dialog adds a document keydown listener).
 - `restorePanelState` must run after `guideTools.restoreGuides` and before `guideTools.initPerspectiveTool` (boot order).
 - Layout media queries must match the `@media` blocks at the end of `style.css`.
-- Entering preview leaves edit mode and bubble placement first; leaving it redraws overlays.
+- Entering preview leaves edit mode and bubble placement first; leaving it redraws overlays. `setPreview` calls `viewZoom.applyView()` after toggling `body.preview`: preview shows 100%, leaving it restores the zoom.
 
 ## Tests
 `tests/e2e/layout.spec.js` (layouts, tabs, panel buttons), `disclaimer.spec.js` (disclaimer, credits, theme), `basics.spec.js`, `editing.spec.js`, `bubbles.spec.js` (preview). No test covers the sound toggle.

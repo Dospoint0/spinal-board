@@ -5,7 +5,7 @@ How it works: `main.js` calls `createStageInteraction(deps)` once, before `creat
 
 ## Public interface (only `main.js` calls these)
 - `createStageInteraction(deps)` in `stage.js` -> `{ pinSprite, updateEditOverlays, removeOverlay, setEditMode, isEditMode, setSpriteScale, handleSpriteKey, wireControls }`
-- `deps`: `scene`, `scaleControl`, `getActiveSprite()`, `getPerspective()` (late-bound to `../guide-tools/`), `syncControlsToActive()` (late-bound to `../inspector/`), `elements { stage, stageCanvas, editToggleBtn }`
+- `deps`: `scene`, `scaleControl`, `getActiveSprite()`, `getPerspective()` (late-bound to `../guide-tools/`), `syncControlsToActive()` (late-bound to `../inspector/`), `clientToStage(clientX, clientY)` (`../view-zoom/`), `elements { stageContent, stageCanvas, editToggleBtn }` (`stageContent` is `#stage-content`; overlay boxes go there, in stage px)
 - `pinSprite` and `updateEditOverlays` are also handed to `../guide-tools/` (perspective tool); `setSpriteScale` and `updateEditOverlays` to `../inspector/`.
 
 ## Files
@@ -25,6 +25,7 @@ Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves d
 
 ## Gotchas
 - Pinned `fw`/`fh` exclude the multiplier in `scale` (see `src/runtime/SUMMARY.md`); `pinSprite` stores unscaled bounds, and keyboard resize clamps against `scale`.
+- Pointer positions and drag/resize distances are stage px from `clientToStage` (view zoom and scroll undone), so a drag moves a sprite by the same scene amount at any zoom; never use raw `clientX` deltas.
 - `cfg.x` is the on-screen box centre, mirrored or not (B-025; the runtime owns the mirror transform and the saved-file form), so drags and nudges need no mirror case.
 - `wireControls` runs right after the window keydown listener in `wireEvents`; drag-end listeners come before the sprite-release ones (same order as before the split).
 - `handleSpriteKey` assumes `onKeyDown`'s guards already ran (no field focused, no preview, picker closed).
@@ -32,4 +33,4 @@ Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves d
 - Lock rule (B-007): a `sprite.locked` sprite can be selected, but the edit-mode drag (`pointer-editing.js`), the resize handle (`edit-overlays.js`), arrow / +/- keys (`sprite-keys.js`, and `scaleActiveSprite`) and the scale control (`setSpriteScale`: slider, numeric field, perspective character scale) change nothing; a refused scale edit re-renders the control with the sprite's real value. Perspective auto-size skips it too (`../guide-tools/perspective/`). Delete and other inspector edits are not blocked. Hidden sprites are never hit here because the editor's scene uses `applyHidden`.
 
 ## Tests
-`tests/e2e/editing.spec.js` (edit mode, drag, Delete key), `editor-controls.spec.js` (Edit button, scaled drag keeps size, overlays, mirrored drag/nudge direction B-025), `basics.spec.js` and `playback.spec.js` (select and press), `perspective.spec.js` (warning boxes, Shift+Arrow, E key), `elements.spec.js` (locked sprite: real drag, resize handle, arrow and +/- keys, scale slider and numeric field blocked; unlocked: drag, handle, arrow and scale controls change it; hidden sprite not hit by a click).
+`tests/e2e/editing.spec.js` (edit mode, drag, Delete key), `zoom.spec.js` (drag at 200% vs 100%, edit box while zoomed), `editor-controls.spec.js` (Edit button, scaled drag keeps size, overlays, mirrored drag/nudge direction B-025), `basics.spec.js` and `playback.spec.js` (select and press), `perspective.spec.js` (warning boxes, Shift+Arrow, E key), `elements.spec.js` (locked sprite: real drag, resize handle, arrow and +/- keys, scale slider and numeric field blocked; unlocked: drag, handle, arrow and scale controls change it; hidden sprite not hit by a click).

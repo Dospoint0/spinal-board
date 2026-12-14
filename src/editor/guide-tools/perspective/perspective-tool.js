@@ -57,11 +57,13 @@ import { needsText } from "./solver-text.js";
 
 /**
  * In: ctx {
- *   scene: SceneController; stage, stageCanvas, statusEl: elements;
+ *   scene: SceneController; stage (hosts the panel), stageContent (hosts the overlay,
+ *   zoomed with the canvas), stageCanvas, statusEl: elements;
  *   footerAnchor: element the footer button goes before;
  *   panelAnchor: settings-panel section the sprite section goes after;
  *   renderScale(scale, options?); getActiveSprite(); pinSprite(sprite);
- *   updateEditOverlays(); charactersById: Map; playSound(name)?; backdropPresets()? }
+ *   updateEditOverlays(); charactersById: Map; playSound(name)?; backdropPresets()?;
+ *   clientToStage(clientX, clientY): pointer -> canvas px at any view zoom }
  * Out: the tool's API (sizing, lifecycle hooks, panel, and a `debug` test handle).
  * Why: created once at boot by ../guide-tools.js; the rest of the editor reaches it
  *   through getPerspective().
@@ -110,11 +112,11 @@ export function initPerspective(ctx) {
     finishEyeTest: () => interaction.finishEyeTest(),
     endCalibration: (save) => interaction.endCalibration(save),
   });
-  const overlay = createGuideOverlay({ stage, scene, state, model });
+  const overlay = createGuideOverlay({ stageContent: ctx.stageContent, scene, state, model });
   const interaction = createCalibrationInteraction({
     scene,
     stage,
-    stageCanvas,
+    clientToStage: ctx.clientToStage,
     statusEl,
     charactersById,
     getActiveSprite,
