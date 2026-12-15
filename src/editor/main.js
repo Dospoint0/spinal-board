@@ -788,6 +788,10 @@ window.__spineViewer = {
   get player() {
     return getActivePlayer();
   },
+  // Tests reach runtime-only SceneController methods (B-052, B-059–B-061) here.
+  get scene() {
+    return scene;
+  },
   get players() {
     return [...scene.sprites.values()].map((s) => s.model);
   },

@@ -5,7 +5,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Public interface (other modules may call only these)
 - Bundle entry `main.js` (dist/editor/editor.js, loaded by `index.html` and `editor.html`)
-- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility `setRotation(id, degrees)` for B-031a and `setBlendMode(id, mode)` for B-032a, `setGrade`/`setHaze`/`setShadow(id, settings)` for B-034a–B-036a, `backdropColourAround(id)` / `autoMatch(id)` for B-037; `background.setAdjust(adjust)` / `background.state` for B-033a; their panel controls exist since Phase 3; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
+- Browser test hook `window.__spineViewer` (`scene`: the editor's `SceneController`, for runtime-only methods in tests; `elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility `setRotation(id, degrees)` for B-031a and `setBlendMode(id, mode)` for B-032a, `setGrade`/`setHaze`/`setShadow(id, settings)` for B-034a–B-036a, `backdropColourAround(id)` / `autoMatch(id)` for B-037; `background.setAdjust(adjust)` / `background.state` for B-033a; their panel controls exist since Phase 3; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
 
 ## Files
 | File | Holds |

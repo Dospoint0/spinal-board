@@ -19,6 +19,8 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/library.spec.js`, `e2e/browser.spec.js`, `e2e/content-folder.spec.js` | Scanner (incl. companions add no cards/variants and variants carry `companion` URLs), picker, browser folder access and local-server library behavior |
 | `e2e/companion-format.spec.js`, `e2e/companion.spec.js` | `.spinal.json` byte validation and decoding; delayed and stale arrival statuses, unchanged editor text, and offline packages that preserve usable companions and report omissions |
 | `e2e/click-actions.spec.js` | B-009 click routing through companions in editor Preview (Edit mode presses nothing) and an offline export: hitbox and default actions, ignored re-click, endIdle, legacy fallback for no companion and looping actions |
+| `e2e/spine-edits.spec.js` | B-052 per-sprite `spineEdits` (replace the file companion for one sprite: slot defaults, hitboxes, clicks; save/reload, setter validation, offline export) and B-061 `spriteForPress` for a hitbox outside the artwork |
+| `e2e/group-flags.spec.js` | B-057/B-059/B-060 runtime layer and category hidden/locked (saved, element flags kept), editor-only view-only, effective lock refusing rotation, exported wallpaper still drawing hidden groups |
 | `e2e/zoom.spec.js` | View-only stage zoom: field, Fit, Ctrl keys, Ctrl+wheel around the pointer, preview, scene reset, unchanged scene file, drag and overlay alignment at 50%/200% |
 | `e2e/bubbles.spec.js` | Speech bubbles in the editor and offline wallpaper, including layout size and placement-drag distance at 200% stage zoom |
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |

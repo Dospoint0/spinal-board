@@ -15,6 +15,8 @@
  *     _setStatus   internal: forward one status object to onStatus
  *     _loadTextures   internal: load Spine atlas page textures
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
+ *     effectiveCompanion / setCompanionOverride / _applyCompanionParts
+ *                  scene per-sprite edits (B-052) replacing the file companion; its default mask
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
  *     playSpineAction / spineActionActive / stopSpineAction   finite action playback (preview and clicks)
@@ -24,7 +26,7 @@
  *     rotation / setRotation / setMirror   orient the model around its own centre
  *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
  *     boneStageTransform / boneScreenOffset   current bone affine / offset from setup pose
- *     spineActionAtPoint   resolve a hitbox action, then the artwork default
+ *     companionHitboxAt / spineActionAtPoint   hitbox at a stage point / its action, then the artwork default
  *     hitTest / _pointInSkeleton   tight test of a stage / world point against visible artwork
  *     slotsAtPoint / slotsInRect   visible slot names at a stage point / overlapping a stage rect, top first
  *     slotBone     name of the bone a slot is attached to
@@ -238,6 +240,8 @@ export class SpineModel {
     this._outline = null;
     /** Decoded companion of the loaded Spine variant (see `companion`). */
     this._companion = null;
+    /** Scene-owned per-sprite companion (B-052) that replaces `_companion`; survives reloads. */
+    this._companionOverride = null;
 
     this._loadToken = 0;
     this.loadId = 0;
@@ -264,6 +268,35 @@ export class SpineModel {
    */
   get companion() {
     return this._companion;
+  }
+
+  /**
+   * In:   none.
+   * Out:  the companion this model acts on: the scene's per-sprite edit when set,
+   *       else the loaded file companion (`companion`), else null.
+   * Why:  B-052: edits made in the configurer live per sprite in the scene;
+   *       `companion` keeps meaning "the file" for the configurer.
+   */
+  get effectiveCompanion() {
+    return this._companionOverride ?? this._companion;
+  }
+
+  /**
+   * In:   companion (a decoded, frozen v1 companion) or null to fall back to the file.
+   * Out:  none.
+   * Why:  the scene owns the override; the model re-applies its default part mask
+   *       now and after every (re)load, unless a configurer draft mask is installed.
+   */
+  setCompanionOverride(companion) {
+    this._companionOverride = companion ?? null;
+    if (!this._hasSpineDraftParts) this._applyCompanionParts();
+  }
+
+  /** In: none. Out: none; asset-hidden parts := the effective companion's default mask.
+   * Why: one place sets slot defaults from whichever companion is in effect. */
+  _applyCompanionParts() {
+    this._assetHiddenParts = new Set(this.effectiveCompanion?.parts.hidden ?? []);
+    this._resolveHiddenSlots();
   }
 
   /**
@@ -329,7 +362,7 @@ export class SpineModel {
       this.state.timeScale = this.speed;
       this.animationNames = data.animations.map((a) => a.name);
       this.camera = new runtime.OrthoCamera(1, 1);
-      this._resolveHiddenSlots();
+      this._applyCompanionParts(); // scene override now; the file companion arrives below
 
       this._computeBounds();
 
@@ -357,10 +390,7 @@ export class SpineModel {
       companionJob?.then((result) => {
         if (token !== this._loadToken) return;
         this._companion = result.companion;
-        if (!this._hasSpineDraftParts && this._companion) {
-          this._assetHiddenParts = new Set(this._companion.parts.hidden);
-          this._resolveHiddenSlots();
-        }
+        if (!this._hasSpineDraftParts && this._companion) this._applyCompanionParts();
         this._setStatus(companionStatus(loaded, result)); // B-041 arrival signal
       });
     } catch (err) {
@@ -1304,12 +1334,21 @@ export class SpineModel {
   }
 
   /** In: stage point and canvas size in CSS px, plus an optional companion draft.
+   * Out: the first hitbox on an active bone containing the point, or null (also when hidden).
+   * Why: B-061 click routing must find hitboxes outside the visible artwork. */
+  companionHitboxAt(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
+    if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion?.hitboxes.length) return null;
+    const point = this.screenToWorld(x, y, canvasW, canvasH);
+    return hitboxAtPoint(companion.hitboxes, (name) => this.skeleton.findBone(name), point);
+  }
+
+  /** In: stage point and canvas size in CSS px, plus an optional companion draft
+   *   (default: `effectiveCompanion`).
    * Out: matched hitbox action (including an empty action), artwork default, or null.
    * Why: authored hitboxes can extend outside the visible attachment geometry. */
-  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.companion) {
+  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
     if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
-    const point = this.screenToWorld(x, y, canvasW, canvasH);
-    const hitbox = hitboxAtPoint(companion.hitboxes, (name) => this.skeleton.findBone(name), point);
+    const hitbox = this.companionHitboxAt(x, y, canvasW, canvasH, companion);
     if (hitbox) return hitbox.action ?? null;
     return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
   }

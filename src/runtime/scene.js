@@ -23,6 +23,8 @@ import { assetUrl } from "./asset-source.js";
  * Events emitted (subscribe with `on`): status, animationsChanged,
  * settingsApplied, spriteAdded, spriteRemoved, activeChanged, audioReady,
  * editsReset, bgChanged, layersChanged, bubbleMoved, elementFlagsChanged.
+ * `elementFlagsChanged` passes the sprite, or null when a group flag (layer,
+ * category) or the view-only target changed (refresh every element).
  * `status` passes (sprite, { code, ...data }); error statuses carry an
  * `errorCode` with data, not an editor-formatted message.
  *
@@ -37,9 +39,10 @@ import { assetUrl } from "./asset-source.js";
  *   SceneController               the scene runtime (sections below)
  *     on / off / emit                         events
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
- *       spriteAtPoint                         sprite access
+ *       spriteAtPoint, spriteForPress         sprite access / click target (B-061)
  *     addSprite, removeSprite, activateSprite, loadSprite   manage sprites and relay load statuses
  *     getSpriteImageEdits, setSpriteImageEdits, _pngCharacter   still-PNG edits
+ *     getSpriteSpineEdits, setSpriteSpineEdits, _applySpineEdits   per-sprite Spine edits (B-052)
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
  *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (companion actions first)
@@ -52,6 +55,9 @@ import { assetUrl } from "./asset-source.js";
  *       applySpriteColor                      sprite appearance
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
+ *     isSpriteHidden, isSpriteLocked, setLayerHidden, setLayerLocked,
+ *       setCategoryHidden, setCategoryLocked, viewOnly, setViewOnly,
+ *       _groupFlagsChanged                    group flags and view-only (B-057/059/060)
  *     addLayer, renameLayer, removeLayer, reorderLayer, setSpriteLayer,
  *       _syncLayers                           layers
  *     serializeSprite, captureStage, applyZOrder, persistStage, restoreStage,
@@ -63,7 +69,7 @@ import { assetUrl } from "./asset-source.js";
  *       _clearBgVideo, persistBg, restoreBg, openBgDb, saveBgImage,
  *       loadBgImageBlob, deleteBgImage, applyBgImage
  *                                             background
- *     applyState, restoreSprites, relayout    whole-scene state
+ *     applyState, _restoreGroups, restoreSprites, relayout   whole-scene state
  *     renderOnce, canvasPixels, pixelSignature   diagnostics (tests, screenshots)
  */
 import { SpineModel, StageRenderer } from "./spine-player.js";
@@ -79,6 +85,11 @@ import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUnifor
 import { BackdropPainter } from "./backdrop-painter.js";
 import { sampleArea, backdropColourIn } from "./backdrop-sample.js";
 import { matchLook } from "./colour-match.js";
+import {
+  normaliseLayers, serialiseLayers, normaliseCategoryFlags, serialiseCategoryFlags,
+  normaliseViewOnly, effectiveHidden, effectiveLocked, SPRITE_CATEGORIES,
+} from "./group-flags.js";
+import { normaliseSpineEdits, serialiseSpineEdits } from "./sprite-spine-edits.js";
 
 export const MAX_SPRITES = 30;
 
@@ -162,6 +173,8 @@ const BG_DB_KEY = "current";
 
 // A sprite can swap characters in place; each list belongs to its own original source.
 const imageEditsBySprite = new WeakMap();
+// Per-sprite Spine edits (B-052), keyed like PNG edits: sprite -> Map(characterId -> companion).
+const spineEditsBySprite = new WeakMap();
 
 export class SceneController {
   /**
@@ -212,7 +225,12 @@ export class SceneController {
 
     // Layers: bottom→top stack. Every sprite belongs to one layer; within a
     // layer sprites follow the last-moved-on-top rule (see StageRenderer).
-    this.layers = [{ id: "layer-1", name: "Layer 1" }];
+    // Records are { id, name, hidden, locked } (group-flags.js).
+    this.layers = normaliseLayers(null);
+    /** Category group flags { media|models|overlays: { hidden, locked } } (group-flags.js). */
+    this.categoryFlags = normaliseCategoryFlags(null);
+    /** Editor-only "view only" target ({ layerId } | { category } | null); never saved. */
+    this._viewOnly = null;
 
     /** Perspective guides + auto-size settings of the current scene (owned
      *  and normalised by the editor's src/editor/guide-tools/perspective/ and src/guides/guide-settings.js). */
@@ -282,6 +300,22 @@ export class SceneController {
   spriteAtPoint(x, y) {
     const model = this.stageRenderer.hitTest(x, y);
     return model ? this.findSpriteByModel(model) : null;
+  }
+
+  /**
+   * In:   canvas-relative CSS-pixel point.
+   * Out:  the topmost sprite with an effective-companion hitbox (active bone) at the
+   *       point, else spriteAtPoint(x, y); hidden sprites are skipped like spriteAtPoint.
+   * Why:  B-061: hitboxes may reach outside the artwork; Preview and wallpaper clicks
+   *       use this, editor selection keeps spriteAtPoint. Clicks only (not per frame).
+   */
+  spriteForPress(x, y) {
+    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
+    const order = this.stageRenderer.drawOrder();
+    for (let i = order.length - 1; i >= 0; i--) {
+      if (order[i].companionHitboxAt(x, y, w, h)) return this.findSpriteByModel(order[i]);
+    }
+    return this.spriteAtPoint(x, y);
   }
 
   /* ------------------------------------------------------------------ *
@@ -394,6 +428,8 @@ export class SceneController {
       settings,
     };
     if (imageEdits) imageEditsBySprite.set(sprite, new Map([[characterId, imageEdits]]));
+    const spineEdits = kind === "spine" ? normaliseSpineEdits(settings?.spineEdits) : null;
+    if (spineEdits) spineEditsBySprite.set(sprite, new Map([[characterId, spineEdits]]));
     // Edit layout (position is a fraction of the canvas). Every sprite ends
     // up with an explicit x/y/fw/fh (the stage freezes a default centred fit
     // into fractions the first time it is laid out); sprites never auto
@@ -508,6 +544,8 @@ export class SceneController {
    * Out:  Promise resolved when loading ends; never rejects.
    * Why:  media and PNG replay go through the adapter, Spine through the variant
    *       entry; a missing variant reports status { code: "variantMissing" }.
+   *       Also refreshes `sprite.kind` (a Character swap may change it, and with
+   *       it the group-flag category) and installs the character's spineEdits.
    * Side effects: emits progress/errors and "animationsChanged" via the model callbacks.
    */
   async loadSprite(sprite) {
@@ -516,6 +554,12 @@ export class SceneController {
     // load a skeleton via the character's variant entry.
     const character = this.charactersById.get(sprite.characterId);
     const kind = classifyCharacter(character);
+    if (sprite.kind !== kind) {
+      // A Character swap may change the kind (and so the category of group flags).
+      sprite.kind = kind;
+      this._applySpriteFlags(sprite);
+    }
+    this._applySpineEdits(sprite);
     if (kind !== "spine") {
       if (!character?.url) return;
       const imageEdits = imageEditsBySprite.get(sprite)?.get(sprite.characterId);
@@ -556,6 +600,45 @@ export class SceneController {
     const sprite = this.sprites.get(id);
     if (!this._pngCharacter(sprite)) return null;
     return normaliseEdits(imageEditsBySprite.get(sprite)?.get(sprite.characterId));
+  }
+
+  /** In: scene sprite id.
+   * Out: the sprite's frozen companion v1 edit for its current character, or null (none / not Spine).
+   * Why: B-052: configurer edits are stored per sprite and replace the file companion. */
+  getSpriteSpineEdits(id) {
+    const sprite = this.sprites.get(id);
+    if (!sprite || classifyCharacter(this.charactersById.get(sprite.characterId)) !== "spine") return null;
+    return spineEditsBySprite.get(sprite)?.get(sprite.characterId) ?? null;
+  }
+
+  /**
+   * In:   sprite id, companion v1 object (decodeCompanion / encodeCompanionBytes shape) or null to clear.
+   * Out:  true when accepted (also when unchanged); false for unknown / non-Spine sprites or an invalid companion.
+   * Why:  B-052: the edit replaces the file companion for this sprite only (slot defaults,
+   *       hitboxes, actions) in the editor and in wallpapers; saving to the file is separate.
+   * Side effects: on change, installs it on the model, emits settingsApplied and persists.
+   */
+  setSpriteSpineEdits(id, companion) {
+    const sprite = this.sprites.get(id);
+    if (!sprite || classifyCharacter(this.charactersById.get(sprite.characterId)) !== "spine") return false;
+    const next = companion === null ? null : normaliseSpineEdits(companion);
+    if (companion !== null && !next) return false;
+    const current = this.getSpriteSpineEdits(id);
+    if (JSON.stringify(current) === JSON.stringify(next)) return true;
+    let byCharacter = spineEditsBySprite.get(sprite);
+    if (!byCharacter) spineEditsBySprite.set(sprite, byCharacter = new Map());
+    if (next) byCharacter.set(sprite.characterId, next);
+    else byCharacter.delete(sprite.characterId);
+    this._applySpineEdits(sprite);
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: sprite record. Out: none; installs its current character's edit (or none) on the model.
+   * Why: the model keeps the override across reloads and variant swaps; Character swaps change it. */
+  _applySpineEdits(sprite) {
+    sprite.model.setCompanionOverride(this.getSpriteSpineEdits(sprite.id));
   }
 
   /** In: sprite id, v1 edit list, optional { allowFallback } only for restoring imported edits.
@@ -758,7 +841,7 @@ export class SceneController {
    * Why: only a resolved, non-looping action replaces today's click behaviour. */
   _clickAction(sprite, x, y) {
     const model = sprite.model;
-    if (!model.companion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    if (!model.effectiveCompanion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
     const action = model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
     // PROVISIONAL: depends on set-level loop decision (Step.loop is per step in v1).
     if (!action || action.steps.some((step) => step.loop === true)) return null;
@@ -922,11 +1005,11 @@ export class SceneController {
   }
 
   /** In: sprite ID and finite clockwise degrees. Out: true if the angle changed.
-   * Why: one edit entry point enforces the sprite lock and persists the transform.
+   * Why: one edit entry point enforces the effective lock (sprite, layer, category) and persists the transform.
    * Side effects: emits settingsApplied and persists on change. */
   setSpriteRotation(spriteId, degrees) {
     const sprite = this.sprites.get(spriteId);
-    if (!sprite || sprite.locked || !sprite.model.setRotation(degrees)) return false;
+    if (!sprite || this.isSpriteLocked(sprite) || !sprite.model.setRotation(degrees)) return false;
     this.emit("settingsApplied", sprite);
     this.persistStage();
     return true;
@@ -1121,10 +1204,96 @@ export class SceneController {
    * Out:  none; sets model.hidden and the model's hidden parts.
    * Why:  flags only change what is drawn when applyHidden is on; the model
    *       keeps the part names and re-applies them after every (re)load.
+   *       model.hidden caches the effective hidden state, so the frame loop
+   *       still checks one boolean (re-run whenever a group flag changes).
    */
   _applySpriteFlags(sprite) {
-    sprite.model.hidden = this.applyHidden && sprite.hidden;
+    sprite.model.hidden = this.applyHidden && this.isSpriteHidden(sprite);
     sprite.model.setHiddenParts(this.applyHidden ? sprite.hiddenParts : []);
+  }
+
+  /** In: sprite record. Out: true if it, its layer or its category is hidden, or it is outside viewOnly.
+   * Why: B-059/B-060 effective visibility; applies to drawing only with applyHidden (wallpapers draw all). */
+  isSpriteHidden(sprite) {
+    return effectiveHidden(sprite, this.layers.find((l) => l.id === sprite.layer), this.categoryFlags, this._viewOnly);
+  }
+
+  /** In: sprite record. Out: true if it, its layer or its category is locked.
+   * Why: B-059/B-060 effective lock for the editor and runtime edit refusals. */
+  isSpriteLocked(sprite) {
+    return effectiveLocked(sprite, this.layers.find((l) => l.id === sprite.layer), this.categoryFlags);
+  }
+
+  /** In: layer id, hidden (bool). Out: true if the flag changed.
+   * Why: group visibility is separate from element flags, which come back when it turns off.
+   * Side effects: emits elementFlagsChanged(null); persists. */
+  setLayerHidden(layerId, hidden) {
+    const layer = this.layers.find((l) => l.id === layerId);
+    if (!layer || layer.hidden === !!hidden) return false;
+    layer.hidden = !!hidden;
+    this._groupFlagsChanged(true);
+    return true;
+  }
+
+  /** In: layer id, locked (bool). Out: true if the flag changed.
+   * Why: locks every element of the layer without touching their own flags.
+   * Side effects: emits elementFlagsChanged(null); persists. */
+  setLayerLocked(layerId, locked) {
+    const layer = this.layers.find((l) => l.id === layerId);
+    if (!layer || layer.locked === !!locked) return false;
+    layer.locked = !!locked;
+    this._groupFlagsChanged(true);
+    return true;
+  }
+
+  /** In: category ("media" | "models" | "overlays"), hidden (bool). Out: true if changed.
+   * Why: B-060 category visibility, separate from element flags.
+   * Side effects: emits elementFlagsChanged(null); persists. */
+  setCategoryHidden(category, hidden) {
+    const flags = SPRITE_CATEGORIES.includes(category) ? this.categoryFlags[category] : null;
+    if (!flags || flags.hidden === !!hidden) return false;
+    flags.hidden = !!hidden;
+    this._groupFlagsChanged(true);
+    return true;
+  }
+
+  /** In: category, locked (bool). Out: true if changed.
+   * Why: B-060 category lock, separate from element flags.
+   * Side effects: emits elementFlagsChanged(null); persists. */
+  setCategoryLocked(category, locked) {
+    const flags = SPRITE_CATEGORIES.includes(category) ? this.categoryFlags[category] : null;
+    if (!flags || flags.locked === !!locked) return false;
+    flags.locked = !!locked;
+    this._groupFlagsChanged(true);
+    return true;
+  }
+
+  /** In: none. Out: a copy of the view-only target ({ layerId } | { category }) or null.
+   * Why: the editor shows which group is soloed; the value is never saved. */
+  get viewOnly() {
+    return this._viewOnly ? { ...this._viewOnly } : null;
+  }
+
+  /** In: { layerId } (existing layer), { category }, or null to clear. Out: true if it changed.
+   * Why: B-057 editor-only "only" view: other sprites count as hidden (with applyHidden). Not saved.
+   *   Invalid targets are refused (false, nothing changes).
+   * Side effects: emits elementFlagsChanged(null); never persists. */
+  setViewOnly(target) {
+    const next = target === null ? null : normaliseViewOnly(target, this.layers);
+    if (target !== null && !next) return false;
+    if (JSON.stringify(next) === JSON.stringify(this._viewOnly)) return false;
+    this._viewOnly = next;
+    this._groupFlagsChanged(false);
+    return true;
+  }
+
+  /** In: persist (bool). Out: none.
+   * Why: a group flag or the view-only target affects many sprites; refresh every cached model.hidden.
+   * Side effects: emits elementFlagsChanged(null); persists when asked. */
+  _groupFlagsChanged(persist) {
+    for (const sprite of this.sprites.values()) this._applySpriteFlags(sprite);
+    this.emit("elementFlagsChanged", null);
+    if (persist) this.persistStage();
   }
 
   /* ------------------------------------------------------------------ *
@@ -1137,7 +1306,7 @@ export class SceneController {
     let n = 1;
     while (this.layers.some((l) => l.id === `layer-${n}`)) n++;
     const id = `layer-${n}`;
-    this.layers.push({ id, name });
+    this.layers.push({ id, name, hidden: false, locked: false });
     this._syncLayers();
     return id;
   }
@@ -1165,6 +1334,9 @@ export class SceneController {
         s.model.layer = fallback;
       }
     }
+    if (this._viewOnly?.layerId === id) this._viewOnly = null;
+    for (const s of this.sprites.values()) this._applySpriteFlags(s); // moved sprites take the fallback's flags
+    this.emit("elementFlagsChanged", null);
     this._syncLayers();
   }
 
@@ -1185,6 +1357,7 @@ export class SceneController {
     if (!sprite || !this.layers.some((l) => l.id === layerId)) return;
     sprite.layer = layerId;
     sprite.model.layer = layerId;
+    this._applySpriteFlags(sprite); // the new layer's group flags apply
     this._syncLayers();
   }
 
@@ -1211,10 +1384,12 @@ export class SceneController {
     const imageEdits = this._pngCharacter(s)
       ? normaliseSpriteImageEdits(imageEditsBySprite.get(s)?.get(s.characterId))
       : undefined;
+    const spineEdits = this.getSpriteSpineEdits(s.id);
     return {
       characterId: s.characterId,
       kind: s.kind,
       ...(imageEdits ? { imageEdits } : {}),
+      ...(spineEdits ? { spineEdits: serialiseSpineEdits(spineEdits) } : {}),
       variant: s.variant,
       animation: s.model.currentAnimation,
       clickAnimation: s.clickAnimation,
@@ -1254,9 +1429,11 @@ export class SceneController {
   /** Snapshot the whole stage setup (characters, variants, animations, ...). */
   captureStage() {
     const active = this.getActiveSprite();
+    const categoryFlags = serialiseCategoryFlags(this.categoryFlags);
     return {
       active: active ? active.characterId : null,
-      layers: this.layers.map((l) => ({ id: l.id, name: l.name })),
+      layers: serialiseLayers(this.layers),
+      ...(categoryFlags ? { categoryFlags } : {}),
       sprites: [...this.sprites.values()].map((s) => this.serializeSprite(s)),
       // Z-order as character ids, bottom to top (topmost last).
       zOrder: this.stageRenderer
@@ -1356,15 +1533,7 @@ export class SceneController {
 
     if (typeof saved.audioVolume === "number") this.audioVolume = saved.audioVolume;
 
-    // Layers: saved list, else a single default layer (migration of old saves
-    // that only had a global z-order).
-    if (Array.isArray(saved.layers) && saved.layers.length) {
-      this.layers = saved.layers
-        .filter((l) => l && l.id)
-        .map((l) => ({ id: l.id, name: l.name || l.id }));
-    } else {
-      this.layers = [{ id: "layer-1", name: "Layer 1" }];
-    }
+    this._restoreGroups(saved);
 
     let added = false;
     for (const entry of saved.sprites) {
@@ -1678,16 +1847,22 @@ export class SceneController {
     // Global audio volume.
     this.audioVolume = typeof state.audioVolume === "number" ? state.audioVolume : 1;
 
-    // Layers (default to a single layer for states saved without layers).
-    if (Array.isArray(state.layers) && state.layers.length) {
-      this.layers = state.layers
-        .filter((l) => l && l.id)
-        .map((l) => ({ id: l.id, name: l.name || l.id }));
-    } else {
-      this.layers = [{ id: "layer-1", name: "Layer 1" }];
-    }
+    this._restoreGroups(state);
 
     return this.restoreSprites(state);
+  }
+
+  /** In: saved scene state. Out: none; sets layers (one default layer for old saves), category flags,
+   *   and clears the view-only target.
+   * Why: one restore path for boot and scene switches; viewOnly is editor-only and never carried over.
+   * Side effects: emits elementFlagsChanged(null) when a view-only target was cleared. */
+  _restoreGroups(state) {
+    this.layers = normaliseLayers(state.layers);
+    this.categoryFlags = normaliseCategoryFlags(state.categoryFlags);
+    if (this._viewOnly) {
+      this._viewOnly = null;
+      this.emit("elementFlagsChanged", null);
+    }
   }
 
   /** Populate an empty stage from a snapshot without changing its backdrop or layers. */
