@@ -38,3 +38,20 @@ From: owner, 2026-12-15 (B-058; collapse is view-only for now).
 ## Restart a running click action
 From: owner, 2026-12-15 (B-009; a click during an action currently does nothing).
 What: an option to let a repeated click restart the running action.
+
+## Top bar at narrow widths: alternatives to the overflow menu
+From: owner, 2026-12-15 ("overflow menu for now, add other possible options in the long-term changes menu").
+What: at ~1280 px the specified top bar does not fit. Alternatives to revisit: smaller buttons/icon-only buttons, two-row wrap, responsive breakpoints that move groups into the bottom strip.
+
+## Tabled: click priority between sprites (B-061)
+From: owner, 2026-12-15 (keep current, table for later).
+Current: a lower sprite's hitbox beats a higher sprite's artwork at the same point. Alternative: the topmost sprite with either a hitbox or artwork there gets the click.
+Start from: `spriteForPress` in `src/runtime/scene.js`.
+
+## Tabled: Spine edits on Character swap (B-052)
+From: owner, 2026-12-15 (keep, table for later).
+Current: edits are kept per character (swap away starts clean; swap back restores). Alternative: one edit set follows the sprite to the new character where it applies.
+
+## Explicit write grant for regular browsers on the local server
+From: owner, 2026-12-15 ("not until all current phases are complete").
+What: let a regular browser opened on `pnpm run serve` write files in place after an explicit grant; today the guarded writer is Electron-only.

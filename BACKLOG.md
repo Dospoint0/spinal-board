@@ -8,25 +8,25 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
-### Open for confirmation
+### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 - Layers panels (B-057–B-060): entering a hidden category keeps it hidden and sets no "only" view; a layer's "only" replaces the category's while that panel is open; the current panel isn't saved (starts on All; after a scene load the category eye shows "visible"); no swipe animation or wrap-around.
 - Phase 3 interaction details (see the Phase 3 entry under Done): backdrop drag rule, auto-match and the lock, rotate-zone size.
-- At 1280 px wide the top bar wraps into two rows (design input needed: the owner-specified top bar is about 1,500 px wide at the current button sizes).
 - Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
 - Configurer tools (B-047–B-051, simplest behaviour chosen): after a hitbox is drawn or cancelled, Draw hitboxes returns to the previous tool; a click outside the part box clears it and also picks; the box stays while panning/zooming and when switching tools; the first Escape clears the box, a second closes the editor's dialog; the animation-parts switch stays set across asset switches; touchpad pinch (Ctrl + wheel) doesn't zoom the preview; the tool buttons wrap in a narrow column (vertical layout would be a design choice).
-- Click priority (B-061): in Preview/wallpapers a lower sprite's hitbox wins over a higher sprite's artwork at the same point. Alternative: topmost sprite with either a hitbox or artwork there.
-- Per-sprite Spine edits (B-052) are kept per character, like PNG edits: after a Character swap the sprite starts without edits; swapping back restores them. Alternative: one edit set follows the sprite.
 - The Overlays category has no sprite kinds yet (bubbles become elements in B-056); its flags are stored but affect nothing.
 - Click routing (B-009): a click on a hitbox whose action is empty plays nothing and skips the old click behaviour (voice, bubble).
 - Shortcut help (B-055): hidden together with the bottom strip (H), so "?" shows nothing then; Scenes and help popovers can be open together.
-- Regular-browser local server writes: the guarded writer currently serves Electron (paired with the browser folder-access/ZIP fallback for websites and regular browsers). Should a regular browser opened on the local server also get a separate explicit grant flow, or keep that writer Electron-only?
+- B-056 implementation plan (owner asked to confirm understanding before building).
+
+### Answered 2026-12-15 (evening; DECISIONS 2026-12-15 "Loop flag format, …")
+B-009 loop flag: action-level `loop`, format v2, v1 dropped (B-065). Spine reset: pixel-styled "reset" button in the configurer menu (B-066). Top bar: overflow menu now, alternatives in LONG_TERM_GOALS (B-067). B-061 click priority and B-052 swap: keep current, alternatives tabled in LONG_TERM_GOALS. Local-server writer stays Electron-only (browser grant flow after all phases, LONG_TERM_GOALS). B-056 layout: configurer right side with collapsible menus; context-based right edit panel.
 
 All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). Deferred ideas live in `LONG_TERM_GOALS.md`.
 
 ### Asked and answered 2026-12-15 (triage of B-044–B-060)
 Answers are in DECISIONS 2026-12-15. Decided later the same day: B-056 per sprite (A), icons Pixelarticons (A), B-052 'copy beside the source' dropped, looping sets never block clicks. Still open: B-009 where the loop flag lives (owner asked for a fuller explanation).
 
-#### Design input needed: reset a sprite's Spine edits (B-052)
+#### Answered 2026-12-15 (B-066: pixel-styled reset button in the configurer menu): reset a sprite's Spine edits (B-052)
 Data available: the sprite's Spine edits (parts, hitboxes, actions) and the asset's file companion.
 Actions it must support: drop the sprite's edits so it uses the file again (the PNG tools already have a reset).
 States to cover: no edits, edits present, reset refused.
@@ -42,7 +42,7 @@ Context: element type marks become icons, and category panels get dot/icon indic
 | Ongoing | add `LIBRARIES.md` + CREDITS entry | none | none |
 | Main risk | style may differ from the fonts | glyphs don't fit the meanings | waits on the owner |
 
-#### Decision needed (B-009): where the "loop the set" flag lives in `.spinal.json`
+#### Decided 2026-12-15 (Option A, v1 dropped; B-065) (B-009): where the "loop the set" flag lives in `.spinal.json`
 Context: the owner said loop applies to the whole set, not to single animations. The v1 format stores `loop` on each step; the player refuses any action with a looping step. Also: a click during a running action does nothing, so a looping set would block clicks on that sprite until something else stops it.
 | | Option A: `loop` on the action, format v2 | Option B: keep v1, add an optional action `loop`; step `loop` becomes invalid | Option C: keep v1; a one-step action's step `loop` means "loop the set"; multi-step looping not offered |
 |---|---|---|---|
@@ -100,9 +100,32 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Next: B-063 PNG refresh after in-place save, B-062 live-page test hook, then B-056 bubbles as elements (Overlays panel). Waiting on the owner: B-009 loop flag location, Spine reset design input.
 
+### B-065: `.spinal.json` v2 — loop on the action (set), step loop removed
+From: owner decision 2026-12-15 (B-009 loop flag, Option A; "No need to continue supporting old version").
+Type: feature | Status: in-progress | Size: M
+Modules: `src/runtime/` (`companion-format.js` decoder/encoder, `scene.js` `_clickAction` and set playback), `src/viewer/` (action editor loop control), `scripts/` if it reads companions, bundled/fixture companions, tests.
+What: format version 2: Action = `{ loop, steps, endIdle }`; Step has no `loop`. v1 files are rejected with an issue code. A looping set repeats all steps and never reaches `endIdle`; clicks on a sprite whose running action is a looping set are not ignored (DECISIONS 2026-12-15). Removes the PROVISIONAL loop fallback in `_clickAction`.
+Done when: companion-format and click-actions specs cover v2 decode/encode, v1 rejection, looping set repeat and click-through; authored loop round-trips through save; full suite passes.
+Needs: nothing.
+
+### B-066: Reset a sprite's Spine edits from the configurer
+From: owner design input 2026-12-15 ("just a thematic (pixelized) "reset" button in the asset config (spine viewer) menu").
+Type: feature | Status: in-progress | Size: S
+Modules: `src/viewer/` (Spine configurer controls; path `onSpineEdits(null)`).
+Done when: the button drops the sprite's Spine edits so it uses the file again; covers no edits (disabled), edits present, reset refused; test added.
+Needs: nothing.
+
+### B-067: Top bar overflow menu at narrow widths
+From: owner design input 2026-12-15 ("overflow menu for now").
+Type: feature | Status: in-progress | Size: S
+Modules: `src/editor/chrome/`, `index.html`/`editor.html`, `style.css`.
+What: when the top bar doesn't fit on one row, buttons that don't fit move into an overflow menu instead of wrapping.
+Done when: at 1280 px the top bar is one row and every control stays reachable; editor-layout spec updated.
+Needs: nothing (exact overflow order/trigger look use existing pixel styles; details reported to the owner).
+
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
-Type: feature | Status: ready (after B-057 layers panels) | Size: L
+Type: feature | Status: needs-clarification (owner to confirm the implementation plan, 2026-12-15) | Size: L
 Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
 Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
