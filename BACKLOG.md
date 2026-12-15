@@ -9,7 +9,6 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
-- The Overlays category has no sprite kinds yet (bubbles become elements in B-056); its flags are stored but affect nothing.
 - B-065/B-066 choices: Loop is a checkbox before End idle; copy/paste and apply-to-all move steps only (each trigger keeps its Loop and End idle); a click interrupting a loop with no End idle returns to the scene animation; a refused reset reuses "Edit not applied"; standalone Reset drops the in-memory draft; right after an in-place save Reset stays enabled (harmless); a looping Play has no Stop.
 - B-067 behaviour: one Escape with Credits open from the menu closes both; the menu stays open after clicking a control in it; at narrow desktop widths Scenes itself moves into the menu (its popover opens over the menu); the Esc entry in the shortcut help doesn't mention the menu (user-facing text).
 
