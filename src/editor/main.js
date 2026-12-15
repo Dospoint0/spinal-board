@@ -614,7 +614,14 @@ const chrome = createChrome({
     previewHint: $("preview-hint"),
     panelToggle: $("panel-toggle"),
     panelOpen: $("panel-open"),
-    popovers: [scenesPanel, shortcutHelpPanel],
+    popovers: [scenesPanel, shortcutHelpPanel, $("top-bar-more-panel")],
+    topBarOverflow: {
+      bar: $("top-bar"),
+      wrap: $("top-bar-more-wrap"),
+      button: $("top-bar-more-btn"),
+      panel: $("top-bar-more-panel"),
+      list: $("top-bar-more-list"),
+    },
   },
 });
 
@@ -661,7 +668,8 @@ function wireEvents() {
 
 /** Keyboard shortcuts.
  *  (The list shown to users is ./shortcut-help/shortcuts.js; keep both in step.)
- *  - Esc: exit preview, else close the shortcut help if open, else close the picker.
+ *  - Esc: exit preview, else close the shortcut help or the top bar's overflow menu
+ *         if open, else close the picker.
  *  - F:   toggle preview (entering preview always leaves edit mode).
  *  - E:   toggle edit mode.
  *  - A:   open the picker in add/remove mode.
@@ -688,6 +696,7 @@ function onKeyDown(ev) {
       return;
     }
     if (shortcutHelp.close()) return;
+    if (chrome.closeTopBarOverflow()) return;
     libraryPicker.closePicker();
     return;
   }

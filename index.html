@@ -56,6 +56,15 @@
       <button id="theme-toggle" type="button" class="toggle-btn" title="Switch colour theme">Theme: crimson</button>
       <button id="sfx-toggle" type="button" class="toggle-btn sfx-toggle" aria-pressed="true" aria-label="Sound effects" title="Play pixel UI sound effects">♪</button>
       <button id="credits-btn" type="button" title="Asset and software credits">Credits</button>
+      <!-- B-067: overflow menu (src/editor/chrome/top-bar-overflow.js); the controls
+           that do not fit on one row move into the list, from the end inward.
+           PLACEHOLDER: not designed (trigger label/look, menu layout). -->
+      <div class="multiselect" id="top-bar-more-wrap" hidden>
+        <button id="top-bar-more-btn" type="button" aria-controls="top-bar-more-panel" title="More top-bar controls">More</button>
+        <div id="top-bar-more-panel" class="multiselect-panel hidden">
+          <div id="top-bar-more-list" class="multiselect-options"></div>
+        </div>
+      </div>
     </header>
 
     <div id="main-row">

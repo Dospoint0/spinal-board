@@ -1,17 +1,18 @@
 /**
  * chrome.js: entry of the editor's chrome sub-module; screen layouts and panel
- * tabs, preview, popover closing, the stage refit on resize, the status toast
- * and the site controls (theme, sound, credits, disclaimer).
+ * tabs, preview, popover closing, the stage refit on resize, the status toast,
+ * the top bar's overflow menu and the site controls (theme, sound, credits, disclaimer).
  *
  * INDEX
  *   createChrome        compose the chrome parts; return what main.js calls
  *   restorePanelState   restore layout tabs and start the status toast at boot (inside createChrome)
  *   initSiteControls    wire the sound toggle, credits, theme and disclaimer (inside createChrome)
- *   wireControls        panel buttons, outside-click closing, preview button (inside createChrome)
+ *   wireControls        panel buttons, outside-click closing, preview button, top-bar overflow (inside createChrome)
  *   wireStageResize     refit the stage and everything on it on resize (inside createChrome)
  */
 import { createLayoutTabs } from "./layout-tabs.js";
 import { createPreview } from "./preview.js";
+import { createTopBarOverflow } from "./top-bar-overflow.js";
 import { initStatusToast } from "./status-toast.js";
 import { initCredits, initDisclaimer, initSoundToggle, initTheme } from "./site-chrome.js";
 
@@ -20,15 +21,16 @@ import { initCredits, initDisclaimer, initSoundToggle, initTheme } from "./site-
  *     (../stage/), guideTools (../guide-tools/), inspector (../inspector/),
  *     picker (../picker/), sprites (../sprites/), viewZoom (../view-zoom/: applyView on preview);
  *     elements: { stage, statusEl, previewBtn, previewHint, panelToggle, panelOpen,
- *       popovers: the popover panels (scenes, shortcut help) closed by an outside click
- *       and on entering preview } }
- * Out: { setPreview, toggleAllUiParts, restorePanelState, initSiteControls,
- *   wireControls, wireStageResize }
+ *       popovers: the popover panels (scenes, shortcut help, top-bar overflow) closed by
+ *       an outside click and on entering preview,
+ *       topBarOverflow: { bar, wrap, button, panel, list } (see top-bar-overflow.js) } }
+ * Out: { setPreview, toggleAllUiParts, closeTopBarOverflow, restorePanelState,
+ *   initSiteControls, wireControls, wireStageResize }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
 export function createChrome(deps) {
   const ctx = { ...deps };
   const parts = {};
-  Object.assign(parts, createLayoutTabs(ctx), createPreview(ctx));
+  Object.assign(parts, createLayoutTabs(ctx), createPreview(ctx), createTopBarOverflow(ctx));
   const { scene, guideTools, stageInteraction, picker } = deps;
   const { stage, statusEl, previewBtn, popovers, panelToggle, panelOpen } = deps.elements;
 
@@ -53,7 +55,7 @@ export function createChrome(deps) {
 
   /** In: none (uses deps.elements).
    * Out: no return value; wires the panel close/open buttons, the document click that
-   *   closes open popovers, and the preview button.
+   *   closes open popovers, the preview button and the top bar's overflow menu (B-067).
    * Why: called from main.js's wireEvents where the panel listeners were added, so the
    *   document click listener keeps its place. */
   function wireControls() {
@@ -68,6 +70,7 @@ export function createChrome(deps) {
       }
     });
     previewBtn.addEventListener("click", () => parts.setPreview(!document.body.classList.contains("preview")));
+    parts.wireTopBarOverflow();
   }
 
   /** In: none.
@@ -91,6 +94,7 @@ export function createChrome(deps) {
   return {
     setPreview: parts.setPreview,
     toggleAllUiParts: parts.toggleAllUiParts,
+    closeTopBarOverflow: parts.closeTopBarOverflow,
     restorePanelState,
     initSiteControls,
     wireControls,

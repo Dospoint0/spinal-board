@@ -12,7 +12,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `global-setup.mjs` | Prepare the fixture library before the suite |
 | `fixtures/media/` | Small image, GIF and video samples |
 | `e2e/helpers.js` | Editor boot, stage diagnostics and interaction helpers shared by browser specs (`selectBackground`/`showBackgroundPanel` reach the background mode, B-039); `serveStatic` emulates a static site or unzipped wallpaper |
-| `e2e/editor-layout.spec.js` | B-039 layout: top-bar groups and order, one-row bottom strip (shortcut help at its right end), appearance panel modes and empty message, docked layers, aspect field in the guides panel, read-outs; B-045 ♪ sound toggle |
+| `e2e/editor-layout.spec.js` | B-039 layout: top-bar groups and order, one-row bottom strip (shortcut help at its right end), appearance panel modes and empty message, docked layers, aspect field in the guides panel, read-outs; B-045 ♪ sound toggle; B-067 top-bar overflow ("More" menu at 1280 px, Escape/outside click) |
 | `e2e/editor-controls.spec.js` | Scale slider/field (B-044: slider 10×, unlimited field, reload), +/- keys and resize handle past 5×, edit boxes, mirror (B-025), scene rename |
 | `e2e/shortcut-help.spec.js` | B-055 shortcut help popover: "?" key and button, typing guard, Escape and outside click, strip size |
 | `e2e/layers-elements.spec.js` | B-007: real layer-row controls, type icons, visibility and lock across reload, selection, layer moves, removal and the Edit entry point |
