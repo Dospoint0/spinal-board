@@ -167,11 +167,22 @@ for (const { characterId, outcome, issues, reason, supersede } of [
         expect(result.statuses.filter((value) => value.code === "loaded")).toEqual([first, first]);
         return;
       }
+      await page.locator("#asset-configurer-btn").click();
+      const configurer = page.locator("#asset-configurer-dialog");
+      await expect(configurer.locator("[data-viewer-status]")).toHaveText("loaded");
+      const add = configurer.locator("[data-viewer-action-add]");
+      await expect(add).toBeDisabled(); // don't seed an empty draft while declared source data is pending
       release();
       const final = { ...first, companion: outcome, companionIssues: issues, ...(reason && { companionReason: reason }) };
       await expect.poll(async () => (await read()).current).toEqual(final);
       expect((await read()).statuses.filter((value) => value.code === "loaded")).toEqual([first, final]);
       await expect(status).toHaveText(text);
+      await expect(add).toBeEnabled();
+      if (outcome === "loaded") {
+        await expect(configurer.locator("[data-viewer-action-animation]")).toHaveValue("jump");
+        await expect(configurer.locator('[data-viewer-spine-part="gun"]')).not.toBeChecked();
+      }
+      await page.locator("#asset-configurer-close").click();
     } finally {
       release();
       await request.post("/api/content", { data: { dir: "" } });

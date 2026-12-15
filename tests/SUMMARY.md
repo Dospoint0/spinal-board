@@ -21,8 +21,8 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
 | `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js`, `e2e/png-resize.spec.js` | DOM-free edit-list tests; real PNG tool submissions, reset and over-budget rejection; replay across import, reload and Character swaps; native resize edges and offline export |
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |
-| `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: file/folder open and drop, playback, tool order, PNG editing, preview transforms, background and no scene writes |
-| `e2e/asset-configurer.spec.js` | Embedded exact-variant preview, asset draft retention and isolation, tool order and unchanged scene state |
+| `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: open/drop, playback, tool order, PNG edits, Spine parts, hitbox drawing, action Play/clipboard and no scene writes |
+| `e2e/asset-configurer.spec.js` | Embedded exact-variant preview, PNG/Spine tool routing, tint/part/action draft retention and unchanged scene state |
 | `e2e/rotation.spec.js` | Sprite rotation pixels and hit-testing, mirror composition, lock/reset, saved scenes and offline export |
 | `e2e/scene-look.spec.js` | Per-sprite Scene look effects in the runtime: colour grade, depth haze and contact shadow maths/pixels, perspective-fed haze depth, save/reload/reset, offline export |
 | `e2e/backdrop-adjust.spec.js` | Backdrop image adjustments: normaliser, colour/placement, guides on image features, CSS↔WebGL match, reload/reset, offline export |

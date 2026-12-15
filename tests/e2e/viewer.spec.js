@@ -176,6 +176,75 @@ test("dropped Spine files (skeleton, atlas, texture) show the model", async ({ p
   expect(errors).toEqual([]);
 });
 
+test("Spine tools draw a bone-following hitbox and audition detached inline action steps", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  const inspection = () => page.evaluate(() => window.__spinalViewer.inspect().spine);
+  const slot = page.locator("[data-viewer-spine-part]").first();
+  const part = await slot.getAttribute("data-viewer-spine-part");
+  await slot.uncheck();
+  expect((await inspection()).draft.parts.hidden).toContain(part);
+
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  const bone = await field("bone").inputValue();
+  await field("kind").selectOption("rect");
+  await field("name").fill("Drawn region");
+  await field("draw").click();
+  const stage = await page.locator("[data-viewer-stage] canvas").boundingBox();
+  const x = stage.x + stage.width * 0.36;
+  const y = stage.y + stage.height * 0.36;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 90, y + 110);
+  await page.mouse.up();
+  const { id, shape } = (await inspection()).draft.hitboxes[0];
+  expect((await inspection()).draft.hitboxes[0]).toMatchObject({ id, bone, name: "Drawn region", shape: { type: "polygon" } });
+  const outline = page.locator(`[data-viewer-hitbox="${id}"]`);
+  await expect(outline).toHaveAttribute("transform", /^matrix\(/);
+  const projection = await outline.getAttribute("transform");
+  await page.locator("[data-viewer-rotation]").fill("32");
+  await expect(outline).not.toHaveAttribute("transform", projection);
+  expect((await inspection()).draft.hitboxes[0].shape).toEqual(shape);
+
+  const action = (name) => page.locator(`[data-viewer-action-${name}]`);
+  await expect(action("trigger")).toHaveValue(id);
+  await action("add").click();
+  await action("animation").selectOption("jump");
+  await action("speed").fill("10");
+  await action("speed").press("Tab");
+  await action("end-idle").selectOption("idle");
+  await action("play").click();
+  await expect(page.locator("[data-viewer-spine-status]")).toHaveText("Played");
+
+  await action("speed").fill("1");
+  await action("speed").press("Tab");
+  const region = await outline.boundingBox();
+  await page.mouse.click(region.x + region.width / 2, region.y + region.height / 2);
+  await expect(page.locator("[data-viewer-spine-status]")).toHaveText("Playing");
+  await expect(page.locator("[data-viewer-spine-status]")).toHaveText("Played");
+
+  await action("drag").click({ button: "right" }); // keep native menus on editable fields
+  await expect(action("menu")).toBeVisible();
+  await action("copy").click();
+  await action("trigger").selectOption("");
+  await action("steps").focus();
+  await action("steps").press("Control+v");
+  await expect(action("animation")).toHaveValue("jump");
+  await action("animation").selectOption("walk");
+  const { defaultAction, hitboxes } = (await inspection()).draft;
+  expect(defaultAction).toMatchObject({ endIdle: null, steps: [{ name: "walk" }] });
+  expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "jump" }] });
+  await action("drag").click({ button: "right" });
+  await action("apply-all").click();
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "walk" }] });
+  await action("add").click();
+  await action("step-type").nth(1).selectOption("bubble");
+  await action("drag").nth(1).press("ArrowUp");
+  expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
+  expect(errors).toEqual([]);
+});
+
 test("Open file and drop both show a single PNG", async ({ page }) => {
   const { errors } = await openViewer(page);
   const chooser = page.waitForEvent("filechooser");

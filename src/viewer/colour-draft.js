@@ -13,9 +13,6 @@ const DEFAULT_COLOUR = "#ffffff";
  * Out: { element, prepare, clear } for the Spine tint control.
  * Why: the draft survives close/reopen but cannot reach the owning scene or source files. */
 export function createColourDraft({ scene }) {
-  const defaults = new Map();
-  const named = new Map();
-  const byObject = new WeakMap();
   let active = null;
 
   // PLACEHOLDER: not designed (native colour input).
@@ -26,15 +23,12 @@ export function createColourDraft({ scene }) {
   element.append("Tint ", input);
   input.addEventListener("input", apply);
 
-  /** In: character entry, resolved variant ID, and optional host draft key for that asset/variant.
+  /** In: the active variant's shared draft record.
    * Out: tint string, ready for the runtime's first draw.
-   * Why: by default the library ID and exact variant identify a draft; standalone opens can use an ephemeral object key. */
-  function prepare(character, variant, draftKey) {
-    const objectKey = draftKey != null && (typeof draftKey === "object" || typeof draftKey === "function");
-    const drafts = draftKey == null ? defaults : objectKey ? byObject : named;
-    const key = draftKey ?? JSON.stringify([character.id, variant]);
-    active = { drafts, key };
-    input.value = drafts.get(key) ?? DEFAULT_COLOUR;
+   * Why: tint is draft data, not part of preview transforms or the wallpaper scene. */
+  function prepare(draft) {
+    active = draft;
+    input.value = draft.colour ?? DEFAULT_COLOUR;
     return input.value;
   }
 
@@ -44,9 +38,8 @@ export function createColourDraft({ scene }) {
   function apply() {
     const sprite = scene.getActiveSprite();
     if (!active || sprite?.kind !== "spine") return;
-    const { drafts, key } = active;
-    if (input.value === DEFAULT_COLOUR) drafts.delete(key);
-    else drafts.set(key, input.value);
+    if (input.value === DEFAULT_COLOUR) delete active.colour;
+    else active.colour = input.value;
     sprite.tint = input.value;
     scene.applySpriteColor(sprite);
   }

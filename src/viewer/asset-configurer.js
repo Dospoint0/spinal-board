@@ -12,6 +12,7 @@
  *   previewVariant          resolve an exact variant without silent fallback
  */
 import { defaultVariant, SceneController } from "../runtime/scene.js";
+import { createAssetDrafts } from "./asset-drafts.js";
 import { createBackgroundToggle } from "./background-toggle.js";
 import { createPreviewTools } from "./preview-tools.js";
 import { createPreviewTransform } from "./preview-transform.js";
@@ -29,7 +30,8 @@ export function createAssetConfigurer({ host }) {
   host.appendChild(root);
 
   const scene = new SceneController(canvas, stage, [], { persist: false, audioNoDb: true });
-  const previewTools = createPreviewTools({ tools, scene });
+  const getDraft = createAssetDrafts();
+  const previewTools = createPreviewTools({ tools, scene, stage, canvas });
   const transform = createPreviewTransform({ bar, scene });
   const background = createBackgroundToggle({ bar, scene });
   let missingVariant = false;
@@ -102,9 +104,10 @@ export function createAssetConfigurer({ host }) {
       if (missingVariant) status.value = "variantMissing";
       return null;
     }
-    const tint = character.variants ? previewTools.prepareColour(character, variant, draftKey) : undefined;
+    const draft = character.variants ? getDraft(character, variant, draftKey ?? undefined) : null;
+    const tint = draft ? previewTools.prepareColour(draft) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
-    previewTools.show(sprite, character.url, onImageEdits);
+    previewTools.show(sprite, character.url, draft, onImageEdits, !!character.variants?.[variant]?.companion);
     transform.enable(sprite != null);
     return sprite;
   }
@@ -137,6 +140,7 @@ export function createAssetConfigurer({ host }) {
       rotation: model?.rotation ?? 0,
       colour: sprite?.kind === "spine" ? sprite.tint : null,
       png: previewTools.inspectPng(),
+      spine: previewTools.inspectSpine(),
       background: background.value(),
     };
   }

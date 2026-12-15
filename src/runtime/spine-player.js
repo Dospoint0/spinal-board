@@ -16,9 +16,16 @@
  *     _loadTextures   internal: load Spine atlas page textures
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
+ *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
+ *     playSpineAction / stopSpineAction   finite playback preview
+ *     update / _applySpinePose / setAnimation / togglePause / restart / setLoop / setSpeed   playback controls
+ *     startClickAnimation / stopClickAnimation   legacy hold-to-play controls
  *     layout / layoutPinned / _placeCamera   place the body on screen
  *     rotation / setRotation / setMirror   orient the model around its own centre
  *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
+ *     boneStageTransform / boneScreenOffset   current bone affine / offset from setup pose
+ *     spineActionAtPoint   resolve a hitbox action, then the artwork default
+ *     _disposeModel / dispose   discard asset state and invalidate pending loads
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
  *     _initGL   internal: initialize thumbnail WebGL or throw
@@ -63,6 +70,8 @@ import { parseGIF, decompressFrames } from "gifuct-js";
 import { Live2DModel } from "./live2d.js";
 import { isPngAsset, replayPngEdits } from "./png-replay.js";
 import { loadCompanion, companionStatus } from "./companion-load.js";
+import { hitboxAtPoint, projectBoneToStage } from "./companion-hitboxes.js";
+import { previewAction, SpineAction } from "./spine-action.js";
 import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.js";
 import { BlendCompositor } from "./blend-compositor.js";
 import { StageBackdrop } from "./stage-backdrop.js";
@@ -176,6 +185,8 @@ function atlasTextPma(atlasText) {
 }
 
 export class SpineModel {
+  /** In: none. Out: unloaded model with separate scene and asset state.
+   * Why: the stage can reuse one model across asset loads without losing scene flags. */
   constructor() {
     /** Raw WebGL context (set by the owner before load()). */
     this.gl = null;
@@ -226,8 +237,11 @@ export class SpineModel {
     /** Part names (Spine slot names / Live2D part ids) not drawn or
      *  hit-tested; kept across reloads, unknown names are ignored. */
     this.hiddenParts = new Set();
-    /** Spine slots resolved from hiddenParts for the loaded skeleton, and a
-     *  same-length scratch array holding their attachments during draw. */
+    this._assetHiddenParts = new Set();
+    this._hasSpineDraftParts = false;
+    this._spineAction = null;
+    /** Union of asset-hidden and scene-hidden slots, and same-length scratch
+     *  storage for their attachments during draw. */
     this._hiddenSlots = [];
     this._hiddenStash = [];
     /** Decoded companion of the loaded Spine variant (see `companion`). */
@@ -266,12 +280,13 @@ export class SpineModel {
    *       objects: loading/parsingSkeleton/loaded (kind "spine") or typed error.
    *       The optional companion is fetched in parallel and set on `companion`
    *       after "loaded" (never delays it); then "loaded" is re-emitted with
-   *       the companion outcome fields (companion-load.js `companionStatus`).
+   *       the companion outcome fields and applying any default part mask.
    * Why:  one SpineModel is reused across variant/character changes, so a
    *       reload re-resolves the kept hidden parts against the new skeleton.
-   * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
+   * Side effects / errors: cancels Play and replaces the model; rejects on fetch/parse errors.
    */
   async load(entry) {
+    this.stopSpineAction();
     const token = ++this._loadToken;
     this._setStatus({ code: "loading", kind: "spine" });
     const companionJob = typeof entry?.companion === "string" ? loadCompanion(entry.companion) : null;
@@ -350,6 +365,10 @@ export class SpineModel {
       companionJob?.then((result) => {
         if (token !== this._loadToken) return;
         this._companion = result.companion;
+        if (!this._hasSpineDraftParts && this._companion) {
+          this._assetHiddenParts = new Set(this._companion.parts.hidden);
+          this._resolveHiddenSlots();
+        }
         this._setStatus(companionStatus(loaded, result)); // B-041 arrival signal
       });
     } catch (err) {
@@ -846,16 +865,38 @@ export class SpineModel {
     if (this.kind === "live2d") this.live2d?.setHiddenParts(this.hiddenParts);
   }
 
+  /** In: draft list of hidden part names. Out: true when installed on loaded Spine.
+   * Why: preview replaces asset defaults without changing scene visibility or the file. */
+  setSpineDraftParts(names) {
+    if (this.kind !== "spine" || !this.skeleton || !Array.isArray(names)) return false;
+    const requested = new Set(names);
+    this._assetHiddenParts = new Set(this.partNames.filter((name) => requested.has(name)));
+    this._hasSpineDraftParts = true;
+    this._resolveHiddenSlots();
+    return true;
+  }
+
+  /** In: names to show and hide from a validated action step. Out: none.
+   * Why: actions only change asset visibility; they cannot reveal scene-hidden slots. */
+  _applySpineActionParts(show, hide) {
+    const names = this._assetHiddenParts;
+    const slots = this.skeleton;
+    for (const name of show) names.delete(name);
+    for (const name of hide) if (slots.findSlot(name)) names.add(name);
+    this._resolveHiddenSlots();
+  }
+
   /**
-   * In:   none (uses hiddenParts and the loaded skeleton).
+   * In:   none (uses both visibility sources and the loaded skeleton).
    * Out:  none; refills _hiddenSlots and sizes the _hiddenStash scratch array.
    * Why:  draw() must not search slots by name or allocate every frame.
    */
   _resolveHiddenSlots() {
-    const names = this.hiddenParts;
+    const scene = this.hiddenParts;
+    const asset = this._assetHiddenParts;
     this._hiddenSlots =
-      this.kind === "spine" && this.skeleton && names.size
-        ? this.skeleton.slots.filter((slot) => names.has(slot.data.name))
+      this.kind === "spine" && this.skeleton && (scene.size || asset.size)
+        ? this.skeleton.slots.filter(({ data }) => scene.has(data.name) || asset.has(data.name))
         : [];
     this._hiddenStash = new Array(this._hiddenSlots.length).fill(null);
   }
@@ -874,6 +915,16 @@ export class SpineModel {
     return this._turn ? rotateStagePoint(x, y, cw, ch, placed, this._turn, 1) : { x, y };
   }
 
+  /** In: bone name and canvas width/height in CSS px.
+   * Out: bone-local → stage affine transform, or null without a valid bone and layout.
+   * Why: hitbox overlays must follow the same current pose and camera as the sprite. */
+  boneStageTransform(name, canvasW, canvasH) {
+    if (this.kind !== "spine" || typeof name !== "string" || !name) return null;
+    if (!Number.isFinite(canvasW) || !Number.isFinite(canvasH) || canvasW <= 0 || canvasH <= 0) return null;
+    const bone = this.skeleton?.findBone(name);
+    return projectBoneToStage(bone, (x, y) => this.worldToScreen(x, y, canvasW, canvasH));
+  }
+
   /** How far (CSS px) a bone has moved on screen from its setup pose. */
   boneScreenOffset(name, canvasW, canvasH) {
     if (this.kind !== "spine" || !name) return null;
@@ -885,14 +936,22 @@ export class SpineModel {
     return now && then ? { x: now.x - then.x, y: now.y - then.y } : null;
   }
 
-  /** Advance the animation state (spine only — GIFs advance on wall clock,
-   *  Live2D advances its own motion manager). */
+  /** In: stage frame delta in seconds. Out: none; applies the current pose.
+   * Why: advance the Spine action on the same clock as its animation (GIFs use
+   * wall time, Live2D advances its own motion manager). */
   update(delta) {
     if (this.kind === "live2d") {
       this.live2d?.update(delta);
       return;
     }
-    if (!this.state || !this.skeleton || this.paused || !this.playing) return;
+    if (!this.state || !this.skeleton || ((this.paused || !this.playing) && !this._spineAction?.track)) return;
+    this._applySpinePose(delta);
+    this._spineAction?.update();
+  }
+
+  /** In: delta in seconds. Out: updates the loaded Spine pose.
+   * Why: a cancelled or completed action must restore the pose even while paused. */
+  _applySpinePose(delta) {
     this.state.update(delta);
     this.state.apply(this.skeleton);
     // 4.2 physics constraints advance on the skeleton's own clock; older
@@ -1087,6 +1146,27 @@ export class SpineModel {
    * Playback controls
    * ------------------------------------------------------------------ */
 
+  /** In: action draft and optional bubble callback. Out: Promise<boolean>.
+   * Why: preview executes independently from configured playback and rejects overlapping Plays. */
+  playSpineAction(raw, showBubble) {
+    if (this.kind !== "spine" || !this.state || this._spineAction || this._clickActive) return Promise.resolve(false);
+    const action = previewAction(raw, this.animationNames);
+    if (!action) return Promise.resolve(false);
+    const run = this._spineAction = new SpineAction(this, action, showBubble);
+    run.advance();
+    return run.promise;
+  }
+
+  /** In: none. Out: true if a running action was cancelled.
+   * Why: a manual playback change must stop the preview before changing the main track. */
+  stopSpineAction() {
+    if (!this._spineAction) return false;
+    this._spineAction.finish(false);
+    return true;
+  }
+
+  /** In: animation name and optional loop flag. Out: true if selected.
+   * Why: explicit selection replaces the current animation and any preview. */
   setAnimation(name, loop = this.loop) {
     if (this.kind === "live2d") {
       if (!this.live2d || !this.live2d.animNames.includes(name)) return false;
@@ -1097,6 +1177,7 @@ export class SpineModel {
       return true;
     }
     if (!this.state || !this.animationNames.includes(name)) return false;
+    this.stopSpineAction();
     this.currentAnimation = name;
     this.loop = loop;
     this._clickActive = false;
@@ -1106,6 +1187,8 @@ export class SpineModel {
     return true;
   }
 
+  /** In: none. Out: the new paused flag, or false without an animation state.
+   * Why: pause is a main playback control, not a way to stall a temporary action. */
   togglePause() {
     if (this.kind === "live2d") {
       if (!this.live2d) return false;
@@ -1114,11 +1197,14 @@ export class SpineModel {
       return this.paused;
     }
     if (!this.state) return false;
+    this.stopSpineAction();
     this.paused = !this.paused;
     if (!this.paused && this.currentAnimation) this.playing = true;
     return this.paused;
   }
 
+  /** In: none. Out: true if the configured animation restarted.
+   * Why: replay from its first frame instead of a temporary action pose. */
   restart() {
     if (this.kind === "live2d") {
       if (!this.live2d) return false;
@@ -1131,6 +1217,7 @@ export class SpineModel {
       return ok;
     }
     if (!this.state || !this.currentAnimation) return false;
+    this.stopSpineAction();
     this._clickActive = false;
     this.state.setAnimation(0, this.currentAnimation, this.loop);
     this.playing = true;
@@ -1138,18 +1225,23 @@ export class SpineModel {
     return true;
   }
 
+  /** In: loop flag. Out: none. Why: update normal playback, not an action step. */
   setLoop(loop) {
+    this.stopSpineAction();
     this.loop = !!loop;
     const track = this.state?.tracks[0];
     if (track) track.loop = this.loop;
   }
 
+  /** In: playback speed. Out: none. Why: update normal playback, not an action step. */
   setSpeed(speed) {
+    this.stopSpineAction();
     this.speed = Number(speed);
     if (this.state) this.state.timeScale = this.speed;
   }
 
-  /** Loop a "click" animation while held; main animation resumes on stop. */
+  /** In: held animation name. Out: true when accepted.
+   * Why: legacy hold-to-play owns its track until release; it takes over any preview. */
   startClickAnimation(name) {
     if (this.kind === "live2d") {
       if (!this.live2d || !this.live2d.animNames.includes(name)) return false;
@@ -1160,6 +1252,7 @@ export class SpineModel {
     }
     if (!this.state || !this.currentAnimation) return false;
     if (!this.animationNames.includes(name)) return false;
+    this.stopSpineAction();
     if (name === this.currentAnimation) return true;
     this._clickActive = true;
     this.state.setAnimation(0, name, true);
@@ -1210,6 +1303,17 @@ export class SpineModel {
     const w = this.screenToWorld(x, y, canvasW, canvasH);
     if (!w) return false;
     return this._pointInSkeleton(w.x, w.y);
+  }
+
+  /** In: stage point and canvas size in CSS px, plus an optional companion draft.
+   * Out: matched hitbox action (including an empty action), artwork default, or null.
+   * Why: authored hitboxes can extend outside the visible attachment geometry. */
+  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.companion) {
+    if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
+    const point = this.screenToWorld(x, y, canvasW, canvasH);
+    const hitbox = hitboxAtPoint(companion.hitboxes, (name) => this.skeleton.findBone(name), point);
+    if (hitbox) return hitbox.action ?? null;
+    return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
   }
 
   /** In: stage point and canvas size in CSS px.
@@ -1279,13 +1383,15 @@ export class SpineModel {
 
   /**
    * In:   none.
-   * Out:  none; frees the loaded asset and resets playback state.
-   * Why:  called before every load; `hidden` and `hiddenParts` are kept
-   *       because they belong to the scene, only the resolved slots go. The
-   *       companion belongs to the asset, so it goes too.
+   * Out:  none; frees the loaded asset, its companion state and active playback.
+   * Why:  `hidden` and `hiddenParts` belong to the scene, so only asset-specific
+   *       visibility is discarded; scene names are re-resolved on reload.
    */
   _disposeModel() {
+    this._spineAction?.finish(false, false);
     this._companion = null;
+    this._assetHiddenParts.clear();
+    this._hasSpineDraftParts = false;
     this._pngSource = null;
     this._hiddenSlots = [];
     this._hiddenStash = [];

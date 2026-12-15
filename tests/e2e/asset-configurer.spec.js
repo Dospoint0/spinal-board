@@ -95,3 +95,34 @@ test("Escape closes the configurer before it reaches a pending perspective tool"
   await page.keyboard.press("Escape");
   await expect(placement).toBeHidden();
 });
+
+test("embedded Spine part and action drafts survive returning to the scene, without editing either sprite", async ({ page }) => {
+  await bootEditor(page);
+  await importSceneSprites(page, "Spine drafts", [{ characterId: "hero40", variant: "normal" }, { characterId: "hero40", variant: "cover" }]);
+  await page.waitForFunction(() => window.__spineViewer.players.length === 2 && window.__spineViewer.players.every((p) => !!p.skeleton));
+  const scene = () => page.evaluate(async () => JSON.stringify((await window.__spineViewer.scenes.fileObject()).state));
+  const before = await scene();
+  const dialog = page.locator("#asset-configurer-dialog");
+  const edit = page.locator("#layers-list .element-edit");
+  const part = dialog.locator("[data-viewer-spine-part]").first();
+  const steps = dialog.locator("[data-viewer-action-step]");
+  const close = page.locator("#asset-configurer-close");
+
+  await edit.nth(0).click();
+  await expect(part).toBeChecked();
+  await part.uncheck();
+  await dialog.locator("[data-viewer-action-add]").click();
+  await expect(steps).toHaveCount(1);
+  await close.click();
+  expect(await scene()).toBe(before);
+
+  await edit.nth(1).click();
+  await expect(part).toBeChecked();
+  await expect(steps).toHaveCount(0);
+  await close.click();
+  await edit.nth(0).click();
+  await expect(part).not.toBeChecked();
+  await expect(steps).toHaveCount(1);
+  await close.click();
+  expect(await scene()).toBe(before);
+});

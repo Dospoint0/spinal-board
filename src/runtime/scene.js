@@ -42,6 +42,7 @@ import { assetUrl } from "./asset-source.js";
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
  *     pressSprite, releaseSprite              click/hold behaviour
+ *     setSpineDraftParts, playSpineAction, stopSpineAction   non-persisting Spine previews
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
@@ -508,6 +509,7 @@ export class SceneController {
    * Side effects: emits progress/errors and "animationsChanged" via the model callbacks.
    */
   async loadSprite(sprite) {
+    sprite.model.stopSpineAction();
     // Media custom assets load through their kind's adapter; spine sprites
     // load a skeleton via the character's variant entry.
     const character = this.charactersById.get(sprite.characterId);
@@ -736,6 +738,29 @@ export class SceneController {
       this.holdingSprite = sprite;
       sprite.model.startClickAnimation(name);
     }
+  }
+
+  /** In: sprite id and draft hidden slot names. Out: true if installed on loaded Spine.
+   * Why: authoring previews asset visibility without touching scene flags or storage. */
+  setSpineDraftParts(id, names) {
+    const sprite = this.sprites.get(id);
+    return sprite?.status?.code === "loaded" && sprite.status.kind === "spine"
+      ? sprite.model.setSpineDraftParts(names) : false;
+  }
+
+  /** In: sprite id and a companion-format action draft.
+   * Out: Promise<boolean>; true on completion; false for rejection or cancellation.
+   * Why: authoring Play shares the runtime's animation, visibility and bubble handling. */
+  playSpineAction(id, action) {
+    const sprite = this.sprites.get(id);
+    if (sprite?.status?.code !== "loaded" || sprite.status.kind !== "spine") return Promise.resolve(false);
+    return sprite.model.playSpineAction(action, () => this.showSpriteBubble(sprite));
+  }
+
+  /** In: sprite id. Out: true if a running action was cancelled.
+   * Why: animation selection can release the action before applying manual playback. */
+  stopSpineAction(id) {
+    return this.sprites.get(id)?.model.stopSpineAction() ?? false;
   }
 
   /** Pop up the sprite's next speech-bubble line, if it has a bubble. */

@@ -1,0 +1,152 @@
+/**
+ * hitbox-controls.js: PLACEHOLDER: not designed — native controls for the Spine Hitboxes section.
+ *
+ * INDEX
+ *   createHitboxControls  assemble the forms and bind host callbacks
+ *     show                refresh choices and availability from the host
+ *     updateWidth         make local width editable only for strokes
+ *     submitDraw          send a drawing aid request, not a saved shape
+ *     selectHitbox        request selection by companion ID
+ *     submitRename        request a name change for the displayed selection
+ *     removeHitbox        request removal of the displayed selection
+ *     cancelDraw          request cancellation of the active drawing
+ *   control               create a native control with a stable marker
+ *   labelled              associate a label with a control
+ *   setChoices            populate a select using plain text labels
+ */
+import { COMPANION_LIMITS } from "../runtime/companion-format.js";
+
+const { maxHitboxes, maxNameLength } = COMPANION_LIMITS;
+const DRAWING_AIDS = [
+  ["rect", "Rectangle"], ["square", "Square"], ["ellipse", "Ellipse"],
+  ["circle", "Circle"], ["lasso", "Lasso"], ["stroke", "Stroke"],
+];
+
+/** In: onSelect(id), onDraw({ bone, kind, width, name }), onCancel(), onRemove(id), onRename(id, name).
+ * Out: { element, show }; width in an onDraw request is bone-local for a stroke, null for other aids.
+ * Why: Spine preview hosts can expose authoring commands without moving stage or draft logic into the forms. */
+export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onRename }) {
+  const element = document.createElement("div");
+  element.dataset.viewerHitboxControls = "";
+
+  const drawForm = control("form", "draw-form");
+  drawForm.title = "Hold Alt to smooth a lasso or stroke while drawing.";
+  const bone = control("select", "bone", { required: true });
+  const kind = control("select", "kind");
+  setChoices(kind, DRAWING_AIDS);
+  const width = control("input", "width", {
+    type: "number", min: String(Number.MIN_VALUE), step: "any", required: true, value: "1",
+  });
+  const name = control("input", "name", { maxLength: maxNameLength });
+  const draw = control("button", "draw", { type: "submit", textContent: "Draw" });
+  const cancel = control("button", "cancel", { type: "button", textContent: "Cancel draw" });
+  drawForm.append(labelled("Bone", bone), labelled("Shape", kind), labelled("Local stroke width", width),
+    labelled("Name", name), draw, cancel);
+
+  const editForm = control("form", "edit-form");
+  const selected = control("select", "select");
+  const renameName = control("input", "rename-name", { maxLength: maxNameLength });
+  const rename = control("button", "rename", { type: "submit", textContent: "Rename" });
+  const remove = control("button", "remove", { type: "button", textContent: "Remove" });
+  editForm.append(labelled("Hitbox", selected), labelled("Name", renameName), rename, remove);
+  element.append(drawForm, editForm);
+
+  let currentId = "";
+  kind.addEventListener("change", updateWidth);
+  drawForm.addEventListener("submit", submitDraw);
+  selected.addEventListener("change", selectHitbox);
+  editForm.addEventListener("submit", submitRename);
+  remove.addEventListener("click", removeHitbox);
+  cancel.addEventListener("click", cancelDraw);
+  show({});
+  return { element, show };
+
+  /** In: bone-name strings, hitboxes with { id, name }, selected ID, drawing flag, Spine eligibility.
+   * Out: none; refreshes choices and native control availability.
+   * Why: selection and authoring state belong to the host; the count cap only blocks new drawings. */
+  function show({ bones = [], hitboxes = [], selectedId, drawing = false, enabled = false }) {
+    const previousBone = bone.value;
+    setChoices(bone, bones.map((name) => [name, name]));
+    if (bones.includes(previousBone)) bone.value = previousBone;
+
+    const hitbox = hitboxes.find(({ id }) => id === selectedId);
+    currentId = hitbox?.id ?? "";
+    setChoices(selected, [["", ""], ...hitboxes.map(({ id, name }) => [id, name || id])]);
+    selected.options[0].disabled = true;
+    selected.value = currentId;
+    renameName.value = hitbox?.name ?? "";
+
+    const editable = enabled && !drawing;
+    draw.disabled = bone.disabled = kind.disabled = name.disabled =
+      !editable || !bones.length || hitboxes.length >= maxHitboxes;
+    cancel.disabled = !(enabled && drawing);
+    selected.disabled = !editable || !hitboxes.length;
+    renameName.disabled = rename.disabled = remove.disabled = !editable || !currentId;
+    updateWidth();
+  }
+
+  /** In: current aid and draw availability. Out: none; updates width availability.
+   * Why: a stroke needs thickness but polygon drawing aids do not. */
+  function updateWidth() {
+    width.disabled = draw.disabled || kind.value !== "stroke";
+  }
+
+  /** In: native draw submit event. Out: none; calls onDraw for valid inputs.
+   * Why: stage drawing must start with an eligible bone and usable stroke thickness. */
+  function submitDraw(event) {
+    event.preventDefault();
+    const stroke = kind.value === "stroke";
+    const localWidth = stroke ? width.valueAsNumber : null;
+    if (draw.disabled || !bone.value || name.value.length > maxNameLength) return;
+    if (stroke && (!Number.isFinite(localWidth) || localWidth <= 0)) return;
+    onDraw({ bone: bone.value, kind: kind.value, width: localWidth, name: name.value });
+  }
+
+  /** In: current native hitbox choice. Out: none; calls onSelect with its ID.
+   * Why: companion names are optional and may repeat, while IDs are unique. */
+  function selectHitbox() {
+    if (!selected.disabled && selected.value) onSelect(selected.value);
+  }
+
+  /** In: native rename submit event. Out: none; calls onRename for the host's displayed ID.
+   * Why: a name edit should not affect an unconfirmed selection. */
+  function submitRename(event) {
+    event.preventDefault();
+    if (rename.disabled || selected.value !== currentId || renameName.value.length > maxNameLength) return;
+    onRename(currentId, renameName.value);
+  }
+
+  /** In: active selection and removal availability. Out: none; calls onRemove if available.
+   * Why: the host, not the list, owns changes to the hitbox records. */
+  function removeHitbox() {
+    if (!remove.disabled && selected.value === currentId) onRemove(currentId);
+  }
+
+  /** In: draw-cancel availability. Out: none; calls onCancel if available.
+   * Why: cancelling an in-progress draw does not depend on the count cap or form validation. */
+  function cancelDraw() {
+    if (!cancel.disabled) onCancel();
+  }
+}
+
+/** In: element tag, marker, optional element properties. Out: the native control.
+ * Why: hosts and tests can find a control without relying on placeholder wording. */
+function control(tag, marker, properties = {}) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.dataset.viewerHitboxControl = marker;
+  return element;
+}
+
+/** In: label text and form control. Out: the wrapping label element.
+ * Why: native inputs need accessible names without page-wide IDs. */
+function labelled(text, input) {
+  const label = document.createElement("label");
+  label.append(text, input);
+  return label;
+}
+
+/** In: select and [value, label] pairs. Out: none; replaces the options.
+ * Why: asset-provided labels must be treated as text, not HTML. */
+function setChoices(select, choices) {
+  select.replaceChildren(...choices.map(([value, text]) => new Option(text, value)));
+}
