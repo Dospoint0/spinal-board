@@ -25,6 +25,10 @@
  *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
  *     boneStageTransform / boneScreenOffset   current bone affine / offset from setup pose
  *     spineActionAtPoint   resolve a hitbox action, then the artwork default
+ *     hitTest / _pointInSkeleton   tight test of a stage / world point against visible artwork
+ *     slotsAtPoint / slotsInRect   visible slot names at a stage point / overlapping a stage rect, top first
+ *     animationParts   bones and slots an animation keys and moves (see animation-parts.js)
+ *     _outlinesVisible / _slotOutline / _outlineScratch   internal: shared visibility rule and reused outline buffer
  *     _disposeModel / dispose   discard asset state and invalidate pending loads
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
@@ -76,6 +80,8 @@ import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.
 import { BlendCompositor } from "./blend-compositor.js";
 import { StageBackdrop } from "./stage-backdrop.js";
 import { ContactShadow, shadowEllipse } from "./contact-shadow.js";
+import { pointInPolygon, polygonsOverlap } from "./outline-geometry.js";
+import { timelineParts } from "./animation-parts.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -83,23 +89,6 @@ export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 export const FIT_MARGIN = 0.9;
 
 const WEBGL_OPTS = { alpha: true, antialias: true, premultipliedAlpha: true };
-
-/** Ray-casting point-in-polygon test over a flat [x, y, ...] vertex array. */
-function pointInPolygon(x, y, vertices, vertexCount) {
-  let inside = false;
-  let j = vertexCount - 1;
-  for (let i = 0; i < vertexCount; i++) {
-    const xi = vertices[i * 2];
-    const yi = vertices[i * 2 + 1];
-    const xj = vertices[j * 2];
-    const yj = vertices[j * 2 + 1];
-    if ((yi < y && yj >= y) || (yj < y && yi >= y)) {
-      if (xi + ((y - yi) / (yj - yi)) * (xj - xi) < x) inside = !inside;
-    }
-    j = i;
-  }
-  return inside;
-}
 
 /**
  * In:   image URL or logical library path.
@@ -244,6 +233,8 @@ export class SpineModel {
      *  storage for their attachments during draw. */
     this._hiddenSlots = [];
     this._hiddenStash = [];
+    /** Reused world-space outline buffer for slot queries (see _slotOutline). */
+    this._outline = null;
     /** Decoded companion of the loaded Spine variant (see `companion`). */
     this._companion = null;
 
@@ -1316,6 +1307,65 @@ export class SpineModel {
     return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
   }
 
+  /**
+   * In:   stage point and canvas size in CSS px.
+   * Out:  names of visible slots whose outline contains the point, topmost
+   *       (last drawn) first; [] if not a laid-out Spine model.
+   * Why:  lets the asset configurer pick parts by clicking (B-047), using the
+   *       same visibility and outline rules as hitTest.
+   */
+  slotsAtPoint(x, y, canvasW, canvasH) {
+    if (this.kind !== "spine" || !this._outlinesVisible()) return [];
+    const point = this.screenToWorld(x, y, canvasW, canvasH);
+    if (!point) return [];
+    const names = [];
+    const order = this.skeleton.drawOrder;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const vertexCount = this._slotOutline(order[i]);
+      if (vertexCount && pointInPolygon(point.x, point.y, this._outline, vertexCount)) names.push(order[i].data.name);
+    }
+    return names;
+  }
+
+  /**
+   * In:   stage-px rectangle edges (any order) and canvas size in CSS px.
+   * Out:  names of visible slots whose outline overlaps the rectangle at all,
+   *       topmost first; [] if not a laid-out Spine model.
+   * Why:  box selection of parts (B-048); the rectangle is mapped into world
+   *       space so rotation and mirror are honoured.
+   */
+  slotsInRect(left, top, right, bottom, canvasW, canvasH) {
+    if (this.kind !== "spine" || !this._outlinesVisible()) return [];
+    const rect = new Float32Array(8);
+    const corners = [left, top, right, top, right, bottom, left, bottom];
+    for (let i = 0; i < 8; i += 2) {
+      const point = this.screenToWorld(corners[i], corners[i + 1], canvasW, canvasH);
+      if (!point) return [];
+      rect[i] = point.x;
+      rect[i + 1] = point.y;
+    }
+    const names = [];
+    const order = this.skeleton.drawOrder;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const vertexCount = this._slotOutline(order[i]);
+      if (vertexCount && polygonsOverlap(this._outline, vertexCount, rect, 4)) names.push(order[i].data.name);
+    }
+    return names;
+  }
+
+  /**
+   * In:   animation name.
+   * Out:  { slots: { keyed, moved }, bones: { keyed, moved } } name lists in
+   *       skeleton order, or null for an unknown animation or a non-Spine model.
+   * Why:  finding parts by animation (B-049) needs what a clip keys and what it
+   *       moves; timelines are read by fields so 3.7-4.2 runtimes all work.
+   */
+  animationParts(name) {
+    if (this.kind !== "spine" || !this.skeleton || typeof name !== "string") return null;
+    const animation = this.skeleton.data.findAnimation(name);
+    return animation ? timelineParts(this.skeleton, animation, this.runtime) : null;
+  }
+
   /** In: stage point and canvas size in CSS px.
    * Out: model world position, or null before layout.
    * Why: undo rotation then mirror before hit-testing the unmodified skeleton. */
@@ -1339,42 +1389,61 @@ export class SpineModel {
    *       so they never catch clicks.
    */
   _pointInSkeleton(wx, wy) {
-    const skeleton = this.skeleton;
-    const runtime = this.runtime;
-    if (!skeleton || !runtime) return false;
-    const hidden = this._hiddenSlots;
-    if (skeleton.color && skeleton.color.a <= 0) return false;
-
-    const isRegion = (a) => runtime.RegionAttachment && a instanceof runtime.RegionAttachment;
-    const isMesh = (a) =>
-      (runtime.MeshAttachment && a instanceof runtime.MeshAttachment) ||
-      (runtime.SkinnedMeshAttachment && a instanceof runtime.SkinnedMeshAttachment);
-
-    let world = null;
-    for (const slot of skeleton.slots) {
-      if (!slot.bone || !slot.bone.active) continue;
-      if (hidden.length && hidden.includes(slot)) continue;
-      const attachment = slot.getAttachment ? slot.getAttachment() : slot.attachment;
-      if (!attachment) continue;
-      if (slot.color && slot.color.a <= 0) continue;
-
-      let vertexCount = 0;
-      if (isRegion(attachment)) {
-        if (!world) world = new Float32Array(8);
-        attachment.computeWorldVertices(slot, world, 0, 2);
-        vertexCount = 4;
-      } else if (isMesh(attachment)) {
-        const count = attachment.worldVerticesLength || 0;
-        if (count < 6) continue;
-        if (!world || world.length < count) world = new Float32Array(count);
-        attachment.computeWorldVertices(slot, 0, count, world, 0, 2);
-        vertexCount = count / 2;
-      } else {
-        continue; // bounding box / path / point / clipping — not rendered
-      }
-      if (pointInPolygon(wx, wy, world, vertexCount)) return true;
+    if (!this._outlinesVisible()) return false;
+    for (const slot of this.skeleton.slots) {
+      const vertexCount = this._slotOutline(slot);
+      if (vertexCount && pointInPolygon(wx, wy, this._outline, vertexCount)) return true;
     }
     return false;
+  }
+
+  /** In: none. Out: true when slot outlines can be computed and the skeleton is not fully transparent.
+   * Why: the shared precondition of every outline query (hit test, parts at point / in rect). */
+  _outlinesVisible() {
+    const skeleton = this.skeleton;
+    return !!skeleton && !!this.runtime && !(skeleton.color && skeleton.color.a <= 0);
+  }
+
+  /**
+   * In:   slot of the loaded skeleton (caller checked _outlinesVisible).
+   * Out:  vertex count of its visible outline written to this._outline (world
+   *       space, flat [x, y, ...]), or 0 when it is not visible or not drawn artwork.
+   * Why:  one visibility and outline rule for every point and part query; the
+   *       scratch buffer is reused so per-click hit tests do not allocate.
+   */
+  _slotOutline(slot) {
+    if (!slot.bone || slot.bone.active === false) return 0; // 3.7 bones have no `active` field
+    const hidden = this._hiddenSlots;
+    if (hidden.length && hidden.includes(slot)) return 0;
+    const attachment = slot.getAttachment ? slot.getAttachment() : slot.attachment;
+    if (!attachment) return 0;
+    if (slot.color && slot.color.a <= 0) return 0;
+    const runtime = this.runtime;
+    if (runtime.RegionAttachment && attachment instanceof runtime.RegionAttachment) {
+      // 4.1+ regions (they have a `sequence` field) take the slot; 3.7-4.0 take its bone.
+      attachment.computeWorldVertices("sequence" in attachment ? slot : slot.bone, this._outlineScratch(8), 0, 2);
+      return 4;
+    }
+    if (
+      (runtime.MeshAttachment && attachment instanceof runtime.MeshAttachment) ||
+      (runtime.SkinnedMeshAttachment && attachment instanceof runtime.SkinnedMeshAttachment)
+    ) {
+      // The hull (first hullLength floats, in outline order) is the outline; interior
+      // vertices would zigzag the even-odd test. Meshes without a hull use every vertex.
+      const hull = attachment.hullLength || 0;
+      const count = hull >= 6 ? hull : attachment.worldVerticesLength || 0;
+      if (count < 6) return 0;
+      attachment.computeWorldVertices(slot, 0, count, this._outlineScratch(count), 0, 2);
+      return count / 2;
+    }
+    return 0; // bounding box / path / point / clipping — not rendered
+  }
+
+  /** In: number of floats needed. Out: this._outline, grown when too small.
+   * Why: keeps outline queries allocation-free after the largest mesh was seen once. */
+  _outlineScratch(length) {
+    if (!this._outline || this._outline.length < length) this._outline = new Float32Array(Math.max(length, 8));
+    return this._outline;
   }
 
   /* ------------------------------------------------------------------ *

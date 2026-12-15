@@ -29,6 +29,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - `boneStageTransform(name, canvasWidth, canvasHeight) -> { a, b, c, d, worldX, worldY } | null`: current bone-local to stage CSS px (same affine convention as `src/drawing/`); null if unavailable.
   - `spineActionAtPoint(x, y, canvasWidth, canvasHeight, companion?) -> Action | null`: resolves the first hitbox on an active bone (an empty action still wins), otherwise the default only on visible artwork. Uses the loaded companion unless a draft is supplied.
   - `imageSize() -> { width, height } | null`: pixel dimensions of the installed still image after replay, not its on-stage size.
+  - Part queries (B-047–B-049; [] / null unless a laid-out Spine model): `slotsAtPoint(x, y, canvasW, canvasH) -> string[]` and `slotsInRect(left, top, right, bottom, canvasW, canvasH) -> string[]` (any overlap; rotation/mirror honoured) return visible slot names topmost first, under the same visibility/outline rule as `hitTest`; `animationParts(name) -> { slots: { keyed, moved }, bones: { keyed, moved } } | null` in skeleton order (moved = keyed + descendant bones + IK/transform/path-constrained bones, and slots on moved bones).
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `png-replay.js`: `isPngAsset(url) -> boolean` checks the logical path before local URL resolution; shared by PNG replay and the configurer's tool routing.
 - `png-replay.js`: `resizeSmooth(image, w, h) -> Promise<ImageData>` is the browser's high-quality canvas resize hook used by PNG replay and file export.
@@ -59,6 +60,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `companion-format.js` / `companion-load.js` | Pure `.spinal.json` v1 decoder (untrusted input, frozen copy) / optional fetch + decode for a Spine load |
 | `companion-encode.js` | Validated v1 companion serialisation for saving |
 | `companion-hitboxes.js` / `spine-action.js` | Current-bone shape projection and lookup / finite Spine action preview on the animation clock |
+| `outline-geometry.js` / `animation-parts.js` | Allocation-free point-in-polygon and polygon overlap on slot outlines / keyed and moved parts of an animation, read from 3.7–4.2 timeline fields |
 
 Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (hitbox shapes, bone space and hit testing), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).
 
@@ -87,5 +89,6 @@ Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/draw
 - Play skips missing animation names and part steps ignore missing slots. A usable `endIdle` loops on the rendered track instead of changing the scene's selected animation; otherwise Play resumes the prior track. Preview advances even if the main track is paused, and restores the paused pose on exit. Manual playback changes and unload cancel active Play; wallpaper hitbox click routing is not wired.
 - Speech bubbles work in layout (stage) px even when an ancestor of the stage element is CSS-scaled (the editor's view zoom): text is measured as screen rect ÷ the layer's screen scale and "Position on stage" drag deltas are divided by it (B-042). Keep new bubble measurements and pointer maths on that path.
 - 3.x atlases take the page size from the parse-time stand-in texture (1×1), so region UVs are in pixels until `attachPageTexture` rescales them; skipping that draws nothing (B-019).
+- Slot outlines (`_slotOutline`): region `computeWorldVertices` takes the bone in 3.7–4.0 but the slot in 4.1+ (detected by the `sequence` field); 3.7 bones have no `active`; a mesh outline is its hull (`hullLength` floats), not all vertices. Before 2026-12-15 these made hit tests miss on 3.x/4.0 regions, all of 3.7, and parts of meshes.
 
-Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025), `rotation`, `blend`, `backdrop-adjust`, `auto-match` under `tests/e2e/`
+Tests: `png-replay`, `png-resize` (PNG edits), `companion-format` (Node), `companion`, `playback`, `stage`, `bubbles`, `elements` (flags), `editor-controls` (mirror, B-025), `rotation`, `blend`, `backdrop-adjust`, `auto-match`, `spine-parts` (part queries, outline rules) under `tests/e2e/`
