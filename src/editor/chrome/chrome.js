@@ -19,8 +19,9 @@ import { initCredits, initDisclaimer, initSoundToggle, initTheme } from "./site-
  *     scene: SceneController; other sub-modules' factory results: stageInteraction
  *     (../stage/), guideTools (../guide-tools/), inspector (../inspector/),
  *     picker (../picker/), sprites (../sprites/), viewZoom (../view-zoom/: applyView on preview);
- *     elements: { stage, statusEl, previewBtn, previewHint, scenesPanel,
- *       panelToggle, panelOpen } }
+ *     elements: { stage, statusEl, previewBtn, previewHint, panelToggle, panelOpen,
+ *       popovers: the popover panels (scenes, shortcut help) closed by an outside click
+ *       and on entering preview } }
  * Out: { setPreview, toggleAllUiParts, restorePanelState, initSiteControls,
  *   wireControls, wireStageResize }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
@@ -29,7 +30,7 @@ export function createChrome(deps) {
   const parts = {};
   Object.assign(parts, createLayoutTabs(ctx), createPreview(ctx));
   const { scene, guideTools, stageInteraction, picker } = deps;
-  const { stage, statusEl, previewBtn, scenesPanel, panelToggle, panelOpen } = deps.elements;
+  const { stage, statusEl, previewBtn, popovers, panelToggle, panelOpen } = deps.elements;
 
   /** In: none.
    * Out: no return value; applies the saved layout tabs, then starts the status toast.
@@ -59,10 +60,11 @@ export function createChrome(deps) {
     // Settings panel toggle (persisted).
     panelToggle.addEventListener("click", () => parts.setPanelCollapsed(true));
     panelOpen.addEventListener("click", () => parts.setPanelCollapsed(false));
-    // Clicking outside the open scenes popover closes it (the layers list is docked, B-039).
+    // Clicking outside an open popover (scenes, shortcut help) closes it; their
+    // toggle buttons stop the click (the layers list is docked, B-039).
     document.addEventListener("click", (ev) => {
-      if (!scenesPanel.classList.contains("hidden") && !scenesPanel.contains(ev.target)) {
-        scenesPanel.classList.add("hidden");
+      for (const panel of popovers) {
+        if (!panel.classList.contains("hidden") && !panel.contains(ev.target)) panel.classList.add("hidden");
       }
     });
     previewBtn.addEventListener("click", () => parts.setPreview(!document.body.classList.contains("preview")));

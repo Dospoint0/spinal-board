@@ -12,10 +12,13 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `global-setup.mjs` | Prepare the fixture library before the suite |
 | `fixtures/media/` | Small image, GIF and video samples |
 | `e2e/helpers.js` | Editor boot, stage diagnostics and interaction helpers shared by browser specs (`selectBackground`/`showBackgroundPanel` reach the background mode, B-039); `serveStatic` emulates a static site or unzipped wallpaper |
-| `e2e/editor-layout.spec.js` | B-039 layout: top-bar groups and order, one-row bottom strip, appearance panel modes and empty message, docked layers, aspect field in the guides panel, read-outs |
+| `e2e/editor-layout.spec.js` | B-039 layout: top-bar groups and order, one-row bottom strip (shortcut help at its right end), appearance panel modes and empty message, docked layers, aspect field in the guides panel, read-outs; B-045 ♪ sound toggle |
+| `e2e/editor-controls.spec.js` | Scale slider/field (B-044: slider 10×, unlimited field, reload), +/- keys and resize handle past 5×, edit boxes, mirror (B-025), scene rename |
+| `e2e/shortcut-help.spec.js` | B-055 shortcut help popover: "?" key and button, typing guard, Escape and outside click, strip size |
 | `e2e/layers-elements.spec.js` | B-007: real layer-row controls, visibility and lock across reload, selection, layer moves, removal and the Edit entry point |
 | `e2e/library.spec.js`, `e2e/browser.spec.js`, `e2e/content-folder.spec.js` | Scanner (incl. companions add no cards/variants and variants carry `companion` URLs), picker, browser folder access and local-server library behavior |
 | `e2e/companion-format.spec.js`, `e2e/companion.spec.js` | `.spinal.json` byte validation and decoding; delayed and stale arrival statuses, unchanged editor text, and offline packages that preserve usable companions and report omissions |
+| `e2e/click-actions.spec.js` | B-009 click routing through companions in editor Preview (Edit mode presses nothing) and an offline export: hitbox and default actions, ignored re-click, endIdle, legacy fallback for no companion and looping actions |
 | `e2e/zoom.spec.js` | View-only stage zoom: field, Fit, Ctrl keys, Ctrl+wheel around the pointer, preview, scene reset, unchanged scene file, drag and overlay alignment at 50%/200% |
 | `e2e/bubbles.spec.js` | Speech bubbles in the editor and offline wallpaper, including layout size and placement-drag distance at 200% stage zoom |
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |

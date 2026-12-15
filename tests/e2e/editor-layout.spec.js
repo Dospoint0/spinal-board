@@ -5,9 +5,9 @@
  *   boxOf          bounding box of one element
  *   orderOf        left-to-right x positions of the given ids
  *   Tests: top bar groups and order; bottom strip (guides button, zoom, read-outs,
- *     one row); appearance panel asset/background modes and the empty message;
+ *     shortcut help on the right, one row); appearance panel asset/background modes and the empty message;
  *     docked layers list; aspect-ratio field inside the guides panel; read-outs follow
- *     the selection, layer, aspect, sprite count and edit mode.
+ *     the selection, layer, aspect, sprite count and edit mode; B-045 sound toggle (♪).
  *
  * NOTES
  *   Wording in the read-outs is PLACEHOLDER (src/editor/status-strip/); the tests
@@ -61,6 +61,16 @@ test("bottom strip: guides button first, then zoom and the read-outs, in one row
   expect(isAscending(xs)).toBe(true);
   // The aspect-ratio field is not in the strip any more (it is in the guides panel).
   await expect(strip.locator("#guides-select")).toHaveCount(0);
+
+  // B-055: the shortcut help button is last, at the strip's right end, and adds no height.
+  const help = await boxOf(page, "#shortcut-help-btn");
+  const stripBox = await boxOf(page, "#bottom-bar");
+  expect(help.x).toBeGreaterThan((await boxOf(page, "#strip-hints")).x);
+  expect(stripBox.x + stripBox.width - (help.x + help.width)).toBeLessThan(20);
+  const withHelp = stripBox.height;
+  await page.evaluate(() => (document.getElementById("shortcut-help-wrap").style.display = "none"));
+  expect((await boxOf(page, "#bottom-bar")).height).toBe(withHelp);
+  await page.evaluate(() => (document.getElementById("shortcut-help-wrap").style.display = ""));
 
   // A long status message shortens instead of wrapping: the stage keeps its height.
   const before = await boxOf(page, "#stage");
@@ -191,4 +201,25 @@ test("read-outs follow the selection, its layer, the sprite count and the edit m
   await page.locator("#reset-btn").click();
   await expect(page.locator("#character-count")).toContainText("0/30");
   await expect(page.locator("#strip-layer")).toBeHidden();
+});
+
+test("B-045: the sound toggle shows ♪ in Press Start 2P, keeps its name and toggles aria-pressed", async ({ page }) => {
+  await bootEditor(page);
+  const btn = page.locator("#sfx-toggle");
+  await expect(btn).toHaveText("♪");
+  await expect(page.getByRole("button", { name: "Sound effects" })).toHaveCount(1);
+  await expect(btn).toHaveAttribute("title", /sound effects/i);
+  const font = await btn.evaluate((el) => getComputedStyle(el).fontFamily);
+  expect(font).toContain("Pixel Head");
+  // The glyph is drawn by the bundled font (Press Start 2P has U+266A).
+  expect(await page.evaluate(async () => {
+    await document.fonts.load('20px "Pixel Head"', "♪");
+    return document.fonts.check('20px "Pixel Head"', "♪");
+  })).toBe(true);
+  const pressed = await btn.getAttribute("aria-pressed");
+  await btn.click();
+  await expect(btn).toHaveAttribute("aria-pressed", pressed === "true" ? "false" : "true");
+  await expect(btn).toHaveText("♪");
+  await btn.click();
+  await expect(btn).toHaveAttribute("aria-pressed", pressed);
 });

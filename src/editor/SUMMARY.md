@@ -21,13 +21,14 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with element rows under each layer (select, eye, lock, edit; B-007) |
 | `panel-modes/` | Which right-panel parts show: appearance panel in asset or background mode, the empty message (B-039) |
 | `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
+| `shortcut-help/` | Keyboard-shortcut list (data) and its "?" popover at the bottom strip's right end (B-055) |
 | `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
 | `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize/rotate (corner zones, B-031b), active-sprite keys, scale edits |
 | `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size, depth-order wiring, empty-backdrop presets) |
 | `scene-settings/` | Background mode: background menu (colours, file, bundled backdrops), backdrop image adjustments and stage drag (B-033b), master volume |
 | `export-controls/` | Export and Open folder buttons (server export or browser download) |
-| `chrome/` | Layouts and panel tabs, preview, scenes-popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
-| `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
+| `chrome/` | Layouts and panel tabs, preview, popover closing (scenes, shortcut help), resize refit, status toast, theme/sound/credits/disclaimer |
+| `scale-control.js` | Shared slider and numeric entry for manual/perspective scale (manual: slider 0.1–10×, field ≥ 0.1 with no upper limit, B-044; perspective: 0.1–2×) |
 | `name-entry.js` | `requestName`: prompt-free in-page form to enter a new name (scene and layer rename) |
 | `blob-data-url.js` | `blobToDataUrl`: Blob to data: URL (scene files, export) |
 | `status-text.js` | `statusText`: runtime load statuses to status-line text, including wording for runtime error codes |
@@ -43,7 +44,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 ## Gotchas
 - Editor HTML is duplicated in `index.html` and `editor.html`; keep them byte-identical (edit one, copy to the other).
 - The configurer targets the catalogue source, not the old sprite kind: a Character swap can leave the generic `normal` variant on URL-only media, which has no selectable variant.
-- Layout (B-039, owner D1/D2): top bar = brand, Scenes, Add, Edit, Reset edits, Clear | Preview, Export, Open folder, Theme, Sound, Credits; bottom strip = Guides button (`#guides-slot`), zoom, read-outs, status; right panel = appearance switch, background mode (`#background-panel`: Background, Vol), empty message, asset settings (`#panel-content`, Quick edit first), docked layers (`#layers-dock`). With an asset selected, background controls are hidden until the Background switch is pressed.
+- Layout (B-039, owner D1/D2): top bar = brand, Scenes, Add, Edit, Reset edits, Clear | Preview, Export, Open folder, Theme, Sound (♪ in Press Start 2P, B-045), Credits; bottom strip = Guides button (`#guides-slot`), zoom, read-outs, status, then the "?" shortcut help at the right end (B-055); right panel = appearance switch, background mode (`#background-panel`: Background, Vol), empty message, asset settings (`#panel-content`, Quick edit first), docked layers (`#layers-dock`). With an asset selected, background controls are hidden until the Background switch is pressed.
 - At 1280 px wide the top bar wraps into two rows (design not specified; flagged to the owner).
 - Stage markup: `#stage` (the view area; the stage's own UI: panel tabs, empty-stage card, perspective panel) > `#stage-scroll` > `#stage-content` (everything in stage px: canvas, aspect frame, and at run time the background, bg video, speech bubbles, edit overlays, perspective overlay). `main.js` hands `#stage-content` to the `SceneController` as its stage element. `#stage-content` is isolated (its own paint layer under the stage UI) and is what `view-zoom/` scales; convert pointer positions with `clientToStage`, never with raw client deltas.
 - Speech bubbles live in `#stage-content` too. The runtime converts text measurements and placement drags back to stage px; see `src/runtime/SUMMARY.md` (B-042).
@@ -55,4 +56,4 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, editor-layout, scenes, layers, layers-elements, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
+`tests/e2e/` (editing, editor-controls, editor-layout, shortcut-help, scenes, layers, layers-elements, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)

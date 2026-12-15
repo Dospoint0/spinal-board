@@ -49,7 +49,9 @@ export function createSpriteLayout(ctx, parts) {
    * Out: no return value; updates saved stage dimensions or character scale
    *   (nothing for a locked sprite).
    * Why: keyboard resizing must keep the sprite centered and obey perspective when active;
-   *   B-007 lock rule: a locked sprite keeps its size (sprite-keys.js also checks). */
+   *   B-007 lock rule: a locked sprite keeps its size (sprite-keys.js also checks).
+   *   The on-screen box (fw/fh × scale) has a lower bound only: like the scale field
+   *   (B-044), there is no upper limit, so + never shrinks a large sprite. */
   function scaleActiveSprite(factor) {
     const sprite = getActiveSprite();
     if (!sprite || sprite.locked) return;
@@ -61,8 +63,8 @@ export function createSpriteLayout(ctx, parts) {
     pinSprite(sprite);
     const cfg = sprite.model.layoutConfig;
     const scale = cfg.scale || 1;
-    cfg.fw = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fw ?? 0.2 / scale) * factor));
-    cfg.fh = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fh ?? 0.2 / scale) * factor));
+    cfg.fw = Math.max(0.05 / scale, (cfg.fw ?? 0.2 / scale) * factor);
+    cfg.fh = Math.max(0.05 / scale, (cfg.fh ?? 0.2 / scale) * factor);
     scene.relayout();
     parts.updateEditOverlays();
     scene.persistStage();

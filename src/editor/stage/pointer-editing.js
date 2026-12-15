@@ -61,7 +61,7 @@ export function createPointerEditing(ctx, parts) {
         return;
       }
 
-      scene.pressSprite(sprite);
+      scene.pressSprite(sprite, p.x, p.y);
     });
 
     // Hover: show the rotate cursor over the active sprite's corner zones (edit mode only).
@@ -112,7 +112,8 @@ export function createPointerEditing(ctx, parts) {
           const cx = (r.left + r.right) / 2;
           const cy = (r.top + r.bottom) / 2;
           const dist = Math.hypot(p.x - cx, p.y - cy) || 1;
-          const ratio = Math.min(5, Math.max(0.1, dist / resizeState.startDist));
+          // Shrink at most to 0.1× per drag; growing has no limit, like the scale field (B-044).
+          const ratio = Math.max(0.1, dist / resizeState.startDist);
           resizeState.sprite.model.layoutConfig.fw = resizeState.startFw * ratio;
           resizeState.sprite.model.layoutConfig.fh = resizeState.startFh * ratio;
           scene.relayout();

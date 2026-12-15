@@ -1,6 +1,6 @@
 # src/editor/status-strip/
 Responsible for: the bottom strip's read-outs (B-039, owner D1): selected element name, its layer, target aspect with this screen's resolution, and key hints for the current mode.
-Not responsible for: the sprite count `#character-count` (`../sprites/`), the status line `#status` (status messages from every module; toast in `../chrome/`), zoom (`../view-zoom/`), the Guides button (`../guide-tools/`), markup and styles (owner).
+Not responsible for: the sprite count `#character-count` (`../sprites/`), the status line `#status` (status messages from every module; toast in `../chrome/`), zoom (`../view-zoom/`), the Guides button (`../guide-tools/`), the "?" shortcut help at the strip's right end (`../shortcut-help/`), markup and styles (owner).
 How it works: `main.js` calls `createStatusStrip(deps)` and calls `update()` on sprite add/remove, `activeChanged`, `layersChanged` and at boot; `wireControls` also refreshes after any click, key release, aspect change and window resize (cheap: a few text writes, skipped when unchanged). Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)

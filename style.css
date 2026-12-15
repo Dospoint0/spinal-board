@@ -2758,6 +2758,18 @@ body[data-layout="desktop"] #top-bar .multiselect-panel {
   bottom: auto;
 }
 
+/* B-055: the shortcut help sits at the strip's right end, so its popover opens
+   leftwards (inside the window). */
+body[data-layout="desktop"] #shortcut-help-panel {
+  left: auto;
+  right: 0;
+}
+
+/* B-045: the ♪ label only exists in Press Start 2P, not in the body pixel font. */
+.sfx-toggle {
+  font-family: var(--font-head);
+}
+
 /* Bottom strip read-outs (PLACEHOLDER: not designed). */
 .strip-readout {
   color: var(--text-dim);

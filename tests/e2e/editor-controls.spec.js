@@ -51,15 +51,95 @@ test("a scaled sprite keeps its scale and rendered height after drag and reload"
   await expect.poll(() => activeHeight(page)).toBeCloseTo(before, 1);
 });
 
-test("scale accepts numeric input, clamps out-of-range values and restores blank input", async ({ page }) => {
+/** In: page. Out: the active sprite's layoutConfig scale.
+ * Why: B-044 checks the applied scale, not only what the inputs show. */
+const activeScale = (page) => page.evaluate(() => window.__spineViewer.player.layoutConfig.scale);
+
+test("scale accepts numeric input, clamps below 0.1 and restores blank input", async ({ page }) => {
   await bootEditor(page);
   const slider = page.locator("#scale-range");
+  const field = page.locator("#scale-number");
   await enterScale(page, "1.37");
   await expect(slider).toHaveValue("1.37");
   await enterScale(page, "8");
-  await expect(slider).toHaveValue("5");
+  await expect(slider).toHaveValue("8");
+  await enterScale(page, "0.01");
+  await expect(field).toHaveValue("0.10");
+  await expect(slider).toHaveValue("0.1");
+  await enterScale(page, "3");
   await enterScale(page, "");
-  await expect(page.locator("#scale-number")).toHaveValue("5.00");
+  await expect(field).toHaveValue("3.00");
+});
+
+test("B-044: the slider goes to 10×, the field has no upper limit, and the scale survives reload", async ({ page }) => {
+  await bootEditor(page);
+  const slider = page.locator("#scale-range");
+  const field = page.locator("#scale-number");
+  await expect(slider).toHaveAttribute("max", "10");
+  expect(await field.getAttribute("max")).toBeNull();
+  await slider.fill("10");
+  await expect(field).toHaveValue("10.00");
+  expect(await activeScale(page)).toBe(10);
+
+  // Typed values above the slider: the field keeps them, the slider shows its max.
+  await enterScale(page, "25");
+  await expect(field).toHaveValue("25.00");
+  await expect(slider).toHaveValue("10");
+  expect(await activeScale(page)).toBe(25);
+  await enterScale(page, "");
+  await expect(field).toHaveValue("25.00");
+
+  await page.reload();
+  await page.waitForFunction(() => window.__spineViewer?.player?.skeleton);
+  await expect.poll(() => activeScale(page)).toBe(25);
+  await expect(field).toHaveValue("25.00");
+  await expect(slider).toHaveValue("10");
+
+  // A saved scale of 7 (above the old 5× cap) also loads unchanged.
+  await enterScale(page, "7");
+  await page.reload();
+  await page.waitForFunction(() => window.__spineViewer?.player?.skeleton);
+  await expect.poll(() => activeScale(page)).toBe(7);
+  await expect(slider).toHaveValue("7");
+});
+
+/** In: page. Out: the active sprite's on-screen box size as multiples of the canvas
+ *   ({ w, h }: fw/fh × scale).
+ * Why: the + key and the resize handle change fw/fh; the old caps stopped the box at 5×. */
+const boxMultiple = (page) => page.evaluate(() => {
+  const cfg = window.__spineViewer.player.layoutConfig;
+  return { w: cfg.fw * (cfg.scale || 1), h: cfg.fh * (cfg.scale || 1) };
+});
+
+test("B-044: the + key and the resize handle grow a sprite past 5× (and 10×) the canvas", async ({ page }) => {
+  await bootEditor(page);
+  // + key: at scale 25 the box is already beyond the old 5× cap; + must still grow it.
+  await enterScale(page, "25"); // Enter blurs the field, so keys reach the stage
+  const before = await boxMultiple(page);
+  expect(before.h).toBeGreaterThan(5);
+  await page.keyboard.press("+");
+  const after = await boxMultiple(page);
+  expect(after.h).toBeCloseTo(before.h * 1.1, 3);
+  expect(after.h).toBeGreaterThan(10);
+
+  // Resize handle at scale 1: one long outward drag from a small box grows it more than 5×.
+  await enterScale(page, "1");
+  for (let i = 0; i < 16; i++) await page.keyboard.press("-");
+  await page.locator("#edit-btn").click();
+  const id = await page.evaluate(() => window.__spineViewer.activeId);
+  const handle = page.locator(`.edit-overlay[data-sprite-id="${id}"] .edit-resize`);
+  const start = await boxMultiple(page);
+  const hb = await handle.boundingBox();
+  const { x: cx, y: cy } = await activeCenterOnPage(page);
+  const hx = hb.x + hb.width / 2;
+  const hy = hb.y + hb.height / 2;
+  await page.mouse.move(hx, hy);
+  await page.mouse.down();
+  // 8× the centre-to-handle distance (stays inside the viewport for a small box).
+  await page.mouse.move(cx + (hx - cx) * 8, cy + (hy - cy) * 8, { steps: 6 });
+  await page.mouse.up();
+  const grown = await boxMultiple(page);
+  expect(grown.h / start.h).toBeGreaterThan(5);
 });
 
 test("perspective pose changes do not resize the scale track", async ({ page }) => {
