@@ -3,12 +3,14 @@
  *
  * The suite-wide storageState (playwright.config.mjs) marks the dialog as
  * seen so it never blocks the other specs; here it starts from an empty
- * storage state, like a first-time visitor.
+ * storage state, like a first-time visitor, at a wide viewport.
  */
 import { test, expect } from "playwright/test";
 import { bootEditor } from "./helpers.js";
 
-test.use({ storageState: { cookies: [], origins: [] } });
+// Wide viewport: Credits and Theme stay in the top bar (at 1280 px they are in the
+// B-067 "More" menu, covered by editor-layout.spec.js).
+test.use({ storageState: { cookies: [], origins: [] }, viewport: { width: 1920, height: 1080 } });
 
 test("disclaimer shows once, closes, and reopens from Credits", async ({ page }) => {
   await bootEditor(page);

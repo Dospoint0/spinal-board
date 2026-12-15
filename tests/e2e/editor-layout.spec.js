@@ -4,10 +4,14 @@
  * INDEX
  *   boxOf          bounding box of one element
  *   orderOf        left-to-right x positions of the given ids
+ *   barTops        top/bottom of the top bar's visible controls (B-067 one-row check)
+ *   menuIds        ids of the controls in the top bar's More menu (B-067)
  *   Tests: top bar groups and order; bottom strip (guides button, zoom, read-outs,
  *     shortcut help on the right, one row); appearance panel asset/background modes and the empty message;
  *     docked layers list; aspect-ratio field inside the guides panel; read-outs follow
- *     the selection, layer, aspect, sprite count and edit mode; B-045 sound toggle (♪).
+ *     the selection, layer, aspect, sprite count and edit mode; B-045 sound toggle (♪);
+ *     B-067 top-bar overflow (no More at 1920 px; one row at 1280 px with Theme/Credits
+ *     working from the menu and moving back when wide; Escape/outside click close it).
  *
  * NOTES
  *   Wording in the read-outs is PLACEHOLDER (src/editor/status-strip/); the tests
@@ -204,6 +208,7 @@ test("read-outs follow the selection, its layer, the sprite count and the edit m
 });
 
 test("B-045: the sound toggle shows ♪ in Press Start 2P, keeps its name and toggles aria-pressed", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 }); // in the bar, not the B-067 menu
   await bootEditor(page);
   const btn = page.locator("#sfx-toggle");
   await expect(btn).toHaveText("♪");
@@ -222,4 +227,88 @@ test("B-045: the sound toggle shows ♪ in Press Start 2P, keeps its name and to
   await expect(btn).toHaveText("♪");
   await btn.click();
   await expect(btn).toHaveAttribute("aria-pressed", pressed);
+});
+
+/** In: page. Out: promise of the top bar's controls' top y values (visible ones only).
+ * Why: B-067 checks that the bar keeps one row; a wrapped control starts lower. */
+const barTops = (page) => page.evaluate(() => [...document.getElementById("top-bar").children]
+  .filter((el) => el.getClientRects().length > 0 && !el.classList.contains("bar-spacer"))
+  .map((el) => ({ id: el.id, top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom })));
+
+/** In: page. Out: promise of the ids of the controls in the overflow menu, in order.
+ * Why: the moved controls must keep the owner's bar order. */
+const menuIds = (page) => page.evaluate(() => [...document.getElementById("top-bar-more-list").children].map((el) => el.id));
+
+test("B-067: at a wide viewport every control is in the bar and there is no More trigger", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await bootEditor(page);
+  await expect(page.locator("#top-bar-more-btn")).toBeHidden();
+  expect(await menuIds(page)).toEqual([]);
+});
+
+test("B-067: at 1280 px the top bar is one row; overflowed controls work from the More menu", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootEditor(page);
+  await expect(page.locator("body")).toHaveAttribute("data-layout", "desktop");
+  const trigger = page.locator("#top-bar-more-btn");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveText("More");
+  // One row: every visible control starts above the first one's bottom.
+  const tops = await barTops(page);
+  expect(tops.every((t) => t.top < tops[0].bottom - 1)).toBe(true);
+  // The trigger is last, at the bar's right end.
+  expect(tops[tops.length - 1].id).toBe("top-bar-more-wrap");
+  // Moved from the end inward, keeping the owner's order (Credits always goes first).
+  const order = ["scenes-wrap", "add-char-btn", "edit-btn", "reset-edits-btn", "reset-btn", "preview-btn", "export-btn", "open-folder-btn", "theme-toggle", "sfx-toggle", "credits-btn"];
+  const moved = await menuIds(page);
+  expect(moved.length).toBeGreaterThan(0);
+  expect(moved).toEqual(order.slice(order.length - moved.length));
+  expect(moved).toContain("theme-toggle");
+
+  // Open: the moved controls are reachable and keep working.
+  const panel = page.locator("#top-bar-more-panel");
+  await expect(panel).toBeHidden();
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  const theme = page.locator("#top-bar-more-panel #theme-toggle");
+  await expect(theme).toBeVisible();
+  const before = await theme.textContent();
+  await theme.click();
+  await expect(theme).not.toHaveText(before);
+  await expect(panel).toBeVisible(); // a click inside the menu keeps it open
+  await page.locator("#top-bar-more-panel #credits-btn").click();
+  await expect(page.locator("#credits-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#credits-dialog")).toBeHidden();
+  await expect(panel).toBeHidden(); // the same Escape closes the menu
+  await trigger.click();
+  await theme.click(); // back to the first theme
+  await expect(theme).toHaveText(before);
+
+  // Wide again: everything moves back into the bar and the trigger goes.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect(trigger).toBeHidden();
+  await expect.poll(() => menuIds(page)).toEqual([]);
+  const xs = await orderOf(page, order);
+  expect(isAscending(xs)).toBe(true);
+  await expect(page.locator("#top-bar #theme-toggle")).toHaveText(before);
+});
+
+test("B-067: Escape and an outside click close the More menu", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await bootEditor(page);
+  const trigger = page.locator("#top-bar-more-btn");
+  const panel = page.locator("#top-bar-more-panel");
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await trigger.click();
+  await expect(panel).toBeVisible();
+  await page.locator("#stage-canvas").click({ position: { x: 5, y: 5 } });
+  await expect(panel).toBeHidden();
+  // The trigger toggles it closed too.
+  await trigger.click();
+  await trigger.click();
+  await expect(panel).toBeHidden();
 });

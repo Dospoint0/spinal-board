@@ -2793,6 +2793,20 @@ body[data-layout="desktop"] #shortcut-help-panel {
   right: 0;
 }
 
+/* B-067: the top bar's overflow menu ("More", the last item) opens leftwards so it
+   stays inside the window; it grows with the moved controls and does not clip a
+   moved Scenes popover. PLACEHOLDER: not designed (trigger look, menu layout). */
+body[data-layout="desktop"] #top-bar-more-panel {
+  left: auto;
+  right: 0;
+  max-height: none;
+  overflow: visible;
+}
+
+#top-bar-more-list {
+  overflow: visible;
+}
+
 /* B-045: the ♪ label only exists in Press Start 2P, not in the body pixel font. */
 .sfx-toggle {
   font-family: var(--font-head);
