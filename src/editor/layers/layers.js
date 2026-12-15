@@ -1,7 +1,8 @@
 /**
  * layers.js: entry of the editor's layers sub-module; the per-sprite layer
- * select, the Layers button and the add-layer field. The list rows (layers
- * and their elements) are built by ./layers-list.js.
+ * select, the Layers button and the add-layer field. The category panels
+ * (indicators, swipe, category eye/lock) are ./panels.js; the list rows
+ * (layers and their elements) are built by ./layers-list.js.
  *
  * INDEX
  *   createLayers          bind the layer controls to the scene; return what main.js calls
@@ -13,6 +14,7 @@
  *   Layer data lives in the SceneController; this file only shows and edits it.
  */
 import { createLayersList } from "./layers-list.js";
+import { createPanels } from "./panels.js";
 
 /** In: deps {
  *     scene: SceneController; getActiveSprite(): the active sprite or null;
@@ -38,14 +40,20 @@ export function createLayers(deps) {
     }
   }
 
-  const layersListView = createLayersList({ scene, charactersById, openConfigurer, layersList });
+  const panels = createPanels({ scene, swipeArea: layersList, onChange: () => rebuildLayersPanel() });
+  layersList.before(panels.node); // PLACEHOLDER: not designed: indicators sit above the list
+  const layersListView = createLayersList({
+    scene, charactersById, openConfigurer, layersList, getCategory: panels.category,
+  });
 
   /** In: none.
-   * Out: no return value; the docked layers list (./layers-list.js) matches the scene.
+   * Out: no return value; the docked layers list (./layers-list.js) and the panel
+   *   indicators / category controls (./panels.js) match the scene.
    * Why: main.js calls it on every scene event that can change the layers, the
    *   elements, their flags or the selection, and after a scene loads. */
   function rebuildLayersPanel() {
     layersListView.rebuild();
+    panels.sync();
   }
 
   /** In: none (uses deps.elements).

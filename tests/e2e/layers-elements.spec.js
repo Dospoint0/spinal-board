@@ -1,6 +1,6 @@
 /**
  * Element rows of the docked layers list (B-007, owner D3), through real
- * clicks: rows under their layer (type mark and name left; eye, lock, edit
+ * clicks: rows under their layer (type icon and name left; eye, lock, edit
  * right), select on name click, eye hides, lock blocks a drag, rows follow
  * layer moves and removals, and Edit targets the row without selecting it.
  *
@@ -91,7 +91,7 @@ async function reloadEditor(page, count) {
   await waitTruthy(page, `window.__spineViewer?.sprites().length === ${count} && window.__spineViewer.players.every((p) => !!p.skeleton)`);
 }
 
-test("element rows sit under their layer: type mark and name left, eye / lock / edit right", async ({ page }) => {
+test("element rows sit under their layer: type icon and name left, eye / lock / edit right", async ({ page }) => {
   await bootEditor(page);
   const [spine] = await spriteIds(page);
   const image = await addImageSprite(page);
@@ -112,9 +112,9 @@ test("element rows sit under their layer: type mark and name left, eye / lock / 
 
   for (const id of [spine, image]) {
     const row = elementRow(page, id);
-    // DOM order: mark, name, then the button group with eye, lock, edit.
+    // DOM order: type icon, name, then the button group with eye, lock, edit.
     expect(await row.evaluate((r) => [...r.children].map((c) => c.className))).toEqual([
-      "element-kind",
+      "layers-icon element-kind",
       "element-name",
       "element-actions",
     ]);
@@ -133,8 +133,10 @@ test("element rows sit under their layer: type mark and name left, eye / lock / 
     await expect(row.locator(".element-eye")).toHaveAttribute("aria-pressed", "false");
     await expect(row.locator(".element-lock")).toHaveAttribute("aria-pressed", "false");
   }
-  await expect(elementRow(page, spine).locator(".element-kind")).toHaveText("Spine");
-  await expect(elementRow(page, image).locator(".element-kind")).toHaveText("Img");
+  // B-057: type icons (Pixelarticons, no text) with an accessible name.
+  await expect(elementRow(page, spine).getByRole("img", { name: "Spine model" })).toBeVisible();
+  await expect(elementRow(page, image).getByRole("img", { name: "Image" })).toBeVisible();
+  await expect(elementRow(page, image).locator(".element-kind")).toHaveText("");
   await expect(elementRow(page, image).locator(".element-name")).not.toHaveText("");
 
   // The newly added image is active, and only its row is marked current.
