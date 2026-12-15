@@ -9,10 +9,14 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
 ### Open for confirmation
+- Layers panels (B-057–B-060): entering a hidden category keeps it hidden and sets no "only" view; a layer's "only" replaces the category's while that panel is open; the current panel isn't saved (starts on All; after a scene load the category eye shows "visible"); no swipe animation or wrap-around.
 - Phase 3 interaction details (see the Phase 3 entry under Done): backdrop drag rule, auto-match and the lock, rotate-zone size.
 - At 1280 px wide the top bar wraps into two rows (design input needed: the owner-specified top bar is about 1,500 px wide at the current button sizes).
 - Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
 - Configurer tools (B-047–B-051, simplest behaviour chosen): after a hitbox is drawn or cancelled, Draw hitboxes returns to the previous tool; a click outside the part box clears it and also picks; the box stays while panning/zooming and when switching tools; the first Escape clears the box, a second closes the editor's dialog; the animation-parts switch stays set across asset switches; touchpad pinch (Ctrl + wheel) doesn't zoom the preview; the tool buttons wrap in a narrow column (vertical layout would be a design choice).
+- Click priority (B-061): in Preview/wallpapers a lower sprite's hitbox wins over a higher sprite's artwork at the same point. Alternative: topmost sprite with either a hitbox or artwork there.
+- Per-sprite Spine edits (B-052) are kept per character, like PNG edits: after a Character swap the sprite starts without edits; swapping back restores them. Alternative: one edit set follows the sprite.
+- The Overlays category has no sprite kinds yet (bubbles become elements in B-056); its flags are stored but affect nothing.
 - Click routing (B-009): a click on a hitbox whose action is empty plays nothing and skips the old click behaviour (voice, bubble).
 - Shortcut help (B-055): hidden together with the bottom strip (H), so "?" shows nothing then; Scenes and help popovers can be open together.
 - Regular-browser local server writes: the guarded writer currently serves Electron (paired with the browser folder-access/ZIP fallback for websites and regular browsers). Should a regular browser opened on the local server also get a separate explicit grant flow, or keep that writer Electron-only?
@@ -22,7 +26,13 @@ All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). De
 ### Asked and answered 2026-12-15 (triage of B-044–B-060)
 Answers are in DECISIONS 2026-12-15. Decided later the same day: B-056 per sprite (A), icons Pixelarticons (A), B-052 'copy beside the source' dropped, looping sets never block clicks. Still open: B-009 where the loop flag lives (owner asked for a fuller explanation).
 
-#### Decision needed (B-057): source for the royalty-free type and category icons
+#### Design input needed: reset a sprite's Spine edits (B-052)
+Data available: the sprite's Spine edits (parts, hitboxes, actions) and the asset's file companion.
+Actions it must support: drop the sprite's edits so it uses the file again (the PNG tools already have a reset).
+States to cover: no edits, edits present, reset refused.
+Placeholder in place: no (no control exists; the code path `onSpineEdits(null)` is ready).
+
+#### Decided (B-057, 2026-12-15: Option A, Pixelarticons): source for the royalty-free type and category icons
 Context: element type marks become icons, and category panels get dot/icon indicators. No icon set exists; the bundled fonts have only a few symbols (Press Start 2P has ♪ ♥ ★ but no image/film/figure shapes).
 | | Option A: Pixelarticons (library) | Option B: bundled-font glyphs only | Option C: owner supplies icons |
 |---|---|---|---|
@@ -88,51 +98,14 @@ Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-00
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
-Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done: B-046, B-053, runtime lookups for B-047–B-049. Order: B-009 click routing (unblocked) and small editor items (B-044, B-045, B-055) with the configurer tools field (B-047–B-051) in parallel; then B-052 (per-sprite Spine edits); then layers panels (B-057–B-060). B-056 waits on the bubble storage decision.
+Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Next: B-063 PNG refresh after in-place save, B-062 live-page test hook, then B-056 bubbles as elements (Overlays panel). Waiting on the owner: B-009 loop flag location, Spine reset design input.
 
-### B-052: Asset edits are saved in the scene and show in the wallpaper by default
-From TODO: "asset edits should save to the scene in the website mode. Currently only the download as zip option exists." / "The asset config being standalone is more about it being able to be used as a standlone app; it should still be deeply integrated with the wallpaper designer." / "any changes to the asset made in the viewer must, by default, reflect in the wallpaper."
-Type: feature | Status: ready | Size: L
-Modules: `src/runtime/` (scene format, applying companion data), `src/editor/asset-configurer-target.js`, `src/viewer/`, `src/export/` + `scripts/export-package.mjs`
-What: today PNG edits already go into the scene per sprite; Spine drafts (colour, parts, hitboxes, actions) stay in memory until saved to a file (folder access, desktop or ZIP), so they do not show in the wallpaper. The owner wants them in the scene by default, with saving to the file as the option. Storing them in the scene is a data-model change and touches the 2026-12-14 decision "animation authoring saves into model assets".
-Done when: an edit made in the embedded configurer shows on the stage after closing it, survives reload, and is in the exported wallpaper, with no file write.
-Needs: nothing (answered 2026-12-15 (DECISIONS): per sprite, Option B; plus options: edit the source file, download a ZIP (the 'copy beside the source' option was dropped 2026-12-15). Asset duplicates are a long-term goal). In progress 2026-12-15: runtime `spineEdits` sprite setting + viewer `spineEdits`/`onSpineEdits`/`colour`/`onColour`; editor wiring next.
-
-### B-057: Category toggle in the layers list
-From TODO: "add a mode toggle in the layers menu, cycles between stuff like (pics/pngs/jpgs/webps/webms/gifs/vids)+(spines/later implementtion live2d)+(speech bubbles/drawings)"
-Type: feature | Status: ready | Size: M
-Modules: `src/editor/layers/` (`element-rows.js` already knows each sprite's kind)
-What: three categories: media (images, GIFs, videos), models (Spine, later Live2D), overlays (speech bubbles, drawings). Stage drawings do not exist yet; bubbles are not elements yet (B-056).
-Needs: nothing (answered 2026-12-15 (DECISIONS): swipeable panels with dots/small icons: All, images/videos, bubbles/drawings, Spine/Live2D; layers span categories; a category shows only its elements by default, can be hidden or shown normally; category lock; type text → royalty-free icons). Icons: Pixelarticons SVGs copied to `assets/icons/` 2026-12-15 (see its README for the meaning of each).
-
-### B-058: Collapsible layers
-From TODO: "make layers collapsable, ability to lock/hide whole layers at standaloneability to lock/hide whole categories (as discussed 2 lines above)"
-Type: feature | Status: ready | Size: S
-Modules: `src/editor/layers/layers-list.js`
-What: a layer row can hide/show its element rows; whether collapse state is saved in the scene.
-Needs: nothing (answered 2026-12-15 (DECISIONS): view-only; collapse arrow on the left; saving is a long-term goal)
-
-### B-059: Lock/hide whole layers and categories
-From TODO: same note as B-058.
-Type: feature | Status: ready | Size: M
-Modules: `src/runtime/scene.js` (flags), `src/editor/layers/`
-What: one eye/lock for a whole layer and for a whole category (B-057).
-Needs: nothing (answered 2026-12-15 (DECISIONS): Option A separate group flags; eye and lock follow element-row conventions)
-
-### B-060: "Only this" view state
-From TODO: "ability to view ONLY from a particular layer, category, or even a scene (a third toggle option after visible/hidden)"
-Type: feature | Status: ready | Size: M
-Modules: `src/editor/layers/`, `src/runtime/` (`applyHidden` drawing)
-What: a third eye state that shows only that layer/category and hides everything else in the editor.
-Needs: nothing (answered 2026-12-15 (DECISIONS): editor-only; for categories this is their default view; the 'scene' part is dropped unless the owner raises it again)
-
-### B-061: Hitboxes outside the artwork never catch clicks
-From: found by agent (B-009 click routing).
-Type: bug | Status: ready | Size: S
-Modules: `src/runtime/scene.js` (`spriteAtPoint`, `pressSprite`), callers in `src/editor/stage/` and `src/wallpaper/`
-What: wallpaper/preview clicks first find a sprite through the artwork hit test, so an authored hitbox that sticks out past the visible art never fires (DECISIONS 2026-12-14: hitboxes trigger actions). Editor selection must keep using artwork.
-Done when: a click inside a hitbox but off the artwork plays its action in Preview and in an exported wallpaper; Edit-mode selection is unchanged.
-Needs: nothing.
+### B-056: Speech bubbles move into the asset configurer and become stage elements
+From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
+Type: feature | Status: ready (after B-057 layers panels) | Size: L
+Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
+What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
+Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
 ### B-062: Test hook for the live wallpaper page
 From: found by agent (B-009).
@@ -142,6 +115,14 @@ Done when: a test clicks a companion hitbox on `wallpaper.html` and sees the act
 Needs: nothing.
 
 ## In progress
+
+### B-063: Stage keeps showing the old file after an in-place save
+From: found by agent (B-052 wiring).
+Type: bug | Status: in-progress (Spine done 2026-12-15; PNG open) | Size: S
+Modules: `src/runtime/` (`replaceFileCompanion`; PNG: reload the sprite image), `src/editor/asset-configurer-target.js`
+What: an in-place save clears the sprite's edits because the file now has them, but loaded sprites kept acting on what they loaded before the save. Spine: fixed with `SceneController.replaceFileCompanion` (all loaded sprites of that variant switch to the saved companion). PNG: the sprite replays from the pre-save decoded original, so its edits vanish from the stage until reload; needs a runtime reload of the image from the saved file (cache-busted).
+Done when: after an in-place PNG save the stage shows the saved pixels without a page reload; Spine part already checked in asset-saving spec.
+Needs: nothing.
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
@@ -160,13 +141,6 @@ From TODO: "the viewer is only standalone in the sense that it can be accessed a
 Type: refactor | Status: parked | Size: L
 What: DECISIONS 2026-12-14 chose "extra entry in this repo" over separate packages or a separate repository. The note reopens the repository question.
 Needs: nothing; owner 2026-12-15: keep in this repo for now
-
-### B-056: Speech bubbles move into the asset configurer and become stage elements
-From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
-Type: feature | Status: ready (after B-057 layers panels) | Size: L
-Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
-What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
-Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
 ### B-043: Server export keeps only the first variant used for each character
 From: found by agent while reviewing B-041.
@@ -194,6 +168,71 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-064: Undo of an in-place save restores the sprite
+From: found by agent (B-063).
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/asset-configurer.js` (`onFileUndone` host option), `src/editor/asset-configurer-target.js` (`restoreFileEdits`, per-sprite save history)
+Done: after an undone in-place save the sprite gets its pre-save PNG/Spine edits back and loaded sprites of that variant act on the previous file companion again.
+Checked 2026-12-15: asset-saving spec (Spine: edits back, file companion absent again); 38/38 focused specs.
+
+### B-052: Asset edits are saved in the scene and show in the wallpaper by default
+From TODO: "asset edits should save to the scene in the website mode. Currently only the download as zip option exists." / "The asset config being standalone is more about it being able to be used as a standlone app; it should still be deeply integrated with the wallpaper designer." / "any changes to the asset made in the viewer must, by default, reflect in the wallpaper."
+Type: feature | Status: done 2026-12-15 | Size: L
+Modules: `src/runtime/` (scene format, applying companion data), `src/editor/asset-configurer-target.js`, `src/viewer/`, `src/export/` + `scripts/export-package.mjs`
+What: today PNG edits already go into the scene per sprite; Spine drafts (colour, parts, hitboxes, actions) stay in memory until saved to a file (folder access, desktop or ZIP), so they do not show in the wallpaper. The owner wants them in the scene by default, with saving to the file as the option. Storing them in the scene is a data-model change and touches the 2026-12-14 decision "animation authoring saves into model assets".
+Done when: an edit made in the embedded configurer shows on the stage after closing it, survives reload, and is in the exported wallpaper, with no file write.
+Needs: nothing (answered 2026-12-15 (DECISIONS): per sprite, Option B; plus options: edit the source file, download a ZIP (the 'copy beside the source' option was dropped 2026-12-15). Asset duplicates are a long-term goal). In progress 2026-12-15: runtime `spineEdits` sprite setting + viewer `spineEdits`/`onSpineEdits`/`colour`/`onColour`; editor wiring next.
+Done: runtime sprite setting `spineEdits` (companion v1, per sprite and character) replaces the file companion for that sprite's slot defaults, hitboxes and click actions, in the editor and in wallpapers (scene state carries it; exporters unchanged). The embedded configurer seeds from the sprite (`spineEdits`, `colour`) and commits every accepted change (`onSpineEdits`, `onColour` → sprite tint); refusals revert the preview. In-place file saves clear the sprite's Spine edits (tint stays); ZIP and separate-folder saves leave them.
+Checked 2026-12-15: spine-edits (one sprite only, reload, invalid refused, offline export), asset-configurer (edits on the originating sprite only; sibling untouched; stage shows them at once; reload; offline export), asset-saving (in-place save clears, tint kept), viewer contract tests; full suite.
+Open: no Spine reset control (design input above).
+
+### B-057: Category toggle in the layers list
+From TODO: "add a mode toggle in the layers menu, cycles between stuff like (pics/pngs/jpgs/webps/webms/gifs/vids)+(spines/later implementtion live2d)+(speech bubbles/drawings)"
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/editor/layers/` (`element-rows.js` already knows each sprite's kind)
+What: three categories: media (images, GIFs, videos), models (Spine, later Live2D), overlays (speech bubbles, drawings). Stage drawings do not exist yet; bubbles are not elements yet (B-056).
+Needs: nothing (answered 2026-12-15 (DECISIONS): swipeable panels with dots/small icons: All, images/videos, bubbles/drawings, Spine/Live2D; layers span categories; a category shows only its elements by default, can be hidden or shown normally; category lock; type text → royalty-free icons). Icons: Pixelarticons SVGs copied to `assets/icons/` 2026-12-15 (see its README for the meaning of each).
+Done: panels All / Media / Overlays / Models with Pixelarticons indicators (click or horizontal swipe); every panel lists all layers with only its elements; entering a category sets the editor-only "only" view; category eye cycles only → hidden (saved) → normal; category lock (saved); element type text replaced by icons with accessible names.
+Checked 2026-12-15: new layers-panels spec, layers/layers-elements/group-flags specs; full suite.
+Placeholders: indicator look, panel/icon names, eye/lock glyphs and labels, panel strip position, no swipe animation, the style.css block.
+
+### B-058: Collapsible layers
+From TODO: "make layers collapsable, ability to lock/hide whole layers at standaloneability to lock/hide whole categories (as discussed 2 lines above)"
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/editor/layers/layers-list.js`
+What: a layer row can hide/show its element rows; whether collapse state is saved in the scene.
+Needs: nothing (answered 2026-12-15 (DECISIONS): view-only; collapse arrow on the left; saving is a long-term goal)
+Done: ▾ arrow on the left of each layer row collapses its element rows; view-only (saving it is a long-term goal).
+Checked 2026-12-15: layers-panels spec.
+
+### B-059: Lock/hide whole layers and categories
+From TODO: same note as B-058.
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/runtime/scene.js` (flags), `src/editor/layers/`
+What: one eye/lock for a whole layer and for a whole category (B-057).
+Needs: nothing (answered 2026-12-15 (DECISIONS): Option A separate group flags; eye and lock follow element-row conventions)
+Done: runtime layer `hidden`/`locked` and `categoryFlags` (saved, separate from element flags, which come back when the group is turned on); `isSpriteHidden`/`isSpriteLocked` used for drawing, hit-testing, rotation refusal and every editor drag/resize/rotate/key/scale/auto-size check; layer rows get eye and lock.
+Checked 2026-12-15: group-flags spec, editing spec (sprite on a locked layer can't be dragged, nudged or scaled; unlocking restores), layers-panels; full suite.
+
+### B-060: "Only this" view state
+From TODO: "ability to view ONLY from a particular layer, category, or even a scene (a third toggle option after visible/hidden)"
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/editor/layers/`, `src/runtime/` (`applyHidden` drawing)
+What: a third eye state that shows only that layer/category and hides everything else in the editor.
+Needs: nothing (answered 2026-12-15 (DECISIONS): editor-only; for categories this is their default view; the 'scene' part is dropped unless the owner raises it again)
+Done: `setViewOnly({ layerId } | { category })`, editor-only, never saved, cleared on scene load and when its layer is removed; layer eye cycles visible → hidden → only → visible.
+Checked 2026-12-15: group-flags and layers-panels specs.
+
+### B-061: Hitboxes outside the artwork never catch clicks
+From: found by agent (B-009 click routing).
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `src/runtime/scene.js` (`spriteAtPoint`, `pressSprite`), callers in `src/editor/stage/` and `src/wallpaper/`
+What: wallpaper/preview clicks first find a sprite through the artwork hit test, so an authored hitbox that sticks out past the visible art never fires (DECISIONS 2026-12-14: hitboxes trigger actions). Editor selection must keep using artwork.
+Done when: a click inside a hitbox but off the artwork plays its action in Preview and in an exported wallpaper; Edit-mode selection is unchanged.
+Needs: nothing.
+Done: `SceneController.spriteForPress(x, y)` (effective-companion hitbox first, else artwork); Preview and wallpaper presses use it; Edit-mode selection keeps `spriteAtPoint`.
+Checked 2026-12-15: spine-edits spec reproduces the miss with `spriteAtPoint` and the hit with `spriteForPress`; full suite.
 
 ### B-044: Element scale above 5×
 From TODO: "scale should go beyond 5 under element settings"
