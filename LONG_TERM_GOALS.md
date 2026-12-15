@@ -59,3 +59,7 @@ What: let a regular browser opened on `pnpm run serve` write files in place afte
 ## Tabled: should the sprite lock block auto-match and tint?
 From: owner, 2026-12-15 (current behaviour correct, table for later).
 Current: auto-match colour and tint ignore the lock (it blocks move, scale, rotate, auto-size). Alternative: the lock also blocks auto-match (and possibly tint).
+
+## Tabled: browser-folder library refreshes written paths (B-063, Option A)
+From: owner, 2026-12-15 ("for now, table implementing A for later").
+Current: after an in-place save/undo the editor rescans the whole browser folder library. Later: `src/library` refreshes the File snapshot of each written/restored path (`assets.refresh(path)`, optional `assets` on `undoBrowserAsset`), avoiding the rescan.
