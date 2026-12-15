@@ -22,3 +22,19 @@ What: depth blur; saturation/contrast/hue for all sprite types; edge feather, ou
 ## Animation authoring beyond the first release
 From: owner decisions 2026-12-14.
 What: Live2D authoring; reversing and trimming animations into new ones; rewriting edits into Spine JSON of the same version (companion file first).
+
+## Pixel-exact part picking in the configurer
+From: owner, 2026-12-15 (B-047; outlines are enough for now).
+What: ignore transparent texture pixels when clicking or box-selecting parts; needs a texture readback per pick.
+Start from: `slotsAtPoint` / `slotsInRect` in `src/runtime/spine-player.js`.
+
+## Duplicate an asset
+From: owner, 2026-12-15 (B-052).
+What: make a copy of an asset in the library so edits can differ between copies.
+
+## Save a layer's collapsed state
+From: owner, 2026-12-15 (B-058; collapse is view-only for now).
+
+## Restart a running click action
+From: owner, 2026-12-15 (B-009; a click during an action currently does nothing).
+What: an option to let a repeated click restart the running action.
