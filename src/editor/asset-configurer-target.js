@@ -9,8 +9,9 @@
  *     applyPngEdits              publish PNG edits to the originating sprite
  *     applySpineEdits            publish a Spine companion edit to the originating sprite
  *     applyColour                set the originating sprite's tint
- *     clearFileEdits             drop the sprite's PNG / Spine edits once baked into the source file
- *     restoreFileEdits           undo of an in-place save: give the sprite its pre-save edits back
+ *     clearFileEdits             drop the sprite's PNG / Spine edits once baked into the source file;
+ *                                loaded sprites of that file switch to it (B-063)
+ *     restoreFileEdits           undo of an in-place save: sprites switch back to the old file, the sprite gets its edits back
  *     savedStates                internal: per-sprite stack of pre-save states
  *
  * NOTES
@@ -107,7 +108,8 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
 
   /** In: captured sprite and source entry. Out: promise resolving after edits are cleared.
    * Why: once PNG or Spine edits are baked into the source file, replaying them would
-   *   double-apply (PNG) or shadow later file changes (Spine). Tint is not in the file and stays. */
+   *   double-apply (PNG) or shadow later file changes (Spine). Tint is not in the file and stays.
+   *   B-063: loaded sprites of that file then draw from / act on the saved file. */
   async function clearFileEdits(sprite, character) {
     if (!isSameTarget(sprite, character)) return;
     const imageEdits = scene.getSpriteImageEdits(sprite.id);
@@ -116,6 +118,8 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
     if (imageEdits?.ops.length && (await scene.setSpriteImageEdits(sprite.id, { v: 1, ops: [] }))) {
       scene.persistStage();
     }
+    // B-063: every loaded sprite of this PNG re-reads the saved file and keeps its own edits.
+    if (imageEdits) await scene.reloadFileImage(sprite.characterId);
     if (spineEdits) {
       // B-063: the file now holds these edits; loaded sprites of this variant switch to it.
       scene.replaceFileCompanion(sprite.characterId, sprite.variant, spineEdits);
@@ -125,7 +129,7 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
 
   /** In: captured sprite and source entry. Out: promise resolving after the pre-save state is back.
    * Why: B-064: undoing an in-place save restores the old file, so the sprite gets its edits back
-   *   and loaded sprites of the variant act on the old companion again. */
+   *   and loaded sprites act on the old companion (Spine) or draw from the old file (PNG) again. */
   async function restoreFileEdits(sprite, character) {
     const previous = savedStates(sprite).pop();
     if (!previous || !isSameTarget(sprite, character)) return;
@@ -133,6 +137,8 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
       scene.replaceFileCompanion(sprite.characterId, sprite.variant, previous.fileCompanion);
       scene.setSpriteSpineEdits(sprite.id, previous.spineEdits);
     }
+    // The restored file replaces the saved one under every loaded sprite before the edits return.
+    if (previous.imageEdits) await scene.reloadFileImage(sprite.characterId);
     if (previous.imageEdits?.ops.length && (await scene.setSpriteImageEdits(sprite.id, previous.imageEdits))) {
       scene.persistStage();
     }
