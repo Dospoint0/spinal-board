@@ -1373,22 +1373,25 @@ export class SpineModel {
   }
 
   /** In: stage point and canvas size in CSS px, plus an optional companion draft.
-   * Out: the first hitbox on an active bone containing the point, or null (also when hidden).
-   * Why: B-061 click routing must find hitboxes outside the visible artwork. */
+   * Out: the first hitbox with action steps, on an active bone, containing the point; or null (also when hidden).
+   * Why: B-061 click routing must find hitboxes outside the visible artwork. A hitbox whose action
+   *   has no steps counts as absent, so the click falls through to the default (owner, 2026-12-15). */
   companionHitboxAt(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
     if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion?.hitboxes.length) return null;
+    const playable = companion.hitboxes.filter((hitbox) => hitbox.action?.steps.length);
+    if (!playable.length) return null;
     const point = this.screenToWorld(x, y, canvasW, canvasH);
-    return hitboxAtPoint(companion.hitboxes, (name) => this.skeleton.findBone(name), point);
+    return hitboxAtPoint(playable, (name) => this.skeleton.findBone(name), point);
   }
 
   /** In: stage point and canvas size in CSS px, plus an optional companion draft
    *   (default: `effectiveCompanion`).
-   * Out: matched hitbox action (including an empty action), artwork default, or null.
+   * Out: matched hitbox action (hitboxes without steps are skipped), else the artwork default, or null.
    * Why: authored hitboxes can extend outside the visible attachment geometry. */
   spineActionAtPoint(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
     if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
     const hitbox = this.companionHitboxAt(x, y, canvasW, canvasH, companion);
-    if (hitbox) return hitbox.action ?? null;
+    if (hitbox) return hitbox.action;
     return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
   }
 
