@@ -23,6 +23,7 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 | `asset-drafts.js`, `spine-draft-data.js`, `asset-baseline.js` | Mount-lifetime draft identity; validated companion edits; source SHA-256 baselines |
 | `colour-draft.js` | Preview Spine tint and retain it in memory by draft key |
 | `spine-authoring.js`, `spine-part-controls.js` | Coordinate live companion drafts; native Spine slot defaults |
+| `name-filter.js` | Placeholder search field and case-insensitive name match for the slot list and bone select |
 | `hitbox-controls.js`, `hitbox-overlay.js`, `hitbox-gesture.js` | Hitbox forms, bone-following SVG and pointer capture, bone-local saved shapes |
 | `action-steps-editor.js`, `action-step-row.js` | Inline action steps, reorder, clipboard/apply-to-all, ending idle and Play |
 | `png-authoring.js` | PNG edit-list preview, validation and optional host commit |
@@ -44,7 +45,8 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 - Action commands use a manual popover: Chromium can light-dismiss an automatic one on the same right-button release that opened it. Field editing retains its native context menu.
 - `getSaveData()` returns only explicit drafts to save: a Spine companion draft or non-empty PNG edit list, with the source file's SHA-256 baseline. `markSaved`/`setActiveBaseline` update that baseline after a host write or undo. Save UI appears only when the host provides a save adapter.
 - In-place PNG file saves clear the baked edit list in the originating scene sprite and preview; separate-folder saves leave the source and its per-sprite list untouched.
-- PLACEHOLDER: not designed: page layout, native inputs and menus, outlines, PNG numeric crop/fill, and status wording. File saves and the final action click/retrigger behavior are separate from draft authoring.
+- The slot and bone filters only hide entries: hidden slots keep their checkbox draft, and the chosen bone stays listed (and chosen) even when it does not match. Test hooks: `data-viewer-spine-parts-filter`, `data-viewer-bone-filter`.
+- PLACEHOLDER: not designed: page layout, native inputs and menus, outlines, PNG numeric crop/fill, slot/bone filter fields, and status wording. File saves and the final action click/retrigger behavior are separate from draft authoring.
 
 ## Tests
 `tests/e2e/viewer.spec.js`. Set `LWPG_VIEWER_STATIC_ROOT` to the directory printed by `node scripts/build-pages.mjs` to exercise the actual Pages artifact.

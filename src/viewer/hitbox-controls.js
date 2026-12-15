@@ -4,6 +4,7 @@
  * INDEX
  *   createHitboxControls  assemble the forms and bind host callbacks
  *     show                refresh choices and availability from the host
+ *     renderBones         list the bones matching the filter, keeping the chosen one
  *     updateWidth         make local width editable only for strokes
  *     submitDraw          send a drawing aid request, not a saved shape
  *     selectHitbox        request selection by companion ID
@@ -15,6 +16,7 @@
  *   setChoices            populate a select using plain text labels
  */
 import { COMPANION_LIMITS } from "../runtime/companion-format.js";
+import { createNameFilter, matchesFilter } from "./name-filter.js";
 
 const { maxHitboxes, maxNameLength } = COMPANION_LIMITS;
 const DRAWING_AIDS = [
@@ -29,6 +31,8 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   const element = document.createElement("div");
   element.dataset.viewerHitboxControls = "";
 
+  // Outside the draw form so Enter in the search field cannot submit a draw request.
+  const boneFilter = createNameFilter("viewerBoneFilter", () => renderBones(bone.value));
   const drawForm = control("form", "draw-form");
   drawForm.title = "Hold Alt to smooth a lasso or stroke while drawing.";
   const bone = control("select", "bone", { required: true });
@@ -49,9 +53,10 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   const rename = control("button", "rename", { type: "submit", textContent: "Rename" });
   const remove = control("button", "remove", { type: "button", textContent: "Remove" });
   editForm.append(labelled("Hitbox", selected), labelled("Name", renameName), rename, remove);
-  element.append(drawForm, editForm);
+  element.append(boneFilter.label, drawForm, editForm);
 
   let currentId = "";
+  let boneNames = [];
   kind.addEventListener("change", updateWidth);
   drawForm.addEventListener("submit", submitDraw);
   selected.addEventListener("change", selectHitbox);
@@ -65,9 +70,8 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
    * Out: none; refreshes choices and native control availability.
    * Why: selection and authoring state belong to the host; the count cap only blocks new drawings. */
   function show({ bones = [], hitboxes = [], selectedId, drawing = false, enabled = false }) {
-    const previousBone = bone.value;
-    setChoices(bone, bones.map((name) => [name, name]));
-    if (bones.includes(previousBone)) bone.value = previousBone;
+    boneNames = bones;
+    renderBones(bone.value);
 
     const hitbox = hitboxes.find(({ id }) => id === selectedId);
     currentId = hitbox?.id ?? "";
@@ -83,6 +87,15 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
     selected.disabled = !editable || !hitboxes.length;
     renameName.disabled = rename.disabled = remove.disabled = !editable || !currentId;
     updateWidth();
+  }
+
+  /** In: bone name to keep chosen (may be absent from the current bones). Out: none; refills the select.
+   * Why: the filter narrows the choices but must never change which bone a draw request uses,
+   *   so the chosen bone stays listed even when it does not match. */
+  function renderBones(keep) {
+    const shown = boneNames.filter((name) => name === keep || matchesFilter(name, boneFilter.input.value));
+    setChoices(bone, shown.map((name) => [name, name]));
+    if (shown.includes(keep)) bone.value = keep;
   }
 
   /** In: current aid and draw availability. Out: none; updates width availability.

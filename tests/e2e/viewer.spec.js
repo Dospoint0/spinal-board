@@ -9,7 +9,8 @@
  *   copyHero40      copy the hero40 Spine folder into the test output
  *   dropFiles       drop files on the configurer with a synthetic DataTransfer
  *   waitLoaded      wait until the shown asset reports "loaded"
- *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls
+ *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls,
+ *     Spine Parts and bone filters
  */
 import { test, expect } from "playwright/test";
 import { mkdir, copyFile, readFile } from "node:fs/promises";
@@ -243,6 +244,66 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("step-type").nth(1).selectOption("bubble");
   await action("drag").nth(1).press("ArrowUp");
   expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
+  expect(errors).toEqual([]);
+});
+
+test("Spine Parts and bone filters narrow their lists without changing drafts or the chosen bone", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  const inspection = () => page.evaluate(() => window.__spinalViewer.inspect().spine);
+
+  // Spine Parts: hide one slot, then filter it out of view by another slot's name.
+  const parts = page.locator("[data-viewer-spine-part]");
+  const slots = await parts.evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerSpinePart));
+  const hiddenSlot = slots[0];
+  const query = slots.find((name) => !name.toLowerCase().includes(hiddenSlot.toLowerCase())
+    && !hiddenSlot.toLowerCase().includes(name.toLowerCase()));
+  const matching = slots.filter((name) => name.toLowerCase().includes(query.toLowerCase()));
+  await page.locator(`[data-viewer-spine-part="${hiddenSlot}"]`).uncheck();
+  const partsFilter = page.locator("[data-viewer-spine-parts-filter]");
+  await partsFilter.fill(query.toUpperCase());
+  await expect(page.locator("[data-viewer-spine-part]:visible")).toHaveCount(matching.length);
+  await expect(page.locator(`[data-viewer-spine-part="${hiddenSlot}"]`)).toBeHidden();
+  // A visible toggle refreshes the list with the same slots; the filter and the hidden draft survive.
+  await page.locator(`[data-viewer-spine-part="${query}"]`).uncheck();
+  await expect(partsFilter).toHaveValue(query.toUpperCase());
+  await expect(page.locator("[data-viewer-spine-part]:visible")).toHaveCount(matching.length);
+  expect((await inspection()).draft.parts.hidden).toEqual(expect.arrayContaining([hiddenSlot, query]));
+  await partsFilter.fill("");
+  await expect(page.locator("[data-viewer-spine-part]:visible")).toHaveCount(slots.length);
+  await expect(page.locator(`[data-viewer-spine-part="${hiddenSlot}"]`)).not.toBeChecked();
+
+  // Bones: a filter that excludes the chosen bone keeps it chosen and listed.
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  const options = () => field("bone").locator("option").evaluateAll((nodes) => nodes.map((node) => node.value));
+  const bones = await options();
+  const chosen = bones.at(-1);
+  await field("bone").selectOption(chosen);
+  const boneQuery = bones.find((name) => !chosen.toLowerCase().includes(name.toLowerCase())
+    && !name.toLowerCase().includes(chosen.toLowerCase()));
+  const boneFilter = page.locator("[data-viewer-bone-filter]");
+  await boneFilter.fill(boneQuery.toUpperCase());
+  const narrowed = bones.filter((name) => name === chosen || name.toLowerCase().includes(boneQuery.toLowerCase()));
+  expect(narrowed.length).toBeLessThan(bones.length);
+  await expect.poll(options).toEqual(narrowed);
+  await expect(field("bone")).toHaveValue(chosen);
+  await field("kind").selectOption("rect");
+  await field("draw").click();
+  const stage = await page.locator("[data-viewer-stage] canvas").boundingBox();
+  const x = stage.x + stage.width * 0.36;
+  const y = stage.y + stage.height * 0.36;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 90, y + 110);
+  await page.mouse.up();
+  await expect.poll(async () => (await inspection()).draft?.hitboxes[0]?.bone).toBe(chosen);
+  // Refreshing the form after the draw keeps the filter; clearing it restores every bone.
+  await expect(boneFilter).toHaveValue(boneQuery.toUpperCase());
+  await expect.poll(options).toEqual(narrowed);
+  await boneFilter.fill("");
+  await expect.poll(options).toEqual(bones);
+  await expect(field("bone")).toHaveValue(chosen);
   expect(errors).toEqual([]);
 });
 
