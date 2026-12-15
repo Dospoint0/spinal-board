@@ -98,13 +98,33 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Evening 2026-12-15: B-062, B-065, B-066, B-067, B-068 done; backdrop drag rule and touch-only swipe applied. Next: B-063 PNG refresh (in progress), then B-056 (plan confirmed). Waiting on the owner: remaining confirmations, B-067 trigger/menu design.
 
-### B-069: Voice line, speech bubble and hold stay part of clicks (with companion actions)
-From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be part of the new workflow as well, I never gave instructions to remove those functionalities."; chose "Both").
-Type: bug/feature | Status: in-progress (default part) | Size: M
-Modules: `src/runtime/` (`pressSprite`/`_clickAction`), later `src/runtime/companion-format.js` + `src/viewer/` (action-level override/add)
-What: (a) sprite-level voice + bubble play on every click even when a companion action runs; hold as before; (b) a hitbox with an empty action falls through to the default action; (c) later: an action can override or add its own voice/bubble (format detail to ask the owner, e.g. per-action `voice`/`bubble` fields: inherit / none / own).
-Done when: click-actions spec covers (a) and (b); (c) specified by the owner and round-trips in `.spinal.json`.
-Needs: (c) format detail from the owner. Depends on: B-063 (same agent/module), B-056 (bubble settings move).
+### B-069: Voice line, speech bubble and hold stay part of clicks; steps mix animation, voice and bubble
+From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be part of the new workflow as well, I never gave instructions to remove those functionalities."; "for each action trigger, including default (but not idle), the actions can include voices, bubbles, AND animations; and the three types can coexist at one step").
+Type: feature | Status: in-progress | Size: L
+Modules: `src/runtime/` (companion-format, companion-encode, scene clicks/playback), `src/viewer/` (action editor), `scripts/` (export of companion audio)
+Done 2026-12-15: (a) sprite voice + bubble play on every accepted click, also with companion actions (an action bubble step wins); hold only without an action; (b) an empty hitbox falls through to the default action. click-actions spec; full suite 290/290.
+Next: (c) step model per DECISIONS 2026-12-15 "Trigger action step model": step = { animation?, voice?, bubble?, parts? }; next step when its animation ends; content = sprite line (number/next) or own companion content; an action voice/bubble replaces the matching sprite default. Runtime first, then the viewer action editor (after B-056's viewer work).
+Choices to confirm: a click ignored during a finite action plays no voice/bubble either.
+Needs: nothing.
+### B-070: Configurer preview shows the old PNG after an in-place save
+From: found by agent (B-063).
+Type: bug | Status: ready | Size: S
+Modules: `src/viewer/asset-configurer.js` (`markSaved`: call the preview scene's `reloadFileImage`)
+Done when: after an in-place PNG save the configurer preview shows the saved pixels; test in asset-saving spec.
+
+### B-071: A new `.spinal.json` saved into a browser folder is not in the library list
+From: found by agent (B-063).
+Type: bug | Status: ready | Size: S
+Modules: `src/editor/asset-saving/` (rescan keeps the old character list), `src/library/` (association)
+What: sprites use it now (`replaceFileCompanion`), but a later reload of that sprite in the session doesn't find it.
+Done when: after an in-place Spine save that creates the companion, removing and re-adding the sprite uses it.
+
+### B-072: Check videos after a browser-folder rescan
+From: found by agent (B-063).
+Type: bug (unverified) | Status: ready | Size: S
+Modules: `src/editor/asset-saving/`, `src/runtime/asset-source.js`
+What: resetting the asset source revokes every blob URL, including those of playing videos.
+Done when: a looping video from a browser folder keeps playing (and survives a reload) after an in-place save of another asset; test added.
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
@@ -115,13 +135,6 @@ Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited fr
 
 ## In progress
 
-### B-063: Stage keeps showing the old file after an in-place save
-From: found by agent (B-052 wiring).
-Type: bug | Status: in-progress (Spine done 2026-12-15; PNG open) | Size: S
-Modules: `src/runtime/` (`replaceFileCompanion`; PNG: reload the sprite image), `src/editor/asset-configurer-target.js`
-What: an in-place save clears the sprite's edits because the file now has them, but loaded sprites kept acting on what they loaded before the save. Spine: fixed with `SceneController.replaceFileCompanion` (all loaded sprites of that variant switch to the saved companion). PNG: the sprite replays from the pre-save decoded original, so its edits vanish from the stage until reload; needs a runtime reload of the image from the saved file (cache-busted).
-Done when: after an in-place PNG save the stage shows the saved pixels without a page reload; Spine part already checked in asset-saving spec.
-Needs: nothing.
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
@@ -167,6 +180,15 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-063: Stage keeps showing the old file after an in-place save
+From: found by agent (B-052 wiring).
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `src/runtime/` (`replaceFileCompanion`; PNG: reload the sprite image), `src/editor/asset-configurer-target.js`
+What: an in-place save clears the sprite's edits because the file now has them, but loaded sprites kept acting on what they loaded before the save. Spine: fixed with `SceneController.replaceFileCompanion` (all loaded sprites of that variant switch to the saved companion). PNG: the sprite replays from the pre-save decoded original, so its edits vanish from the stage until reload; needs a runtime reload of the image from the saved file (cache-busted).
+Done when: after an in-place PNG save the stage shows the saved pixels without a page reload; Spine part already checked in asset-saving spec.
+Needs: nothing.
+Checked 2026-12-15: `SceneController.reloadFileImage(characterId)` (cache-busted reload, each sprite re-applies its own edits); browser folders rescan after in-place save/undo (owner Option C; Option A tabled). asset-saving spec: desktop-writer and browser-folder PNG save + undo with a sibling keeping its own crop (both failed before); full suite 290/290 (4 skipped).
 
 ### B-065: `.spinal.json` v2 — loop on the action (set), step loop removed
 From: owner decision 2026-12-15 (B-009 loop flag, Option A; "No need to continue supporting old version").
