@@ -133,8 +133,20 @@ test("Background mode: backdrop image adjustments, stage drag, hidden for solid 
   expect((await savedState(page)).bg.adjust).toEqual(adjust);
   expect((await activeSaved(page)).x).not.toBe(spriteBefore.x);
 
+  // Nothing selected: the panel shows the background, but only the Background switch
+  // unlocks the backdrop (owner 2026-12-15), so a drag on the empty stage moves nothing.
+  await page.locator("#reset-btn").click();
+  await expect(page.locator("#appearance-mode")).toBeHidden();
+  await expect(section).toBeVisible();
+  if ((await page.locator("#edit-btn").getAttribute("aria-pressed")) === "false") await page.locator("#edit-btn").click();
+  const cleared = (await savedState(page)).bg.adjust;
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + box.width * 0.1, from.y + box.height * 0.1, { steps: 4 });
+  await page.mouse.up();
+  expect((await savedState(page)).bg.adjust).toEqual(cleared);
+
   // A solid colour has nothing to adjust.
-  await page.locator("#mode-background").click();
   await page.locator("#background-select").selectOption("#ffffff");
   await expect(section).toBeHidden();
 });

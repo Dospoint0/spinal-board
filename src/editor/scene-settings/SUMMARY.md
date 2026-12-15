@@ -19,7 +19,7 @@ How it works: `main.js` calls `createSceneSettings(deps)` first among the factor
 `src/runtime/` (`SceneController`: `bgMode`, `bgColor`, `bgImageBlob`, `bgIsVideo`, `bgAdjust`, `setBackdropAdjust`, `spriteAtPoint`, `applyBackground`, `applyBgImage`, `audioVolume`, `persistStage`; `backdrop-adjust.js` `BACKDROP_ADJUST_DEFAULTS`), bundled files under `assets/img/backgrounds/`.
 
 ## Gotchas
-- Backdrop drag (PROVISIONAL, details not specified by the owner): edit mode + panel showing the background; with an asset selected and the Background switch on, any stage drag moves the backdrop; with nothing selected, only drags that start off every sprite. It listens in the capture phase on `#stage-content` and stops the event, so sprite editing does not also run. Each move persists (setBackdropAdjust).
+- Backdrop drag (owner 2026-12-15): only in edit mode with an asset selected and the Background switch on; then any stage drag moves the backdrop. With nothing selected the backdrop is locked even though the background panel shows. It listens in the capture phase on `#stage-content` and stops the event, so sprite editing does not also run. Each move persists (setBackdropAdjust).
 - New toggles use the `hidden` attribute: there is no global `.hidden` rule in `style.css`.
 - Bundled backdrops are menu options with values `anime:<file name>`; the file list comes from the menu markup itself.
 - A bundled backdrop is fetched asynchronously; if the scene or menu changed meanwhile, it is dropped.

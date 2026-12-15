@@ -14,10 +14,10 @@
  * NOTES
  *   All changes go through SceneController.setBackdropAdjust (normalises, repaints,
  *   persists, emits bgChanged; perspective guides follow through main.js).
- *   Stage drag (PROVISIONAL: interaction details not specified by the owner): only in
- *   edit mode while the panel shows the background; with an asset selected and the
- *   Background switch on, a drag anywhere moves the backdrop; with nothing selected,
- *   only a drag that does not start on a sprite does (a sprite still gets selected).
+ *   Stage drag (owner 2026-12-15: "if background mode isnt selected; bg is locked"):
+ *   only in edit mode with an asset selected and the Background switch on; then a
+ *   drag anywhere moves the backdrop. With nothing selected the panel shows the
+ *   background too, but the backdrop stays locked (owner: only the switch unlocks it).
  *   PLACEHOLDER: not designed (controls and their ranges).
  */
 import { BACKDROP_ADJUST_DEFAULTS } from "../../runtime/backdrop-adjust.js";
@@ -87,8 +87,8 @@ export function createBackdropAdjustControls(ctx) {
    * Why: see NOTES; the sprite editing handlers on the canvas must not also run. */
   function startBackdropDrag(ev) {
     if (ev.button !== 0 || !ctx.isEditMode() || !ctx.isBackgroundShown() || !isAdjustable()) return;
+    if (!ctx.getActiveSprite()) return; // nothing selected: no Background switch, backdrop locked
     const p = ctx.clientToStage(ev.clientX, ev.clientY);
-    if (!ctx.getActiveSprite() && (ev.target !== el.stageCanvas || scene.spriteAtPoint(p.x, p.y))) return;
     ev.stopPropagation();
     ev.preventDefault();
     const start = scene.bgAdjust ?? BACKDROP_ADJUST_DEFAULTS;
