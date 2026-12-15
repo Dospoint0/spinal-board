@@ -66,7 +66,7 @@ export function attachWallpaperInput({ canvas, scene }) {
     if (ev.button !== 0) return;
     const rect = canvas.getBoundingClientRect();
     const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
-    const sprite = scene.spriteAtPoint(x, y);
+    const sprite = scene.spriteForPress(x, y);
     if (sprite) scene.pressSprite(sprite, x, y);
   });
   const release = () => scene.releaseSprite();

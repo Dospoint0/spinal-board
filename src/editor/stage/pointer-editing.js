@@ -42,7 +42,9 @@ export function createPointerEditing(ctx, parts) {
       if (ev.button !== 0) return; // left button / primary touch only
       const p = clientToStage(ev.clientX, ev.clientY);
       if (startRotate(p)) return; // edit mode: a corner zone of the active sprite
-      const sprite = scene.spriteAtPoint(p.x, p.y);
+      // Edit mode selects by artwork; Preview presses also reach hitboxes that
+      // extend past the artwork (B-061).
+      const sprite = state.editMode ? scene.spriteAtPoint(p.x, p.y) : scene.spriteForPress(p.x, p.y);
       if (!sprite) return;
       scene.activateSprite(sprite.id);
 

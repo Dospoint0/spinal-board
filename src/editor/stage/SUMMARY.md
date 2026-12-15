@@ -19,7 +19,7 @@ How it works: `main.js` calls `createStageInteraction(deps)` once, before `creat
 | `sprite-keys.js` | `handleSpriteKey`: delete, arrow nudge, +/- resize of the active sprite |
 
 ## Depends on
-`src/runtime/` (`SceneController`: `spriteAtPoint`, `setSpriteRotation`, `activateSprite`, `pressSprite`, `releaseSprite`, `removeSprite`, `persistStage`, `sprites`, `activeSpriteId`, `relayout`, `bringSpriteToFront`; the sprite record's `locked` flag (B-007a); `sprite.model.modelRect/layoutConfig/mirror/rotation` on `SpineModel`), the perspective tool through `getPerspective()`.
+`src/runtime/` (`SceneController`: `spriteAtPoint` (edit-mode selection), `spriteForPress` (Preview presses, B-061), `setSpriteRotation`, `activateSprite`, `pressSprite`, `releaseSprite`, `removeSprite`, `persistStage`, `sprites`, `activeSpriteId`, `relayout`, `bringSpriteToFront`; the sprite record's `locked` flag (B-007a); `sprite.model.modelRect/layoutConfig/mirror/rotation` on `SpineModel`), the perspective tool through `getPerspective()`.
 
 ## Performance
 Nothing here runs per frame. `updateEditOverlays` runs on edits, pointer moves during a drag, resizes and scene events; idle pointer moves return before any work, except over the canvas in edit mode, where one `modelRect` corner-zone test sets the rotate cursor.
