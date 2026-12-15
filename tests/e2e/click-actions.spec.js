@@ -6,6 +6,8 @@
  * endIdle and does not block clicks: a click starts the clicked action. Sprites
  * without a companion keep the legacy click path. A hitbox whose action has no steps
  * counts as absent: the click falls through to the default (owner, 2026-12-15).
+ * Every click also plays the sprite's voice line and bubble; an action with its own
+ * bubble step shows only that bubble (owner, 2026-12-15; editor test).
  * Covered in the editor's Preview mode (and Edit mode gating) and an offline
  * exported package; B-062: the live page (`wallpaper.html`, reading the
  * editor's current scene from localStorage) plays a hitbox action.
@@ -17,6 +19,7 @@
  *   clickAt         mouse click at a stage point on #stage-canvas
  *   expectRouting   the shared click assertions for one page
  *   expectHitboxPlays  the hero hitbox click plays its action, then its endIdle
+ *   expectVoiceAndBubble  action clicks still play the voice line and one bubble
  */
 import { test, expect } from "playwright/test";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -47,7 +50,7 @@ const HERO = {
 const LOOPER = {
   spinal: 2,
   defaultAction: { loop: true, steps: [{ type: "animation", name: "jump" }, { type: "animation", name: "walk" }], endIdle: "run" },
-  hitboxes: [{ ...HERO.hitboxes[1], action: { steps: [{ type: "animation", name: "shoot", repeat: 2 }], endIdle: "aim" } }],
+  hitboxes: [{ ...HERO.hitboxes[1], action: { steps: [{ type: "bubble" }, { type: "animation", name: "shoot", repeat: 2 }], endIdle: "aim" } }],
 };
 
 const SPRITES = [
@@ -187,6 +190,50 @@ async function expectHitboxPlays(page) {
   await expect.poll(() => readRoles(page, "hero"), { timeout: 10000 }).toEqual({ track: "walk", active: false });
 }
 
+/** In: editor page after expectRouting (hero in its endIdle, looper in its hitbox endIdle).
+ * Out: none; asserts a default-action click plays voice + sprite bubble with the action, and a
+ *   hitbox action with a bubble step plays voice and shows only the action's bubble.
+ * Why: owner 2026-12-15: actions replace only the click animation. Voice calls are counted at
+ *   `playSpriteAudio` (the temporary library has no audio files). */
+async function expectVoiceAndBubble(page) {
+  // Back to the calm idle pose (as at the start of expectRouting) and let the mix settle,
+  // so click points sampled below stay put.
+  await page.evaluate(() => { for (const r of ["hero", "looper"]) window.clickProbe.model(r).setAnimation("idle"); });
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => {
+    const { scene } = window.__spineViewer;
+    const calls = (window.clickCalls = { voice: 0, bubble: 0 });
+    const voice = scene.playSpriteAudio.bind(scene), bubble = scene.showSpriteBubble.bind(scene);
+    scene.playSpriteAudio = (sprite) => { calls.voice++; return voice(sprite); };
+    scene.showSpriteBubble = (sprite) => { calls.bubble++; return bubble(sprite); };
+    for (const r of ["hero", "looper"]) {
+      const sprite = scene.findSpriteByModel(window.clickProbe.model(r));
+      scene.setSpriteBubble(sprite.id, { shape: "speech", lines: [`${r} line`] });
+    }
+  });
+  const calls = () => page.evaluate(() => ({ ...window.clickCalls }));
+  const bubbleOf = (r) => page.evaluate((r) => {
+    const { scene } = window.__spineViewer;
+    return scene.bubbleKeys().includes(scene.findSpriteByModel(window.clickProbe.model(r)).id);
+  }, r);
+  const body = await page.evaluate(() => window.clickProbe.point("hero", "default"));
+  await clickAt(page, body);
+  expect(await readRoles(page, "hero")).toEqual({ track: "shoot", active: true });
+  expect(await calls()).toEqual({ voice: 1, bubble: 1 });
+  await expect.poll(() => bubbleOf("hero")).toBe(true);
+  // Ignored while the finite action runs: no second voice line or bubble.
+  await clickAt(page, body);
+  expect(await calls()).toEqual({ voice: 1, bubble: 1 });
+
+  const head = await page.evaluate(() => window.clickProbe.point("looper", "hitbox"));
+  await clickAt(page, head);
+  expect(await readRoles(page, "looper")).toEqual({ track: "shoot", active: true });
+  // One bubble: the action's bubble step, not a second one from the click.
+  expect(await calls()).toEqual({ voice: 2, bubble: 2 });
+  await expect.poll(() => bubbleOf("looper")).toBe(true);
+  await expect.poll(() => readRoles(page, "looper"), { timeout: 10000 }).toEqual({ track: "aim", active: false });
+}
+
 test.beforeAll(() => {
   rmSync(TMP, { recursive: true, force: true });
   writeLibrary();
@@ -201,6 +248,7 @@ test("editor: Preview routes clicks through companions; Edit mode does not", asy
     await page.waitForFunction(() => window.__spineViewer?.CHARACTERS.length === 3);
     await importSceneSprites(page, "B-009 click routing editor", SPRITES);
     await expectRouting(page);
+    await expectVoiceAndBubble(page);
 
     // Edit mode: the click selects or drags, never presses.
     await page.locator("#edit-btn").click();

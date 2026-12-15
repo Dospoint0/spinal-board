@@ -10,8 +10,8 @@ import { assetUrl } from "./asset-source.js";
  *   - persistence of the current stage (localStorage "spineViewer.stage")
  *   - persistence of the background (localStorage "spineViewer.bg" + IndexedDB)
  *   - the audio catalog + per-sprite voice-line playback
- *   - the click/hold "on_click" behaviour (press → companion action at the
- *     point, else click animation + voice + bubble)
+ *   - the click/hold "on_click" behaviour (press → voice + bubble, then the
+ *     companion action at the point, else the hold click animation)
  *
  * Both entry points use this class:
  *   - the editor (src/editor/main.js) drives the UI and subscribes to the events
@@ -48,7 +48,7 @@ import { assetUrl } from "./asset-source.js";
  *     replaceFileCompanion   loaded sprites of a variant act on a just-saved file (B-063)
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
- *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (companion actions first)
+ *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (voice + bubble, then companion action or hold animation)
  *     setSpineDraftParts, playSpineAction, stopSpineAction   non-persisting Spine previews
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
@@ -880,21 +880,21 @@ export class SceneController {
   }
 
   /** In: sprite; the pressed canvas CSS-px point (x, y). Out: none.
-   * Why: a click plays the sprite's companion action at that point (B-009) and
-   *   otherwise the legacy voice + bubble + hold animation. A click while a finite
-   *   companion action runs on the sprite is ignored; a running looping set is an
-   *   idle and gives way to the clicked action (owner, 2026-12-15).
+   * Why: every click plays the sprite's voice line and speech bubble; the companion action at
+   *   that point (B-009) replaces only the hold-to-play click animation (owner, 2026-12-15).
+   *   An action with its own bubble step shows that bubble instead of the click's. A click while
+   *   a finite companion action runs is ignored; a running looping set gives way to the clicked action.
    * Side effects: audio, bubble, animation tracks; may stop a looping set. */
   pressSprite(sprite, x, y) {
     if (!sprite) return;
     if (sprite.model.spineActionActive) return;
     const action = this._clickAction(sprite, x, y);
+    this.playSpriteAudio(sprite);
+    if (!action?.steps.some((step) => step.type === "bubble")) this.showSpriteBubble(sprite);
     if (action) {
       this.playSpineAction(sprite.id, action);
       return;
     }
-    this.playSpriteAudio(sprite);
-    this.showSpriteBubble(sprite);
     const name = sprite.clickAnimation;
     if (name && name !== "none") {
       this.holdingSprite = sprite;
@@ -903,8 +903,8 @@ export class SceneController {
   }
 
   /** In: sprite and the pressed canvas CSS-px point (non-finite = unknown).
-   * Out: the companion action (finite or looping set) a click there plays, or null for the legacy path.
-   * Why: any resolved action replaces the legacy click behaviour; no companion or no point keeps it. */
+   * Out: the companion action (finite or looping set) a click there plays, or null for the click animation.
+   * Why: a resolved action replaces the hold-to-play click animation; no companion or no point keeps it. */
   _clickAction(sprite, x, y) {
     const model = sprite.model;
     if (!model.effectiveCompanion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
