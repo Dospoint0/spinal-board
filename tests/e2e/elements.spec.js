@@ -1,6 +1,7 @@
 /**
  * Element lock and visibility flags (B-007a), driven through the
- * `window.__spineViewer.elements` hook (there is no UI control yet) and real
+ * `window.__spineViewer.elements` hook (the layers list's eye and lock buttons
+ * are covered by layers-elements.spec.js) and real
  * pointer and keyboard input on the stage.
  *
  * INDEX
@@ -23,7 +24,7 @@
 import { test, expect } from "playwright/test";
 import { existsSync, readdirSync, statSync, rmSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bootEditor, evalIn, waitTruthy } from "./helpers.js";
+import { bootEditor, evalIn, waitTruthy, selectBackground } from "./helpers.js";
 
 const FLAG_KEYS = ["locked", "hidden", "hiddenParts", "lockedParts"];
 // The test server exports here (playwright.config.mjs sets LWPG_EXPORTS).
@@ -333,7 +334,8 @@ test("a locked sprite is selectable but does not move or resize; an unlocked one
 
   // Unlocked again: drag, handle and arrow keys all change the layout.
   await page.evaluate((id) => window.__spineViewer.elements.setLocked(id, false), spine);
-  await realDrag(page, spineAt, 60, 30);
+  // Upwards, so the bottom resize handle stays on the stage (not under the bottom strip).
+  await realDrag(page, spineAt, 60, -30);
   const dragged = await layoutOf(page, spine);
   expect(dragged.x).not.toBe(locked.x);
   const movedHandle = await handle.boundingBox();
@@ -391,7 +393,7 @@ test("perspective auto-size leaves a locked sprite as it is but resizes an unloc
   const spineBefore = await layoutOf(page, spine);
 
   // Perspective on (as in perspective.spec.js): street backdrop, two height posts, auto-size on.
-  await page.locator("#background-select").selectOption("anime:bg-street.jpg");
+  await selectBackground(page, "anime:bg-street.jpg");
   await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "image");
   await page.evaluate(() => {
     const p = window.__spineViewer.perspective;

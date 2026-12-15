@@ -11,13 +11,13 @@
  *   shared state                       scene records and flags several sub-modules read or set
  *   scene subscriptions                fan scene events out to the sub-modules (status objects
  *                                      become status-line text via ./status-text.js)
- *   factories                          sceneSettings, viewZoom, stageInteraction, guideTools, layers, inspector,
+ *   factories                          sceneSettings, viewZoom, stageInteraction, configurerDialog, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
- *                                      exportControls, chrome
+ *                                      exportControls, panelModes, statusStrip, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
- *   window.__spineViewer               test and automation hook (incl. `elements`: lock/hide flags;
+ *   window.__spineViewer               test and automation hook (`elements`: flags, rotation and blend;
  *                                      `stage`: renderOnce/canvasPixels/pixelSignature/resize)
  *
  * NOTES
@@ -28,6 +28,7 @@
  */
 import { SceneController } from "../runtime/scene.js";
 import { loadLibrary } from "../library/manifest-loader.js";
+import { createAssetConfigurer } from "../viewer/asset-configurer.js";
 import {
   applyPersistedContentRoot,
   libraryCharacters,
@@ -41,8 +42,13 @@ import { statusText } from "./status-text.js";
 import { createSceneSettings } from "./scene-settings/scene-settings.js";
 import { createViewZoom } from "./view-zoom/view-zoom.js";
 import { createStageInteraction } from "./stage/stage.js";
+import { createConfigurerDialog } from "./asset-configurer-dialog.js";
+import { createConfigurerTarget } from "./asset-configurer-target.js";
+import { createAssetSaving } from "./asset-saving/asset-saving.js";
 import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
+import { createPanelModes } from "./panel-modes/panel-modes.js";
+import { createStatusStrip } from "./status-strip/status-strip.js";
 import { createInspector } from "./inspector/inspector.js";
 import { createPicker } from "./picker/picker.js";
 import { createScenes } from "./scenes/scenes.js";
@@ -127,19 +133,31 @@ let loadingScene = false;
 scene.on("spriteAdded", () => {
   playSound("add");
   sprites.updateSpriteCounter();
+  statusStrip.update();
   libraryPicker.refreshPickerCells();
+  layers.rebuildLayersPanel();
 });
 
 scene.on("spriteRemoved", (sprite) => {
   playSound("remove");
   stageInteraction.removeOverlay(sprite);
   sprites.updateSpriteCounter();
+  statusStrip.update();
   libraryPicker.refreshPickerCells();
+  layers.rebuildLayersPanel();
 });
 
 scene.on("activeChanged", () => {
   inspector.syncControlsToActive();
+  panelModes.sync();
+  statusStrip.update();
+  layers.rebuildLayersPanel();
   if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
+});
+
+// B-007: the layers list's eye and lock buttons show the flags.
+scene.on("elementFlagsChanged", () => {
+  layers.rebuildLayersPanel();
 });
 
 scene.on("status", (sprite, status) => {
@@ -157,6 +175,9 @@ scene.on("animationsChanged", (sprite, names, selected) => {
 
 scene.on("settingsApplied", (sprite) => {
   if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive();
+  // Rotation from any control turns the edit box too (B-031b).
+  if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
+  layers.rebuildLayersPanel(); // a character change renames the element row
 });
 
 scene.on("audioReady", (sprite) => {
@@ -183,6 +204,7 @@ scene.on("layersChanged", () => {
   layers.populateLayerSelect();
   layers.rebuildLayersPanel();
   if (scene.getActiveSprite()) inspector.syncControlsToActive();
+  statusStrip.update();
 });
 
 /* ------------------------------------------------------------------ *
@@ -195,12 +217,37 @@ scene.on("layersChanged", () => {
 const sceneSettings = createSceneSettings({
   scene,
   getCurrentSceneId: () => currentSceneId,
+  // Late-bound: these sub-modules are created further down (backdrop drag, B-033b).
+  clientToStage: (x, y) => viewZoom.clientToStage(x, y),
+  isEditMode: () => stageInteraction.isEditMode(),
+  isBackgroundShown: () => panelModes.isBackgroundShown(),
+  getActiveSprite: () => getActiveSprite(),
   elements: {
     backgroundSelect: $("background-select"),
     backgroundColorInput: $("background-color"),
     backgroundFile: $("background-file"),
     audioVolumeRange,
     statusEl,
+    backdropAdjustSection: $("backdrop-adjust-section"),
+    bgTintColor: $("bg-tint-color"),
+    bgBrightnessRange: $("bg-brightness-range"),
+    bgBrightnessValue: $("bg-brightness-value"),
+    bgColorRRange: $("bg-color-r-range"),
+    bgColorRValue: $("bg-color-r-value"),
+    bgColorGRange: $("bg-color-g-range"),
+    bgColorGValue: $("bg-color-g-value"),
+    bgColorBRange: $("bg-color-b-range"),
+    bgColorBValue: $("bg-color-b-value"),
+    bgScaleRange: $("bg-scale-range"),
+    bgScaleValue: $("bg-scale-value"),
+    bgXRange: $("bg-x-range"),
+    bgXValue: $("bg-x-value"),
+    bgYRange: $("bg-y-range"),
+    bgYValue: $("bg-y-value"),
+    bgRotationRange: $("bg-rotation-range"),
+    bgRotationValue: $("bg-rotation-value"),
+    stageContent,
+    stageCanvas,
   },
 });
 
@@ -234,6 +281,25 @@ const stageInteraction = createStageInteraction({
   elements: { stageContent, stageCanvas, editToggleBtn: $("edit-btn") },
 });
 
+const assetSaving = createAssetSaving({
+  browserMode,
+  desktopBridge: window.spinalBoard,
+  getLocalLibrary: () => localLibrary,
+});
+
+const configurerDialog = createConfigurerDialog({
+  createAssetConfigurer,
+  resolveTarget: createConfigurerTarget(scene),
+  getActiveSprite,
+  saveAdapter: assetSaving.adapter,
+  elements: {
+    dialog: $("asset-configurer-dialog"),
+    host: $("asset-configurer-host"),
+    closeBtn: $("asset-configurer-close"),
+    openBtn: $("asset-configurer-btn"),
+  },
+});
+
 // Guide tools (./guide-tools/): the aspect-ratio frame and the perspective
 // tool instance (./guide-tools/perspective/perspective-tool.js, created at boot).
 const guideTools = createGuideTools({
@@ -246,7 +312,8 @@ const guideTools = createGuideTools({
   playSound,
   backdropPresets: sceneSettings.backdrops.presetNames,
   clientToStage: viewZoom.clientToStage,
-  elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange },
+  isSceneModalOpen: configurerDialog.isOpen,
+  elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange, guidesSlot: $("guides-slot") },
 });
 
 // Layers (./layers/): the per-sprite layer select and the layers panel.
@@ -254,6 +321,8 @@ const guideTools = createGuideTools({
 const layers = createLayers({
   scene,
   getActiveSprite,
+  charactersById,
+  openConfigurer: configurerDialog.openConfigurer,
   elements: {
     layerSelect,
     layersPanel,
@@ -280,9 +349,9 @@ const inspector = createInspector({
   populateLayerSelect: layers.populateLayerSelect,
   setPreview: (on) => chrome.setPreview(on),
   statusText,
+  // B-037: samples the backdrop around the sprite, sets tint + light (one shot).
+  autoMatchSprite: (id) => scene.autoMatchSprite(id),
   elements: {
-    panelEmpty: $("panel-empty"),
-    panelContent: $("panel-content"),
     characterLabel: $("character-label"),
     variantSelect: $("variant-select"),
     animationSelect: $("animation-select"),
@@ -303,6 +372,28 @@ const inspector = createInspector({
     colorGValue: $("color-g-value"),
     colorBRange: $("color-b-range"),
     colorBValue: $("color-b-value"),
+    blendSelect: $("blend-select"),
+    rotationRange: $("rotation-range"),
+    rotationNumber: $("rotation-number"),
+    lookAutoMatch: $("look-auto-match"),
+    lookGradeColor: $("look-grade-color"),
+    lookGradeRange: $("look-grade-range"),
+    lookGradeValue: $("look-grade-value"),
+    lookHazeColor: $("look-haze-color"),
+    lookHazeRange: $("look-haze-range"),
+    lookHazeValue: $("look-haze-value"),
+    lookShadowCheck: $("look-shadow-check"),
+    lookShadowOptions: $("look-shadow-options"),
+    lookShadowSizeRange: $("look-shadow-size-range"),
+    lookShadowSizeValue: $("look-shadow-size-value"),
+    lookShadowSoftnessRange: $("look-shadow-softness-range"),
+    lookShadowSoftnessValue: $("look-shadow-softness-value"),
+    lookShadowDarknessRange: $("look-shadow-darkness-range"),
+    lookShadowDarknessValue: $("look-shadow-darkness-value"),
+    lookShadowOffsetRange: $("look-shadow-offset-range"),
+    lookShadowOffsetValue: $("look-shadow-offset-value"),
+    lookShadowDirectionRange: $("look-shadow-direction-range"),
+    lookShadowDirectionValue: $("look-shadow-direction-value"),
     layerSelect,
     audioVolumeRange,
     audioTitle: $("audio-title"),
@@ -471,6 +562,30 @@ const exportControls = createExportControls({
   elements: { exportBtn: $("export-btn"), openFolderBtn: $("open-folder-btn"), statusEl },
 });
 
+// Right panel parts (./panel-modes/): appearance panel in asset or background
+// mode, the empty message (B-039).
+const panelModes = createPanelModes({
+  getActiveSprite,
+  elements: {
+    modeSwitch: $("appearance-mode"),
+    modeAssetBtn: $("mode-asset"),
+    modeBackgroundBtn: $("mode-background"),
+    backgroundPanel: $("background-panel"),
+    panelEmpty: $("panel-empty"),
+    panelContent: $("panel-content"),
+  },
+});
+
+// Bottom-strip read-outs (./status-strip/, B-039).
+const statusStrip = createStatusStrip({
+  scene,
+  charactersById,
+  getActiveSprite,
+  isEditMode: () => stageInteraction.isEditMode(),
+  guidesSelect,
+  elements: { selected: $("strip-selected"), layer: $("strip-layer"), aspect: $("strip-aspect"), hints: $("strip-hints") },
+});
+
 // Editor chrome (./chrome/): layouts and panel tabs, preview, popover
 // closing, the stage refit on resize, status toast and site controls.
 // Last, because it calls into most of the others.
@@ -487,7 +602,6 @@ const chrome = createChrome({
     statusEl,
     previewBtn: $("preview-btn"),
     previewHint: $("preview-hint"),
-    layersPanel,
     scenesPanel,
     panelToggle: $("panel-toggle"),
     panelOpen: $("panel-open"),
@@ -509,6 +623,8 @@ function wireEvents() {
   // Add character / Character open the picker; Reset / Reset edits.
   sprites.wireControls();
   libraryPicker.wireControls();
+  assetSaving.initialize();
+  configurerDialog.wireControls();
   // Listen on window (not document) so synthetic keydown dispatches on
   // window also reach the handler (real input bubbles to both).
   window.addEventListener("keydown", onKeyDown);
@@ -526,6 +642,8 @@ function wireEvents() {
   sceneSettings.wireBackgroundControls();
   // View zoom: zoom field, Fit, Ctrl + wheel, and sizing the stage box on resize.
   viewZoom.wireControls();
+  panelModes.wireControls();
+  statusStrip.wireControls();
   // Responsive: refit every sprite + guides on window/stage resize.
   chrome.wireStageResize();
 }
@@ -542,11 +660,15 @@ function wireEvents() {
  *         ignored (but still blocked) in preview and while the picker is open.
  *  Stage keys (delete / arrows / plain +/- resize) act on the active sprite; they are
  *  handled last, by the stage sub-module (stageInteraction.handleSpriteKey).
- *  Guards: while the modal picker is open only Esc/F act; while in preview
- *  only Esc/F act; keys are ignored while typing in a field.
+ *  Guards: the asset configurer owns keys while open. The modal picker and
+ *  preview allow only Esc/F; keys are ignored while typing in a field.
  *  In: ev (keydown on window). Out: no return value.
  *  Why: one listener keeps the guard and shortcut order in one place. */
 function onKeyDown(ev) {
+  if (configurerDialog.isOpen()) {
+    ev.stopImmediatePropagation();
+    return;
+  }
   if (ev.key === "Escape") {
     if (document.body.classList.contains("preview")) {
       chrome.setPreview(false);
@@ -620,6 +742,8 @@ chrome.initSiteControls();
 guideTools.restoreGuides();
 chrome.restorePanelState();
 guideTools.initPerspectiveTool();
+panelModes.sync();
+statusStrip.update();
 namedScenes.initScenes().then(async () => {
   await namedScenes.loadExamples();
   requestAnimationFrame(() => {
@@ -719,6 +843,12 @@ window.__spineViewer = {
     get bgMode() {
       return scene.bgMode;
     },
+    /** In: image adjustments or null. Out: true if changed.
+     * Why: B-033a runtime tests before the Phase 3 background-mode controls exist. */
+    setAdjust: (adjust) => scene.setBackdropAdjust(adjust),
+    get state() {
+      return scene.backgroundState();
+    },
   },
   scenes: {
     list: () => (scenesData ? scenesData.list.map((r) => ({ id: r.id, name: r.name })) : []),
@@ -741,8 +871,23 @@ window.__spineViewer = {
     reorder: (id, index) => scene.reorderLayer(id, index),
     setSprite: (spriteId, layerId) => scene.setSpriteLayer(spriteId, layerId),
   },
-  // Lock and visibility flags of sprites and their parts (B-007a); no UI yet.
+  // Element flags and transforms still awaiting editor controls.
   elements: {
+    /** In: sprite id and clockwise degrees. Out: true if changed.
+     * Why: test the scene's lock-aware rotation entry point before wiring UI. */
+    setRotation: (id, degrees) => scene.setSpriteRotation(id, degrees),
+    /** In: sprite id and blend mode. Out: true if changed.
+     * Why: test live compositor switches without a Phase 3 control. */
+    setBlendMode: (id, mode) => scene.setSpriteBlendMode(id, mode),
+    /** In: sprite id and scene-look settings. Out: true if changed.
+     * Why: B-034a–B-036a runtime tests before the Phase 3 Scene look section exists. */
+    setGrade: (id, grade) => scene.setSpriteGrade(id, grade),
+    setHaze: (id, haze) => scene.setSpriteHaze(id, haze),
+    setShadow: (id, shadow) => scene.setSpriteShadow(id, shadow),
+    /** In: sprite id. Out: Promise of the sampled { r, g, b } / null, or of true if auto-match changed the look.
+     * Why: B-037 runtime tests before the auto-match button exists. */
+    backdropColourAround: (id) => scene.backdropColourAround(id),
+    autoMatch: (id) => scene.autoMatchSprite(id),
     /** In: sprite id, on (boolean). Out: no return value.
      * Why: tests lock a sprite without a UI control (the runtime persists it). */
     setLocked: (id, on) => scene.setSpriteLocked(id, on),

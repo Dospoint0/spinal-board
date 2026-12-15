@@ -1,6 +1,6 @@
 # Spinal Board
 What it is: A browser and Electron editor for assembling animated scenes and exporting interactive live wallpapers.
-How it runs: esbuild bundles `src/editor/main.js`, `src/wallpaper/wallpaper.js` and `src/wallpaper/export-wallpaper.js`; Electron starts the same local server used during development.
+How it runs: esbuild bundles the editor, the standalone browser viewer (`viewer.html`), and the live and exported wallpaper runtimes. Electron starts the same local server used during development.
 Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc blocks with In / Out / Why for changed functions. Editor sub-modules use `createX(deps)` factories and never import `main.js`.
 
 ## Commands
@@ -26,13 +26,15 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 | `src/pixel-editing/` | DOM-free validation and replay of per-sprite image edit lists on raw RGBA buffers | none |
 | `src/export/` | Browser-side wallpaper ZIP packaging | `src/runtime/`, `src/library/` |
 | `src/wallpaper/` | Wallpaper entries (live page and exported package) | `src/runtime/`, `src/library/` |
-| `src/editor/` | Editor UI: `main.js` composes sub-modules (scenes, picker, inspector, layers, stage, view-zoom, guide-tools, sprites, scene-settings, export-controls, chrome) | all `src/` modules above; root HTML/CSS |
-| `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/bubble-config.js`, Node APIs |
+| `src/editor/` | Editor UI: `main.js` composes sub-modules and hosts the selected asset configurer | `src/runtime/`, `src/library/`, `src/guides/`, `src/export/`, `src/viewer/`; root HTML/CSS |
+| `src/viewer/` | Shared single-asset preview, Spine companion drafts and PNG tools; browser file/folder opening and web saves | `src/runtime/`, `src/pixel-editing/`, `src/drawing/`, `src/library/`, `src/export/` |
+| `scripts/` | Local server, filesystem library scanning, wallpaper packaging, build tooling | `src/library/`, `src/runtime/` (bubble config, companion decoder), Node APIs |
 | `electron/` | Desktop process, local server lifecycle, native folder bridge | `scripts/serve.mjs`, Electron |
 | `tests/` | Browser, desktop and pure-function regression coverage | Built editor, local server and public sample fixtures |
 
 ## Common tasks -> where to start
 - Any editor control -> `src/editor/SUMMARY.md`, then the sub-module's `SUMMARY.md` (e.g. `src/editor/layers/`)
+- Standalone or embedded asset preview and file edits -> `src/viewer/SUMMARY.md`; open `/viewer.html` or use an asset's Edit button in the editor
 - Stage view zoom or pointer → stage coordinates -> `src/editor/view-zoom/SUMMARY.md`
 - Playback, rendering, click animations or bubbles -> `src/runtime/SUMMARY.md`
 - Hitbox shapes and hit-testing -> `src/drawing/SUMMARY.md`
@@ -50,13 +52,13 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Backdrop: the scene background; an image can have its own default guide set.
 
 ## Conventions (decided by the owner; see DECISIONS.md)
-- `src/` modules: `runtime/`, `library/`, `guides/`, `drawing/`, `pixel-editing/`, `export/`, `wallpaper/`, `editor/` (later `viewer/`); see DECISIONS 2026-12-14.
+- `src/` modules: `runtime/`, `library/`, `guides/`, `drawing/`, `pixel-editing/`, `export/`, `wallpaper/`, `editor/`, `viewer/`; see DECISIONS 2026-12-14.
 - UI keeps the existing pixel-art design language and its two colour themes (more may come later).
 - Assets and audio: code-generated or royalty-free only; no AI-generated assets.
 - Animation authoring writes into model assets. Layer/element lock and visibility are saved in scenes but not applied on export.
 
 ## Pre-approved (no need to ask)
-- Libraries (PNG toolset, 2026-12-14): cropperjs, pica, @jsquash/resize, glfx.js, gl-chromakey
+- Libraries (PNG toolset, 2026-12-14): cropperjs, @jsquash/resize, glfx.js, gl-chromakey. Smooth resize uses native Canvas 2D (B-040).
 - Patterns: per-sprite image edits stored as a replayable edit list in the scene
 
 ## Do not read

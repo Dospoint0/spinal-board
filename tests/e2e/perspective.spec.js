@@ -12,7 +12,7 @@
  *   importScene                import a scene file and wait for the switch
  */
 import { test } from "playwright/test";
-import { bootEditor, expect } from "./helpers.js";
+import { bootEditor, expect, selectBackground } from "./helpers.js";
 import { PERSPECTIVE_PRESETS } from "../../src/guides/presets.js";
 
 /** In: page with a loaded active sprite.
@@ -30,7 +30,7 @@ async function clickStagePoints(page, points) {
 }
 
 async function applyStreet(page) {
-  await page.locator("#background-select").selectOption("anime:bg-street.jpg");
+  await selectBackground(page, "anime:bg-street.jpg");
   await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "image");
 }
 
@@ -344,7 +344,7 @@ test("no preset is applied over a bundled image backdrop, nor when the backdrop 
   expect(await perspectiveState(page)).toEqual({ source: "none", presetId: null, guides: null });
   await expect(page.locator("#persp-preset")).toHaveCount(0);
 
-  await page.locator("#background-select").selectOption("transparent");
+  await selectBackground(page, "transparent");
   await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "stage");
   await expect(page.locator("#persp-preset")).toHaveCount(0);
   expect(await perspectiveState(page)).toEqual({ source: "none", presetId: null, guides: null });
@@ -352,7 +352,7 @@ test("no preset is applied over a bundled image backdrop, nor when the backdrop 
 
 test("a modified preset is retained; clearing guides on a solid colour waits for another off→on transition", async ({ page }) => {
   await bootEditor(page);
-  await page.locator("#background-select").selectOption("#ffffff");
+  await selectBackground(page, "#ffffff");
   await page.locator("#perspective-btn").click();
   const enabled = page.locator("#persp-enabled");
   await enabled.click();

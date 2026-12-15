@@ -1,5 +1,5 @@
 import { test, expect } from "playwright/test";
-import { bootEditor } from "./helpers.js";
+import { bootEditor, selectBackground } from "./helpers.js";
 
 /** In: editor page with a loaded active sprite.
  * Out: active sprite center in viewport pixels.
@@ -64,7 +64,7 @@ test("scale accepts numeric input, clamps out-of-range values and restores blank
 
 test("perspective pose changes do not resize the scale track", async ({ page }) => {
   await bootEditor(page);
-  await page.locator("#background-select").selectOption("anime:bg-street.jpg");
+  await selectBackground(page, "anime:bg-street.jpg");
   await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "image");
   await page.locator("#perspective-btn").click();
   await page.getByRole("button", { name: "Two 6 ft posts" }).click();
@@ -141,7 +141,7 @@ async function savedGroundAnchor(page) {
 
 test("B-025: Mirror flips an auto-sized sprite in place and keeps its floor anchor, also after reload", async ({ page }) => {
   await bootEditor(page);
-  await page.locator("#background-select").selectOption("anime:bg-street.jpg");
+  await selectBackground(page, "anime:bg-street.jpg");
   await page.waitForFunction(() => window.__spineViewer.perspective.frame.kind === "image");
   await page.evaluate(() => {
     const p = window.__spineViewer.perspective;

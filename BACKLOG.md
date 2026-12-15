@@ -4,112 +4,45 @@ Original notes are preserved below from `TODO.MD`; items marked done include the
 
 ## Questions for the owner
 
-Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Option B; copy/paste and apply-to-all are editor actions); smooth resize uses pica; D1/D2 layout details, rotation, blend modes, backdrop adjustments, per-sprite scene-fit effects and overall zoom are specified (see the local `DECISIONS.md`, 2026-12-14 entries). Work reaches `main` through a test→main PR at milestones.
+Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Option B; copy/paste and apply-to-all are editor actions); smooth resize originally used pica (superseded by B-040); D1/D2 layout details, rotation, blend modes, backdrop adjustments, per-sprite scene-fit effects and overall zoom are specified (see the local `DECISIONS.md`, 2026-12-14 entries). Work reaches `main` through a test→main PR at milestones.
 
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
 ### Open for confirmation
+- Phase 3 interaction details (see the Phase 3 entry under Done): backdrop drag rule, auto-match and the lock, rotate-zone size.
+- At 1280 px wide the top bar wraps into two rows (design input needed: the owner-specified top bar is about 1,500 px wide at the current button sizes).
 - Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
+- B-009 playback: what an animation step's `loop` flag means if later steps or an ending idle are present, and whether repeated clicks restart or leave an ongoing action alone. Finite action authoring and explicit Play do not depend on this answer.
+- Regular-browser local server writes: the guarded writer currently serves Electron (paired with the browser folder-access/ZIP fallback for websites and regular browsers). Should a regular browser opened on the local server also get a separate explicit grant flow, or keep that writer Electron-only?
 
 All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). Deferred ideas live in `LONG_TERM_GOALS.md`.
 
 ## Ready
 
-Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2). Phase 2: B-040, B-041, B-042, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
+Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-007), shared configurer (B-008/B-010), PNG authoring/scene edits (B-021), Spine companion authoring/preview (B-009), and safe file saving (B-022) verified. B-009 wallpaper click routing waits on the owner's loop/retrigger answer.
 
-### B-040: PNG resize uses the browser's built-in high-quality resize
-From: owner, 2026-12-14 (replaces pica from B-029; baked smooth resize is in `LONG_TERM_GOALS.md`).
-Type: improvement | Status: ready | Size: S
-Modules: `src/pixel-editing/` (resize hook), `src/runtime/png-replay.js` (canvas resize), package files (remove pica)
-What: `resize` method `smooth` runs the browser's high-quality canvas resize, supplied to `applyEdits` by the runtime so the core stays DOM-free (Node skips it). Older pica method names (`lanczos3`, `lanczos2`, `hamming`, `box`) map to `smooth`. Remove pica and `smooth-resize.js`.
-Done when: editor and offline export show a smooth-resized PNG; Node tests cover the hook and skip path; pica gone from bundles and lockfiles; full suite passes.
-Needs: nothing | Depends on: none
-
-### B-041: Companion arrival status and export checks
-From: owner answers 2026-12-14 (B-030 follow-ups).
-Type: feature | Status: ready | Size: S
-Modules: `src/runtime/` (status code when `model.companion` is set), `src/editor/status-text.js` (no visible text unless designed), `scripts/` + `src/export/` (decode before packaging), `package.json` files list
-What: emit a load-status code when a companion is decoded or rejected; both exporters decode companions, leave broken ones out and report which (codes; editor words).
-Done when: status code pinned by tests; exports omit a broken companion and the editor reports it; full suite passes.
-Needs: nothing | Depends on: B-030
-
-### B-042: Speech bubbles while the view is zoomed
-From: found by agent (B-038).
-Type: bug | Status: ready | Size: S
-Modules: `src/runtime/speech-bubble.js`
-What: bubbles shown while zoomed measure text in screen px (box zoom× too wide or narrow) and the "Position on stage" drag uses screen-px deltas (moves zoom× too fast).
-Done when: at 200 % `bubbleBox(id).hx` equals the 100 % value and a 40 px screen drag moves the bubble 20 stage px; tests added.
-Needs: nothing | Depends on: B-038
-
-### B-031: Sprite rotation
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready (a) / waits on B-039 (b) | Size: M
-Modules: (a) `src/runtime/` (layout, drawing, hit-testing, serialisation); (b) `src/editor/` (quick-edit slider + number, rotate handle on the selection box, lock)
-What: per-sprite `rotation` in degrees around the asset centre, saved only when nonzero, drawn in the editor and wallpapers, composes with mirror. Lock blocks rotation; perspective auto-size ignores it. (b) slider + number in quick edit; on stage, Photoshop style: hover just outside a corner, then drag.
-Done when: (a) rotated sprites draw and hit-test rotated, survive reload/scene-file/export; (b) both controls work and lock refuses them; full suite passes.
-Needs: nothing | Depends on: (b) B-039
-
-### B-032: Sprite blend modes (Normal, Multiply, Screen, Additive)
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready (a) / waits on B-039 (b) | Size: L
-Modules: (a) `src/runtime/` (StageRenderer, backdrop); (b) `src/editor/` (selector)
-What: per-sprite blend mode, saved and exported. Owner decision 2026-12-14: the backdrop stays a CSS background/video by default; while at least one sprite uses a non-Normal mode, the runtime draws the backdrop (image or video, same cover framing) inside the WebGL canvas so the modes blend with it, and switches back when none do.
-Done when: (a) each mode blends with the backdrop and sprites behind it in the editor and wallpapers; the CSS and WebGL backdrop paths match pixel-for-pixel within tolerance; Normal-only scenes keep today's frame cost; (b) selector in quick edit.
-Needs: nothing | Depends on: (b) B-039
-
-### B-033: Backdrop adjustments
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready after B-032a | Size: L
-Modules: `src/runtime/` (backdrop drawing and saving), `src/guides/` + `src/editor/guide-tools/` (guides follow the backdrop transform), `src/editor/` (appearance panel in background mode)
-What: tint, brightness, RGB channels, scale/position and rotation for backdrop IMAGES (videos: long-term), saved in the scene and exported. Default framing stays cover (largest crop that fills the scene); scaling down shows the scene background colour around it. Perspective guides follow the backdrop. Edited from the appearance panel in background mode (panel controls plus dragging on the stage in that mode); with no selection the panel shows the background.
-Done when: each adjustment shows in the editor and an exported wallpaper; guides stay on the same image features after scale/move/rotate; full suite passes.
-Needs: nothing; adjustments must render identically on the CSS path and the WebGL path (B-032) | Depends on: B-032a; B-039 for controls
-
-### B-034: Per-sprite light / colour grade
-From: owner D2 answers 2026-12-14 (scene-fit effects, per sprite, "Scene look" section).
-Type: feature | Status: ready | Size: M
-Modules: (a) `src/runtime/`; (b) `src/editor/` Scene look section
-What: a per-sprite light colour and strength (colour grade) applied on top of tint/brightness/RGB, saved and exported.
-Done when: grade changes pixels as specified in editor and wallpaper, round-trips; controls in Scene look; full suite passes.
-Needs: nothing | Depends on: (b) B-039
-
-### B-035: Per-sprite contact shadow
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready | Size: M
-Modules: (a) `src/runtime/` (shadow drawn under the feet, before the sprite); (b) editor Scene look section
-What: optional soft shadow under a sprite's floor anchor with size, softness, darkness and offset/direction (off by default), following mirror, scale, rotation and perspective size; saved and exported.
-Done when: shadow draws under the feet in editor and wallpaper, follows movement, round-trips; frame cost measured with 30 sprites.
-Needs: nothing | Depends on: (b) B-039
-
-### B-036: Per-sprite depth haze
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready | Size: M
-Modules: (a) `src/runtime/` (fade toward a haze colour), `src/guides/` (depth amount from the solved perspective); (b) editor Scene look section
-What: optional per-sprite haze colour and strength, scaled by the sprite's perspective depth; without solved perspective the haze uses its strength alone.
-Done when: farther sprites get more haze with perspective on; round-trips and exports; full suite passes.
-Needs: nothing | Depends on: (b) B-039
-
-### B-037: One-shot auto-match colour
-From: owner D2 answers 2026-12-14.
-Type: feature | Status: ready after B-039 | Size: S
-Modules: `src/editor/` (button in Scene look), DOM-free sampling helper in the module that owns it
-What: a button samples the backdrop around the selected sprite and sets that sprite's tint and light/colour grade; the user can adjust afterwards. Nothing stays live.
-Done when: on a known-colour backdrop the button sets a predictable tint; manual edits afterwards persist; full suite passes.
-Needs: nothing | Depends on: B-039
-
-### B-039: Editor layout per D1/D2
-From: owner layout direction and D1/D2 answers 2026-12-14.
-Type: design (owner-specified) | Status: ready after Phase 1–2 | Size: L
-Modules: `src/editor/` (chrome, inspector, guide-tools, layers, stage), both editor HTML pages, `style.css` (existing pixel-art language and themes)
-What: top left: scenes and library picker. Top bar left: Add, Edit, Reset edits, Clear; right: Preview, Export, Open folder, Theme, Sound, Credits. Bottom-left strip: guides button (pops out the perspective panel with the aspect-ratio select; controls ordered by the agent), overall zoom, selected element name, active layer, target aspect + this screen's resolution, sprite count (n / 30), key hints for the current mode. Right panel: quick edit (scale, tint, opacity, blend mode, rotation), then the remaining sections, then "Scene look"; layers list below it. Background and Volume live in the appearance panel's background mode. Appearance panel switches between background and selected asset and shows the background with nothing selected; other panels with nothing selected show "Select an item to begin editing".
-Done when: every existing control remains reachable and its tests pass with updated selectors; new layout states tested; screenshots provided for owner review.
-Needs: nothing further | Depends on: B-038, B-031a, B-034a–B-036a
+Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
 ## In progress
 
-None.
+### B-009: Author animation sequences and part toggles
+From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
+Type: feature | Status: authoring, preview, and companion saving verified; wallpaper click routing awaits playback answer | Size: L
+Modules: `src/runtime/`, `src/viewer/`, `src/drawing/`, then the B-022 asset writer.
+What: Spine slot defaults, bone-local hitbox shapes and independent default/per-hitbox inline actions. A draft starts from the loaded companion and stays with the exact asset variant until the mount ends. The Play control previews finite steps without editing the owning scene. Author polygons and thick strokes (Alt smoothing); Play, drag-to-reorder, copy/paste and apply-to-all follow D5. Live2D authoring, reversing and trimming are deferred.
+Done when: authored sequences and toggles play on their intended trigger and round-trip with the asset companion; no skeleton rewrite. | Depends on: playback confirmation for loop/retrigger; B-022 is done.
+Checked 2026-12-15: standalone spineboy drawing/renaming, parts default, action edit/play/direct region click, copy/paste, apply-to-all, reorder and independent copies; embedded variant draft retention/isolation without scene writes; delayed companion settlement before editing. Full suite 237/237 including Electron and Pages.
+Placeholders: native forms, hitbox outlines, trigger picker and status wording. Loop playback semantics and repeated-click behavior await owner confirmation; wallpaper click routing and companion/file saving are not wired yet.
 
 ## Parked
+
+### B-043: Server export keeps only the first variant used for each character
+From: found by agent while reviewing B-041.
+Type: bug | Status: parked | Size: S
+Modules: `scripts/export-package.mjs` (`planCharacter`)
+What: the server registry returns early for a repeated character id even if a later sprite uses a different variant. This predates B-041; the browser packager plans each referenced variant.
+Done when: export a scene with two variants of the same character; both keep their own playable assets and usable companions in the server package.
+Needs: nothing; separate checkpoint outside the current recovery order.
 
 ### B-026: Verify the Windows installer on a Windows runner
 From: found by agent (follow-up to B-001 and B-001.4–B-001.9).
@@ -120,24 +53,6 @@ Done when: the build completes successfully and the installed editor opens and u
 Checked 2026-12-14: Windows x64 unpacked app was produced, but electron-builder failed when running its NSIS executable through Wine 11.23 (`ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`), both on Wayland and under Xvfb after moving the download cache into the workspace. The installer is not verified.
 Needs: Windows runner access. | Depends on: none.
 
-### B-022: Save edited assets (companion file, folders, backups)
-From: owner answers 2026-12-14.
-Type: feature | Status: parked (writes); read path is B-030 | Size: L
-Modules: `scripts/` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor controls
-What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (skeleton unchanged; Spine JSON rewrite later). Save to a separate remembered folder or in place with per-save undo until server shutdown. On the website, use folder access where supported and browser-private backups swept on next start; otherwise offer ZIP download.
-Done when: versioned data round-trips, the loader reads it, and both save destinations work without unintended overwrite or loss of undo history. Missing or unusable optional metadata must leave the base model loadable; companions must not add picker cards or variants.
-Needs: nothing for the read path (B-030; inline steps decided 2026-12-14). Writes stay parked (below). | Depends on: B-020b (done).
-Next after the decision: pin the versioned decoder with tests, associate companions with the corresponding skeleton variant, and load optional metadata without changing the skeleton. Verify server, browser-folder and offline wallpaper read paths before adding writer routes.
-Writes remain parked: the unshipped server draft is in local Git stash `c0fc41a877e0770b29b5490db1faa91df6c38cc3` (not on `origin/test`; carries unrelated copy-plumbing changes too). Do not restore its routes directly: first enforce trusted editor authorization and user-granted destination, canonical path containment and exact dependencies, conflict-safe writes/undo, and private backup cleanup on shutdown. No companion write endpoints are enabled in the shipped branch.
-
-### B-021: PNG image-editing toolset
-From: owner answer 2026-12-14.
-Type: feature | Status: needs-design | Size: L
-Modules: `src/pixel-editing/` (B-021a), `src/runtime/` (per-sprite replay), asset configurer UI
-What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill and colour key. Edits are per-sprite replayable scene settings by default, with an option (with warning) to save to file.
-Done so far: B-021a (pure edit-list core) and B-021b (scene storage and replay in the editor and wallpapers). Smooth resize is B-029. Remaining: authoring controls, saving to file; brush/eraser skipped for now (owner 2026-12-14).
-Needs: D4 for UI and tool interactions. Approved library list in `MAP.md`; no new dependencies installed. | Depends on: B-022 for saving to file
-
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
 Type: design | Status: specified (now B-039) | Size: M
@@ -146,39 +61,84 @@ What: wire existing guide and selection behavior to owner-specified sections.
 Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
-### B-007: Manage layers and elements
-From TODO: "A section for managing layers and elements, locking, toggling visibility, eetc.,"
-Type: feature | Status: needs-design | Size: L
-Modules: `src/runtime/` (scene state), `src/editor/` (layers)
-What: lock and hide both stage sprites and model parts (Spine slots / Live2D parts). Flags are saved in the scene file; hidden elements still show in exported wallpapers.
-Done when: lock/visibility work in the editor, survive save/reload and scene-file round trip, and exports ignore the hidden flag.
-Needs: nothing (D3 answered 2026-12-14: rows show type icon and name on the left, eye, lock and edit grouped on the right; list on the right below properties; model parts only inside the asset configurer) | Depends on: B-039
-
-### B-008: Add non-destructive viewer controls and model editing
-From TODO: "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"
-Type: feature | Status: needs-design | Size: L
-Modules: `src/runtime/`, `src/editor/` (stage), `src/viewer/`
-What: inspect without changing scene transforms and edit model appearance/action regions via explicit controls.
-Done when: viewer camera changes leave scene transforms untouched; authored changes follow approved hit and export semantics.
-Needs: D4 | Depends on: B-010
-
-### B-009: Author animation sequences and part toggles
-From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: needs-design | Size: L
-Modules: `src/runtime/` (model playback, asset writing), `src/editor/`
-What: first release covers click-triggered animation sequences, bone-following hitboxes with triggers, and Spine part toggles. Save with the model in a `.spinal.json` companion first; rewriting Spine JSON is a later option. Live2D authoring, reversing and trimming are deferred.
-Done when: an authored sequence/part toggle saves into the asset and plays back from it.
-Needs: nothing (D5 answered 2026-12-14: steps as a vertical list with drag handles; copy/paste/apply-to-all via right-click menu and Ctrl+C/V; Play button per action) | Depends on: B-022, asset configurer (B-008)
-
-### B-010: Support a standalone Spine viewer
-From TODO: "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
-Type: feature | Status: needs-design | Size: L
-Modules: new `src/viewer/` + `viewer.html`, `src/runtime/`, `esbuild.config.mjs`, `scripts/build-pages.mjs`
-What: `viewer.html` is the same asset-configurer mode on its own page. Reuse one implementation in both places; build and release the browser entry with the editor.
-Done when: `viewer.html` opens supported models without starting the scene editor.
-Status note 2026-12-14: owner approved building the entry plumbing now with PLACEHOLDER UI (Phase 2). Still needs D4 layout/flow for both hosts. Confirm how the standalone page receives its model (library picker, file/folder drop, editor handoff), which controls appear first on the right, and how leaving the embedded mode handles unsaved edits. Both embedded edit entry points are already approved: layer row near visibility/lock and near transform controls with one asset selected. | Depends on: none remaining
-
 ## Done
+
+### B-022: Save edited assets (companion file, folders, backups)
+From: owner answers 2026-12-14.
+Type: feature | Status: done 2026-12-15 | Size: L
+Modules: `scripts/asset-save.mjs` + `scripts/serve.mjs`, `electron/`, `src/library/` (`spine-save-paths`, `atlas-page-names`, `content-hash`, `browser-save`), `src/runtime/companion-encode.js`, `src/editor/asset-saving/`, `src/viewer/` save controls.
+Done:
+- Companion v1 files are encoded through the validated decoder, written as `<stem>.spinal.json`, load back through the existing reader, and never become picker cards or variants. In-place Spine saves write only the companion and leave the skeleton, atlas and textures untouched.
+- Desktop writes need Electron's per-launch write token plus same-host Origin; separate folders need a native-picked grant remembered per user profile and changeable at any time. Exact Spine dependencies come from parsed atlas page headers and canonical containment checks; symlink components/targets are rejected.
+- SHA-256 baselines detect external changes (409, no partial write); conditional updates allow repeated saves only over this session's own bytes. Writes are atomic temp+rename with rollback; private backups in a 0700 mkdtemp directory (0600 files) support ordered per-save undo and are removed on undo/close/shutdown. The old B-022 stash was not restored or touched.
+- Browser static editor and standalone viewer use File System Access folder writes when available, with browser-private IndexedDB backups swept at start and best-effort on pagehide, or download a ZIP of the exact edited files when folder access is unavailable. In-place PNG file saves clear the baked scene edit list; separate-folder saves leave the source/list untouched.
+Checked: browser folder in-place/separate save+undo, copied-library and standalone ZIP fallback, token/Origin rejection, exact dependency copies, conflict detection, undo chains, symlink containment, backup modes/cleanup, and real Electron grant/in-place/undo UI tests; full suite 245/245 including Electron and the built Pages artifact.
+Placeholders: native save controls, destination labels, warning/status wording, and desktop dialog labels. Open question: whether a regular browser on the local server should also get a separate explicit writer grant (currently Electron-only).
+
+### B-021: PNG image-editing toolset (scene edits)
+From: owner answer 2026-12-14.
+Type: feature | Status: scene editing done 2026-12-15 | Size: L
+Done: Crop → Resize (native smooth by default) → Rotate/Flip → Colour adjust → Colour key → Fill plus PNG reset in both configurer hosts. Embedded authoring appends to the originating sprite's replay list and saves it in the scene, without changing the source files, transforms, tint or sibling sprites. Standalone edits preview only; saving edited PNGs to files uses the B-022 save controls and warning (placeholder wording). Over-budget operations leave the previous pixels and list intact. A live Character swap remembers distinct edits per source; only the current source's list is serialized.
+Checked: focused suite 39/39 (including Character swaps, over-budget rejection, same-source sibling isolation and reset); full suite 235/235 including Electron and the built Pages artifact.
+Placeholders: native forms, numeric crop/fill coordinates, save warning/feedback. Brush/eraser are deferred as agreed; save to file is available through B-022.
+
+### B-008/B-010: Shared asset configurer foundation
+From TODO (B-008): "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"
+From TODO (B-010): "the spine viewer mode will be a big undertaking, and needs to work as a standalone project as well."
+Type: feature | Status: configurer foundation done 2026-12-15 | Size: L
+Done: the selected sprite's button near the transform controls and the layer-row Edit button open the same configurer as `viewer.html`, with the actual source variant and independent zoom, rotation and background. Returning to the editor doesn't change selection or serialized scene transforms. Unsaved Spine tint drafts stay in memory by asset and variant. Standalone retains file/folder buttons and drop. Both hosts use the D4 tool order.
+Checked: focused configurer, standalone Pages, layers and perspective tests (26/26); full suite 233/233, including Electron under Xvfb and the built Pages artifact.
+Placeholders: native controls, dialog and wording. Tool sections for PNG editing and Spine Parts/Hitboxes/Actions are scaffolding for B-021 and B-009, not active tools. File writes remain B-022.
+
+### B-007: Manage layers and elements (scene layers UI)
+From TODO: "A section for managing layers and elements, locking, toggling visibility, eetc.,"
+Type: feature | Status: stage rows done 2026-12-15 | Size: L
+Done: the docked list shows stage elements under their layer with type and name on the left and eye, lock and Edit on the right. Clicking a name selects the element. Visibility and lock persist; export retains hidden elements. B-008/B-010 replaced the original Edit stub; model-part tools remain in the configurer, not in the layers list.
+Checked: six real-control regression tests; 230/230 overall including Electron and the Pages artifact. Type marks, buttons and row styling are placeholders. A depth-order or bring-to-front change refreshes the row order on the next list update.
+
+### B-031–B-037 (Phase 3): rotation, blend modes, backdrop adjustments, Scene look, auto-match
+From: owner D2 answers 2026-12-14. Runtime parts (a) done in Phase 2 (details in git history and module summaries).
+Type: feature | Status: done 2026-12-15 | Size: L
+Done:
+- B-031b: Quick edit rotation slider + number (lock refuses; inputs show the real angle); on stage in edit mode, drag just outside a corner of the selection box (cursor changes; Shift snaps to 15°; works zoomed; locked sprites never rotate); the edit box turns with the sprite.
+- B-032b: Quick edit blend select (Normal, Multiply, Screen, Additive).
+- B-033b: background mode shows "Backdrop image" adjustments for image backdrops (tint, brightness, RGB, scale, X, Y, rotation); in edit mode a stage drag in background mode moves the backdrop (PROVISIONAL rule, see below).
+- B-034b/B-035b/B-036b: "Scene look" section last in the asset panel: light colour + strength, haze colour + strength, shadow on/off with size, softness, darkness, offset, direction.
+- B-037: "Auto-match colour" button: samples the backdrop around the sprite (box grown 25 % per side; colour, image, adjusted image or video frame) and sets tint + light once. Constants PROVISIONAL (tint mix 0.25, light strength 0.35; near-black/grey gives no light colour).
+Checked 2026-12-15: new specs `phase3-controls` (5), `rotate-handle` (5), `auto-match` (6); full suite incl. Electron and the Pages artifact 224/224. Screenshots (both themes, 1600×900 and 1280×800, with and without selection): `.scratch/phase3-shots/` (local).
+Placeholders: every new control and label, the rotate cursor (`alias`), the auto-match "nothing to match" status text.
+Open for confirmation: backdrop drag rule (edit mode only; with an asset selected and Background on, any drag moves the backdrop; with nothing selected, drags that start off every sprite); auto-match ignores the sprite lock like tint does; the rotate zone sizes (6–24 stage px outside a corner) scale with view zoom.
+
+### B-039: Editor layout per D1/D2
+From: owner layout direction and D1/D2 answers 2026-12-14.
+Type: design (owner-specified) | Status: done 2026-12-15 | Size: L
+Modules: `src/editor/` (new `panel-modes/`, `status-strip/`; chrome, inspector, guide-tools, layers), both editor HTML pages, `style.css`
+Done: top bar Scenes, Add, Edit, Reset edits, Clear | Preview, Export, Open folder, Theme, Sound, Credits (scenes popover opens downward); bottom strip Guides button (aspect field moved into the guides panel under its header), zoom, read-outs (selected, layer, aspect + screen resolution, n/30, key hints), status; one row on desktop so messages never resize the stage. Right panel: Asset/Background switch (only with a selection), background mode (Background, Vol), "Select an item to begin editing", Quick edit first, layers list docked below (Layers button collapses it). Placeholders: switch labels, read-out wording, strip CSS.
+Checked 2026-12-15: specs updated for the new visibility (`selectBackground` helper, docked layers, Clear); new `editor-layout.spec.js` 6/6; full suite incl. Electron and the Pages artifact 208/208.
+Open (design): at 1280 px wide the top bar wraps into two rows.
+
+### B-010 standalone plumbing: Browser viewer entry
+From: owner approval to build the read-only viewer in Phase 2.
+Type: feature | Status: done 2026-12-14 | Size: M
+Done: `/viewer.html` opens local Spine sets and media by file/folder picker or drop without booting the editor or saving a scene. Both local serving and the built Pages artifact were checked; 176/176 integrated tests including Electron passed. The shared configurer's editing tools and embedded host remain in B-008/B-010 Phase 4.
+
+### B-041: Companion arrival status and export checks
+From: owner answers 2026-12-14 (B-030 follow-ups).
+Type: feature | Status: done 2026-12-14 | Size: S
+Modules: `src/runtime/`, `scripts/`, `src/export/`, `src/editor/export-controls/`, Electron file list
+Done: re-emit `loaded` with the same text on current companion settlement; no second event when there is no companion. Both packagers keep usable companions, omit invalid ones and return paths with reason codes; the editor warning wording is provisional. 167/167 tests including Electron, Pages build, and packaged Linux Electron `app.asar` decoder/import smoke check passed.
+
+### B-040: PNG resize uses the browser's built-in high-quality resize
+From: owner, 2026-12-14 (replaces B-029; baked resize remains in `LONG_TERM_GOALS.md`).
+Type: improvement | Status: done 2026-12-14 | Size: S
+Modules: `src/pixel-editing/`, `src/runtime/png-replay.js`, package manifests and lockfiles
+Done: browser-native `smooth` via an injected hook; existing pica filter names normalise to `smooth`, and the core still runs without a DOM. Removed pica from both lockfiles and the bundles. Verified fractional alpha edges, work budget, both offline export paths, 163/163 full tests including Electron, and the Pages build.
+
+### B-042: Speech bubbles while the view is zoomed
+From: found by agent (B-038).
+Type: bug | Status: done 2026-12-14 | Size: S
+Modules: `src/runtime/speech-bubble.js`
+Done: measure text and drag in stage px independent of view zoom. Reproduced the oversize bubble before the fix; all 11 focused bubble/zoom tests passed after it, including stable bubble size at 200% and 40 screen px of drag moving the bubble 20 stage px.
 
 ### B-038: Overall stage zoom (view only)
 From: owner layout direction (D1) 2026-12-14.

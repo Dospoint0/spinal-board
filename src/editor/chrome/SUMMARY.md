@@ -1,11 +1,11 @@
 # src/editor/chrome/
-Responsible for: editor chrome: screen layouts and the panel tabs (top bar, bottom bar, settings panel, remembered per layout), the settings panel's close/open buttons, the H "hide all" toggle, fullscreen preview and its button, closing the layers/scenes popovers on an outside click, refitting the stage on window/stage resize, the status toast, and the site controls (theme and sound toggles, credits and disclaimer dialogs).
+Responsible for: editor chrome: screen layouts and the panel tabs (top bar, bottom bar, settings panel, remembered per layout), the settings panel's close/open buttons, the H "hide all" toggle, fullscreen preview and its button, closing the scenes popover on an outside click (the layers list is docked since B-039), refitting the stage on window/stage resize, the status toast, and the site controls (theme and sound toggles, credits and disclaimer dialogs).
 Not responsible for: the shortcut router (`onKeyDown` in `../main.js`, which calls `setPreview` and `toggleAllUiParts`), the popovers' own contents (`../layers/`, `../scenes/`), sound playback (`../sfx.js`), styles and markup (owner-only).
 How it works: `main.js` calls `createChrome(deps)` last, because it calls into most other sub-modules, and keeps the result as `chrome`. `chrome.js` builds two parts (`layout-tabs.js`, `preview.js`) into one `parts` object and uses the plain functions in `status-toast.js` and `site-chrome.js`. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)
 - `createChrome(deps)` in `chrome.js` -> `{ setPreview, toggleAllUiParts, restorePanelState, initSiteControls, wireControls, wireStageResize }`
-- `deps`: `scene`, factory results `stageInteraction` (`../stage/`), `guideTools` (`../guide-tools/`), `inspector` (`stopBubblePlacement`), `picker` (`closePicker`, `fitPickerStrips`), `sprites` (`updateStageEmpty`), `viewZoom` (`applyView`, `../view-zoom/`), `elements { stage, statusEl, previewBtn, previewHint, layersPanel, scenesPanel, panelToggle, panelOpen }`
+- `deps`: `scene`, factory results `stageInteraction` (`../stage/`), `guideTools` (`../guide-tools/`), `inspector` (`stopBubblePlacement`), `picker` (`closePicker`, `fitPickerStrips`), `sprites` (`updateStageEmpty`), `viewZoom` (`applyView`, `../view-zoom/`), `elements { stage, statusEl, previewBtn, previewHint, scenesPanel, panelToggle, panelOpen }`
 - `setPreview` also reaches `../inspector/` through a late-bound wrapper in `main.js`.
 
 ## Files

@@ -22,14 +22,26 @@
  * the root at another folder (an empty dir resets to the default/LWPG_CONTENT).
  * The renderer remembers the choice and re-applies it on the next load, so
  * this server holds only the session value.
+ *
+ * INDEX
+ *   resolveEnvDir / defaultContentDir / resolveLibraryDir / initialContentDir   content root resolution
+ *   readSettings / writeSettings                                                persisted content setting
+ *   libraryRel / mountManifestEntry / resolveInsideLibrary / isLibraryRoot     library URL mapping
+ *   resolveAudioDir / nextAudioName                                            audio upload paths
+ *   readBody / isLoopbackHost / isFromLocalEditor                              existing request helpers
+ *   hasSameHostOrigin / hasValidWriteToken / sendWriteError / sendWriteJson    write-route authorization/JSON
+ *   readSaveBody / handleWriteRoute                                            save grant/save/undo routes
+ *   cleanupSaveService / handleShutdown                                        backup cleanup on close/signals/exit
  */
 import { createServer } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import { readFile, stat, writeFile, unlink } from "node:fs/promises";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, normalize, isAbsolute, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanContentRoot } from "./scan-assets.mjs";
 import { buildPackage, exportRootDir, openInFileManager } from "./export-package.mjs";
+import { createAssetSaveService, AssetSaveError } from "./asset-save.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PORT = Number(process.argv[2] ?? process.env.PORT ?? 8080);
@@ -104,6 +116,11 @@ function initialContentDir() {
   return (saved && resolveLibraryDir(saved)) || defaultContentDir();
 }
 let CONTENT_DIR = initialContentDir();
+const WRITE_TOKEN = process.env.LWPG_WRITE_TOKEN || "";
+const WRITE_TOKEN_BYTES = Buffer.from(WRITE_TOKEN, "utf8");
+const MAX_SAVE_BODY_BYTES = 64 * 1024 * 1024;
+const WRITE_ROUTES = new Set(["/api/save/grants", "/api/save", "/api/save/undo"]);
+const saveService = createAssetSaveService({ contentDir: CONTENT_DIR });
 
 /**
  * Library files are served under this URL prefix (/library/<path>), so a
@@ -254,28 +271,171 @@ const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
  * Origin (any web page can fire a POST at 127.0.0.1).
  */
 function isFromLocalEditor(req) {
-  const host = String(req.headers.host || "");
-  const hostname = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
-  if (!LOCAL_HOSTS.has(hostname.toLowerCase())) return false;
+  if (!isLoopbackHost(req)) return false;
   if (req.method === "GET" || req.method === "HEAD") return true;
   const origin = req.headers.origin;
   if (!origin || origin === "null") return !origin;
   try {
-    return new URL(origin).host === host;
+    return new URL(origin).host === String(req.headers.host || "");
   } catch {
     return false;
   }
 }
 
+/** In: a request. Out: true when its Host header names a loopback host.
+ *  Why: every API and write route must stay unreachable through DNS rebinding. */
+function isLoopbackHost(req) {
+  const host = String(req.headers.host || "");
+  const hostname = host.startsWith("[") ? host.slice(0, host.indexOf("]") + 1) : host.split(":")[0];
+  return LOCAL_HOSTS.has(hostname.toLowerCase());
+}
+
+/** In: a request. Out: true when Origin is present, not "null", and matches Host exactly.
+ *  Why: save routes must reject missing/cross-origin callers even though other local POSTs allow them. */
+function hasSameHostOrigin(req) {
+  if (!isLoopbackHost(req)) return false;
+  const host = String(req.headers.host || "");
+  const origin = req.headers.origin;
+  if (!host || typeof origin !== "string" || !origin || origin === "null") return false;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return parsed.host === host;
+  } catch {
+    return false;
+  }
+}
+
+/** In: a request with the write-token header. Out: true when it matches WRITE_TOKEN in constant time.
+ *  Why: only the trusted editor/main process may write files; an empty configured token disables writes. */
+function hasValidWriteToken(req) {
+  if (!WRITE_TOKEN) return false;
+  const raw = req.headers["x-spinal-write-token"];
+  if (typeof raw !== "string") return false;
+  const given = Buffer.from(raw, "utf8");
+  if (given.length !== WRITE_TOKEN_BYTES.length) return false;
+  try {
+    return timingSafeEqual(given, WRITE_TOKEN_BYTES);
+  } catch {
+    return false;
+  }
+}
+
+/** In: response, HTTP status, code, message. Out: none. Why: write routes always answer structured JSON
+ *  without filesystem paths, contents or raw error strings. */
+function sendWriteError(res, status, code, message) {
+  if (res.headersSent) return;
+  const payload = { ok: false, status, code, message, error: { status, code, message } };
+  const headers = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
+  if (status === 413) headers.Connection = "close";
+  res.writeHead(status, headers).end(JSON.stringify(payload));
+}
+
+/** In: response, HTTP status, JSON value. Out: none. Why: save responses share JSON/no-store headers. */
+function sendWriteJson(res, status, value) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(value));
+}
+
+/** In: request and maximum byte count. Out: promise of the parsed JSON object.
+ *  Why: write payloads (PNG base64) can be large, so cap memory and report 413/400 structurally. */
+function readSaveBody(req, cap) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    let settled = false;
+    const fail = (status, code, message) => {
+      if (settled) return;
+      settled = true;
+      reject(new AssetSaveError(status, code, message));
+    };
+    req.on("data", (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > cap) {
+        fail(413, "payload_too_large", "Request body is too large.");
+        req.resume();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (settled) return;
+      settled = true;
+      let parsed;
+      try {
+        parsed = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        reject(new AssetSaveError(400, "invalid_json", "Request body must be valid JSON."));
+        return;
+      }
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        reject(new AssetSaveError(400, "invalid_payload", "Request body must be a JSON object."));
+        return;
+      }
+      resolve(parsed);
+    });
+    req.on("error", () => fail(400, "invalid_request", "Request body could not be read."));
+  });
+}
+
+/** In: request, response, write-route pathname. Out: none; authorizes and dispatches POST grant/save/undo.
+ *  Why: file writes require the launch token plus an exact same-host Origin before touching disk. */
+async function handleWriteRoute(req, res, pathname) {
+  if (!WRITE_TOKEN) {
+    sendWriteError(res, 403, "write_disabled", "Saving is disabled because the server has no write token.");
+    return;
+  }
+  if (!hasSameHostOrigin(req)) {
+    sendWriteError(res, 403, "forbidden_origin", "Write requests must come from this host's editor origin.");
+    return;
+  }
+  if (!hasValidWriteToken(req)) {
+    sendWriteError(res, 403, "unauthorized", "A valid write token is required.");
+    return;
+  }
+  try {
+    const payload = await readSaveBody(req, MAX_SAVE_BODY_BYTES);
+    if (pathname === "/api/save/grants") {
+      const grant = saveService.grantFolder(payload.path);
+      sendWriteJson(res, 200, { id: grant.id, path: grant.path, name: grant.name });
+      return;
+    }
+    if (pathname === "/api/save") {
+      sendWriteJson(res, 200, await saveService.save(payload));
+      return;
+    }
+    sendWriteJson(res, 200, await saveService.undo(payload));
+  } catch (err) {
+    if (err instanceof AssetSaveError) {
+      sendWriteError(res, err.status, err.code, err.message);
+      return;
+    }
+    console.warn(`save route failed: ${err && err.message ? err.message : "unknown error"}`);
+    sendWriteError(res, 500, "save_failed", "The save request failed.");
+  }
+}
+
 const server = createServer(async (req, res) => {
   try {
+    let url;
+    let pathname;
+    try {
+      url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      res.writeHead(400, { "Content-Type": "text/plain" }).end("Bad Request");
+      return;
+    }
+    if (pathname === "/") pathname = "/index.html";
+    if (req.method === "POST" && WRITE_ROUTES.has(pathname)) {
+      await handleWriteRoute(req, res, pathname);
+      return;
+    }
     if (!isFromLocalEditor(req)) {
       res.writeHead(403, { "Content-Type": "text/plain" }).end("Forbidden");
       return;
     }
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    let pathname = decodeURIComponent(url.pathname);
-    if (pathname === "/") pathname = "/index.html";
 
     // Custom audio upload: writes the request body into the asset's folder
     // with the asset's base name, appending _01, _02… when the name is taken.
@@ -379,6 +539,14 @@ const server = createServer(async (req, res) => {
           if (!target) {
             res.writeHead(400, { "Content-Type": "application/json" }).end(
               JSON.stringify({ error: `not a folder: ${String(payload.dir ?? "").trim() || "(empty)"}` })
+            );
+            return;
+          }
+          try {
+            saveService.setContentDir(target);
+          } catch (err) {
+            res.writeHead(400, { "Content-Type": "application/json" }).end(
+              JSON.stringify({ error: err.message })
             );
             return;
           }
@@ -532,3 +700,37 @@ server.listen(PORT, "127.0.0.1", () => {
   console.log(`Spinal Board dev server: http://127.0.0.1:${PORT}/`);
   console.log(`Content root: ${CONTENT_DIR}`);
 });
+
+let saveCleanupDone = false;
+/** In: none. Out: none. Why: delete private backups once on server close, signal or process exit. */
+function cleanupSaveService() {
+  if (saveCleanupDone) return;
+  saveCleanupDone = true;
+  try {
+    saveService.close();
+  } catch {
+    /* best effort */
+  }
+}
+
+/** In: none. Out: none. Why: stop the server, delete private backups and exit on termination signals. */
+function handleShutdown() {
+  cleanupSaveService();
+  try {
+    server.close();
+    server.closeAllConnections?.();
+  } catch {
+    /* best effort */
+  }
+  process.exit(0);
+}
+
+server.on("close", cleanupSaveService);
+process.on("exit", cleanupSaveService);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGUSR1", "SIGUSR2"]) {
+  try {
+    process.once(signal, handleShutdown);
+  } catch {
+    /* signal not supported on this platform */
+  }
+}

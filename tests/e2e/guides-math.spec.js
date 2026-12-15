@@ -115,6 +115,29 @@ test("backdrop frame: cover transform and round trips", () => {
   expect(c.y).toBeCloseTo(45, 9);
 });
 
+test("backdrop frame: placed image follows scale, offset and clockwise rotation (B-033)", () => {
+  // Same 2000x1000 image at half the cover scale, moved right by 10% of the canvas.
+  const f = imageFrame(1000, 1000, 2000, 1000, { scale: 0.5, x: 0.1, y: 0, rotation: 0 });
+  expect(f).toEqual({ kind: "image", W: 2000, H: 1000, s: 0.5, ox: 100, oy: 250 });
+  expect(uvToCanvas(pt(0.5, 0.5), f)).toEqual({ x: 600, y: 500 });
+  // A quarter turn clockwise: the image's right-hand middle moves below the centre.
+  const r = imageFrame(1000, 1000, 2000, 1000, { scale: 1, x: 0, y: 0, rotation: 90 });
+  const right = uvToCanvas(pt(1, 0.5), r);
+  expect(right.x).toBeCloseTo(500, 9);
+  expect(right.y).toBeCloseTo(1500, 9);
+  for (const [x, y] of [[123, 45], [800, 900]]) {
+    const uv = canvasToUv(x, y, r);
+    const back = uvToCanvas(uv, r);
+    expect(back.x).toBeCloseTo(x, 9);
+    expect(back.y).toBeCloseTo(y, 9);
+    const fp = canvasToFrame(x, y, r);
+    expect(fp.x).toBeCloseTo(uv.u * 2000, 9);
+    const c = frameToCanvas(fp.x, fp.y, r);
+    expect(c.x).toBeCloseTo(x, 9);
+    expect(c.y).toBeCloseTo(y, 9);
+  }
+});
+
 test("line geometry: clipping, intersection, guide rays and the horizon", () => {
   // Horizontal line through the box: clipped at the 4 px margins.
   expect(clipLineToBox({ x: 10, y: 50 }, { x: 20, y: 50 }, 100, 100)).toEqual([{ x: -4, y: 50 }, { x: 104, y: 50 }]);

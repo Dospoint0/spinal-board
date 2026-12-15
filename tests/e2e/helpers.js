@@ -7,6 +7,8 @@
  *
  * INDEX
  *   bootEditor                 open the editor and wait for the default skeleton
+ *   showBackgroundPanel        switch the appearance panel to background mode (B-039)
+ *   selectBackground           pick a Background option, then return to the asset (B-039)
  *   evalIn / waitTruthy        evaluate / poll an expression in the page
  *   renderedPixels             drawn pixels on the editor stage
  *   pickerClick / waitLoad / spriteCount   picker click, active load wait, sprite count
@@ -27,6 +29,25 @@ export async function bootEditor(page) {
     return !!p && !!p.skeleton;
   });
   await page.waitForTimeout(200);
+}
+
+/** In: editor page. Out: none; the background controls are visible afterwards.
+ * Why: with an asset selected the appearance panel shows the asset (B-039), so
+ *   background controls need the Background switch first. */
+export async function showBackgroundPanel(page) {
+  const toBackground = page.locator("#mode-background");
+  if (await toBackground.isVisible()) await toBackground.click();
+  await expect(page.locator("#background-select")).toBeVisible();
+}
+
+/** In: editor page, a #background-select option value.
+ * Out: none; the backdrop is chosen and the panel shows the selected asset again.
+ * Why: most specs change the backdrop and then keep editing the selected sprite. */
+export async function selectBackground(page, value) {
+  await showBackgroundPanel(page);
+  await page.locator("#background-select").selectOption(value);
+  const toAsset = page.locator("#mode-asset");
+  if (await toAsset.isVisible()) await toAsset.click();
 }
 
 /** Evaluate in the page; result is awaited when it is a promise. */

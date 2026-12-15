@@ -5,7 +5,7 @@
  * INDEX
  *   createEditOverlays   build this part from the stage context
  *   ensureEditOverlay    create a sprite's overlay box once, with its remove and resize controls (resize skips locked sprites)
- *   updateEditOverlays   place, show or drop every sprite's overlay
+ *   updateEditOverlays   place, turn, show or drop every sprite's overlay
  *   removeOverlay        drop one sprite's overlay (the sprite left the stage)
  */
 
@@ -74,7 +74,8 @@ export function createEditOverlays(ctx, parts) {
   /** In: current stage geometry, selection and perspective warnings from editor state.
    * Out: no return value; updates stage overlays.
    * Why: only the selected sprite gets edit affordances; warning-only boxes require active auto-sizing.
-   *   Runs on edits, pointer moves and resizes, not every frame. */
+   *   The box turns with the sprite around its centre, so its controls and rotate-handle.js's
+   *   corner zones sit at the corners the user sees. Runs on edits and pointer drags, not per frame. */
   function updateEditOverlays() {
     const { w, h } = parts.canvasSize();
     const preview = document.body.classList.contains("preview");
@@ -99,6 +100,8 @@ export function createEditOverlays(ctx, parts) {
       ov.style.top = `${r.top}px`;
       ov.style.width = `${r.right - r.left}px`;
       ov.style.height = `${r.bottom - r.top}px`;
+      const turn = sprite.model.rotation || 0;
+      ov.style.transform = turn ? `rotate(${turn}deg)` : "";
       persp?.decorateOverlay(sprite, ov);
     }
   }

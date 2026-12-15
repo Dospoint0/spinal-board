@@ -13,7 +13,8 @@
  *   isDepthOrdering    whether depth layering is in force
  *   nearness           internal: depth key of a sprite
  *   applyDepthOrder    re-stack sprites back to front within their layers (by sprite id)
- *   applyAll           size every (or one) sprite, re-stack, persist, refresh
+ *   applyHazeDepth     hand each sprite its 0..1 depth for depth haze (B-036), or null
+ *   applyAll           size every (or one) sprite, re-stack, set haze depth, persist, refresh
  *   setCharScale       set a sprite's character scale and resize it (not locked ones)
  *   syncScaleControl   show character scale or plain scale in the transform control
  *
@@ -27,7 +28,7 @@ import { clampCharScale, CHAR_SCALE_MAX } from "../../../guides/perspective.js";
 import { poseLabel } from "./height-text.js";
 import { canvasToUv, uvToCanvas, uvToFrame, canvasToFrame } from "../../../guides/backdrop-frame.js";
 import { autoSizeBox } from "../../../guides/auto-size.js";
-import { depthNearness, compareDepth } from "../../../guides/depth-order.js";
+import { depthNearness, compareDepth, hazeDepth } from "../../../guides/depth-order.js";
 
 /** In: deps { scene, state, model (perspective-model.js), renderScale(scale, options?),
  *   getActiveSprite(), updateEditOverlays(), syncSpritePanel() (late-bound) }.
@@ -182,6 +183,32 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
     return scene.setSpriteDrawOrder(keyed.map((k) => k.id));
   }
 
+  /** In: none. Out: true when any sprite's saved haze depth changed.
+   * Why: haze strength scales with distance from the solved perspective; without a
+   *   usable solve the runtime falls back to full strength (depth null). */
+  function applyHazeDepth() {
+    const usable = state.settings.enabled && scene.perspective === state.settings && solvedUsable()
+      && (!state.frameInfo.url || state.frameInfo.ready);
+    let near = null, f = null;
+    if (usable) {
+      f = frame();
+      const { w, h } = canvasSize();
+      const bottom = canvasToFrame(w / 2, h, f);
+      near = state.solved.pxPerMeter(bottom.x, bottom.y, 1);
+    }
+    let changed = false;
+    for (const sprite of scene.sprites.values()) {
+      let depth = null;
+      if (usable) {
+        const n = nearness(sprite, f);
+        if (n.y === -Infinity) continue; // feet unknown (still loading): keep the saved depth
+        depth = hazeDepth(n.ppm, near);
+      }
+      if (scene.setSpriteHazeDepth(sprite.id, depth)) changed = true;
+    }
+    return changed;
+  }
+
   /** In: { persist = true, only = null (one sprite to resize) }.
    * Out: true when any sprite's size or placement changed.
    * Why: one entry point after anything that affects sizes; re-stacking always
@@ -203,7 +230,8 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
     // Any move or resize can change who stands in front (always checked:
     // `only` limits resizing, not the stacking of the whole stage).
     const reordered = applyDepthOrder();
-    if ((changed || reordered) && persist) scene.persistStage();
+    const hazed = applyHazeDepth();
+    if ((changed || reordered || hazed) && persist) scene.persistStage();
     syncScaleControl();
     syncSpritePanel();
     return changed;

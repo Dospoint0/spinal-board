@@ -3,22 +3,38 @@
  *
  * INDEX (by concern)
  *   loadImageElement / loadVideoElement   decode media or reject with typed errors
+ *   disposeTexture   internal: release a texture without blocking teardown
  *   SpineModel   load and render one Spine, Live2D or media sprite
  *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
  *                  load paths; still images may replay saved PNG edits before upload
+ *     imageSize / applyPngEdits   still-image pixel size and transactional PNG authoring
+ *     _imageLoadedStatus  internal: loaded still-image status with pixel dimensions
  *     _initStillImage   internal: initialise image texture and bounds, falling back to decoded source
+ *     _initFromImageLike / _buildImageBody   internal: install / build a single-region media body
+ *     _computeBounds / _setupGeometry   internal: setup-pose bounds and bone positions
  *     _setStatus   internal: forward one status object to onStatus
  *     _loadTextures   internal: load Spine atlas page textures
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
- *     layout / layoutPinned / _placeCamera / setMirror   place the body on screen;
- *                  mirror flips it about its own centre (layoutConfig.x = on-screen centre)
+ *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
+ *     playSpineAction / stopSpineAction   finite playback preview
+ *     update / _applySpinePose / setAnimation / togglePause / restart / setLoop / setSpeed   playback controls
+ *     startClickAnimation / stopClickAnimation   legacy hold-to-play controls
+ *     layout / layoutPinned / _placeCamera   place the body on screen
+ *     rotation / setRotation / setMirror   orient the model around its own centre
+ *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
+ *     boneStageTransform / boneScreenOffset   current bone affine / offset from setup pose
+ *     spineActionAtPoint   resolve a hitbox action, then the artwork default
+ *     _disposeModel / dispose   discard asset state and invalidate pending loads
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
  *     _initGL   internal: initialize thumbnail WebGL or throw
  *   StageRenderer  draw models on one stage; _layoutAll freezes each first fit;
  *                  skips models with `hidden` in _frame and hitTest
  *     _ensureGL   internal: initialize shared WebGL before attaching models
+ *     setBackdrop / setModelBlendMode / setModelHaze   opt-in compositor inputs
+ *     _prepareBlend / _releaseBlend     switch and manage the blended stage pass
+ *     _drawShadow   contact shadow under a model's feet, before the model (B-035)
  *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
@@ -53,7 +69,13 @@ import {
 import { parseGIF, decompressFrames } from "gifuct-js";
 import { Live2DModel } from "./live2d.js";
 import { isPngAsset, replayPngEdits } from "./png-replay.js";
-import { loadCompanion } from "./companion-load.js";
+import { loadCompanion, companionStatus } from "./companion-load.js";
+import { hitboxAtPoint, projectBoneToStage } from "./companion-hitboxes.js";
+import { previewAction, SpineAction } from "./spine-action.js";
+import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.js";
+import { BlendCompositor } from "./blend-compositor.js";
+import { StageBackdrop } from "./stage-backdrop.js";
+import { ContactShadow, shadowEllipse } from "./contact-shadow.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -91,6 +113,16 @@ function loadImageElement(url) {
     img.onerror = () => reject(new RuntimeLoadError({ errorCode: "imageLoadFailed", url }));
     img.src = assetUrl(url);
   });
+}
+
+/** In: optional GL texture. Out: none; releases the texture if available.
+ * Why: a driver teardown failure must not disrupt an already installed body. */
+function disposeTexture(texture) {
+  try {
+    texture?.dispose?.();
+  } catch (err) {
+    console.warn("texture dispose failed:", err);
+  }
 }
 
 /**
@@ -153,6 +185,8 @@ function atlasTextPma(atlasText) {
 }
 
 export class SpineModel {
+  /** In: none. Out: unloaded model with separate scene and asset state.
+   * Why: the stage can reuse one model across asset loads without losing scene flags. */
   constructor() {
     /** Raw WebGL context (set by the owner before load()). */
     this.gl = null;
@@ -174,6 +208,11 @@ export class SpineModel {
     this.loop = true;
     this.speed = 1;
     this.mirror = false; // horizontally mirrored (flips the rendered image)
+    this.blendMode = "normal"; // assigned by scene/StageRenderer, never by a loaded asset
+    this.haze = null; // [r, g, b, amount] depth haze (B-036), set through StageRenderer.setModelHaze
+    this.shadow = null; // normalised contact shadow settings (B-035), drawn by StageRenderer
+    this._turn = null; // orientation is kept when the underlying model reloads
+    this._placement = null; // fitted canvas and unrotated camera position
     /** "spine" (skeleton) | "image" (single image) | "video" (webm texture)
      *  | "gif" (gifuct-decoded animated canvas). */
     this.kind = "spine";
@@ -190,6 +229,7 @@ export class SpineModel {
     this.live2d = null;
     /** GLTexture for kind "image"/"video" (video frames refreshed every frame). */
     this.texture = null;
+    this._pngSource = null; // logical URL and decoded original, retained for live replay
     this._clickActive = false;
     /** When true the stage keeps updating this model but neither draws nor
      *  hit-tests it. Survives reloads (owned by the scene, not the asset). */
@@ -197,8 +237,11 @@ export class SpineModel {
     /** Part names (Spine slot names / Live2D part ids) not drawn or
      *  hit-tested; kept across reloads, unknown names are ignored. */
     this.hiddenParts = new Set();
-    /** Spine slots resolved from hiddenParts for the loaded skeleton, and a
-     *  same-length scratch array holding their attachments during draw. */
+    this._assetHiddenParts = new Set();
+    this._hasSpineDraftParts = false;
+    this._spineAction = null;
+    /** Union of asset-hidden and scene-hidden slots, and same-length scratch
+     *  storage for their attachments during draw. */
     this._hiddenSlots = [];
     this._hiddenStash = [];
     /** Decoded companion of the loaded Spine variant (see `companion`). */
@@ -236,12 +279,14 @@ export class SpineModel {
    * Out:  Promise resolved once the skeleton is ready (or superseded); status
    *       objects: loading/parsingSkeleton/loaded (kind "spine") or typed error.
    *       The optional companion is fetched in parallel and set on `companion`
-   *       after "loaded" (never delays it; failures only log a code).
+   *       after "loaded" (never delays it); then "loaded" is re-emitted with
+   *       the companion outcome fields and applying any default part mask.
    * Why:  one SpineModel is reused across variant/character changes, so a
    *       reload re-resolves the kept hidden parts against the new skeleton.
-   * Side effects / errors: replaces the current model; rejects on fetch/parse errors.
+   * Side effects / errors: cancels Play and replaces the model; rejects on fetch/parse errors.
    */
   async load(entry) {
+    this.stopSpineAction();
     const token = ++this._loadToken;
     this._setStatus({ code: "loading", kind: "spine" });
     const companionJob = typeof entry?.companion === "string" ? loadCompanion(entry.companion) : null;
@@ -309,15 +354,22 @@ export class SpineModel {
       this.paused = false;
 
       this.onAnimationsChanged?.(this.animationNames, wanted);
-      this._setStatus({
+      const loaded = {
         code: "loaded",
         kind: "spine",
         name: this.skeleton.data.name || "",
         animations: this.animationNames.length,
-      });
+      };
+      this._setStatus(loaded);
       this.loadId++;
-      companionJob?.then((companion) => {
-        if (token === this._loadToken) this._companion = companion;
+      companionJob?.then((result) => {
+        if (token !== this._loadToken) return;
+        this._companion = result.companion;
+        if (!this._hasSpineDraftParts && this._companion) {
+          this._assetHiddenParts = new Set(this._companion.parts.hidden);
+          this._resolveHiddenSlots();
+        }
+        this._setStatus(companionStatus(loaded, result)); // B-041 arrival signal
       });
     } catch (err) {
       if (token === this._loadToken) {
@@ -338,7 +390,7 @@ export class SpineModel {
   /**
    * In:   logical image URL and optional normalised PNG edit list.
    * Out:  Promise resolved once loaded as kind "image" (or superseded); status
-   *       objects: loading/preparing/loaded (kind "image", loaded has url) or typed error.
+   *       objects: loading/preparing/loaded (kind "image", loaded has url and pixel size) or typed error.
    * Why:  edited pixels use the same skeleton as the original, so fit, mirror,
    *       hit-testing, tint, opacity and layers work unchanged. Edits replay
    *       (async) before the old model goes, so a superseded load changes nothing.
@@ -364,7 +416,8 @@ export class SpineModel {
       this.runtimeName = "4.1.56";
       this.kind = "image";
       this._initStillImage(img, edited);
-      this._setStatus({ code: "loaded", kind: "image", url });
+      if (isPngAsset(url)) this._pngSource = { url, original: img };
+      this._setStatus(this._imageLoadedStatus(url));
       this.onAnimationsChanged?.(this.animationNames, null);
       this.loadId++;
     } catch (err) {
@@ -379,6 +432,61 @@ export class SpineModel {
         throw err;
       }
     }
+  }
+
+  /** In: none.
+   * Out: a fresh { width, height } in rendered still-image pixels, or null.
+   * Why: PNG edit coordinates follow replayed pixels, not the fitted stage box. */
+  imageSize() {
+    if (this.kind !== "image" || !this.skeleton) return null;
+    const { width, height } = this.skeleton.data;
+    return { width, height };
+  }
+
+  /** In: the logical URL of the current still image.
+   * Out: the loaded status with the dimensions of its installed texture.
+   * Why: regular load and authoring must report the same pixel coordinates. */
+  _imageLoadedStatus(url) {
+    return { code: "loaded", kind: "image", url, ...this.imageSize() };
+  }
+
+  /** In: logical URL, normalised edits, { allowFallback, isCurrent, commit } from the scene.
+   * Out: Promise<boolean>; false leaves the installed image untouched.
+   * Why: prepare a replacement from the original without changing transforms or
+   *   disturbing the GL texture on failure. Commit the scene list before notifying listeners. */
+  async applyPngEdits(url, edits, { allowFallback, isCurrent, commit }) {
+    if (this.kind !== "image" || this._pngSource?.url !== url || !this.gl) return false;
+    const { original } = this._pngSource;
+    const token = ++this._loadToken;
+    const edited = await (edits.ops.length
+      ? replayPngEdits(original, edits, this.gl, { strictLatest: !allowFallback })
+      : null);
+    let body;
+    let usesEdited = false;
+    try {
+      if (token !== this._loadToken || !isCurrent()) return false;
+      if (edited) {
+        try {
+          body = this._buildImageBody(edited, edited.width, edited.height, true);
+          usesEdited = true;
+        } catch {
+          if (!allowFallback) return false;
+        }
+      } else if (edits.ops.length && !allowFallback) {
+        return false;
+      }
+      if (!body) body = this._buildImageBody(original, original.naturalWidth, original.naturalHeight, true);
+    } catch {
+      return false;
+    } finally {
+      if (edited && !usesEdited) edited.width = 0;
+    }
+    const previous = this.texture;
+    Object.assign(this, body);
+    disposeTexture(previous);
+    commit();
+    this._setStatus(this._imageLoadedStatus(url));
+    return true;
   }
 
   /**
@@ -584,13 +692,28 @@ export class SpineModel {
     this._uploadTexturePremultiplied(this.texture, original);
   }
 
-  /**
-   * Build a minimal single-region skeleton around an image-like source
-   * (<img> or <video>): one root bone, one slot, one region attachment.
-   * The atlas/skin JSON is generated from the source's dimensions.
-   */
+  /** In: image-like source and pixel dimensions.
+   * Out: none; installs a single-region media body and resets playback.
+   * Why: all media load paths use the same geometry, camera and state setup. */
   _initFromImageLike(source, w, h) {
+    Object.assign(this, this._buildImageBody(source, w, h));
+    this.animationNames = [];
+    this.currentAnimation = null;
+    this.playing = false;
+    this.paused = false;
+    this.camera = new this.runtime.OrthoCamera(1, 1);
+  }
+
+  /** In: image-like source, pixel dimensions, optional checked premultiplied upload.
+   * Out: a single-region media body not yet installed on the model.
+   * Why: live PNG edits must be able to fail texture allocation without disposing the old body. */
+  _buildImageBody(source, w, h, checkedUpload = false) {
     const runtime = this.runtime;
+    const gl = this.gl;
+    if (checkedUpload) {
+      const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if (gl.isContextLost() || !w || !h || w > max || h > max) throw new Error("image-texture-unavailable");
+    }
     w = Math.max(1, Math.round(w));
     h = Math.max(1, Math.round(h));
     const atlasText = [
@@ -613,32 +736,34 @@ export class SpineModel {
       "",
     ].join("\n");
     const atlas = new runtime.TextureAtlas(atlasText);
-    const texture = new runtime.GLTexture(this.gl, source);
-    atlas.pages[0].setTexture(texture);
-    const loader = new runtime.AtlasAttachmentLoader(atlas);
-    const data = new runtime.SkeletonJson(loader).readSkeletonData(
-      JSON.stringify({
-        skeleton: { hash: "", spine: "4.1.0", width: w, height: h },
-        bones: [{ name: "root" }],
-        slots: [{ name: "img", bone: "root", attachment: "img" }],
-        // 4.1's SkeletonJson expects skins as an ARRAY of skin objects.
-        skins: [
-          { name: "default", attachments: { img: { img: { width: w, height: h, type: "region" } } } },
-        ],
-      })
-    );
-    this.atlas = atlas;
-    this.texture = texture;
-    this.skeleton = new runtime.Skeleton(data);
-    this.stateData = new runtime.AnimationStateData(data);
-    this.state = new runtime.AnimationState(this.stateData);
-    this.state.timeScale = this.speed;
-    this.animationNames = [];
-    this.currentAnimation = null;
-    this.playing = false;
-    this.paused = false;
-    this.camera = new runtime.OrthoCamera(1, 1);
-    this._computeBounds();
+    const texture = new runtime.GLTexture(gl, source);
+    try {
+      atlas.pages[0].setTexture(texture);
+      const loader = new runtime.AtlasAttachmentLoader(atlas);
+      const data = new runtime.SkeletonJson(loader).readSkeletonData(
+        JSON.stringify({
+          skeleton: { hash: "", spine: "4.1.0", width: w, height: h },
+          bones: [{ name: "root" }],
+          slots: [{ name: "img", bone: "root", attachment: "img" }],
+          // 4.1's SkeletonJson expects skins as an ARRAY of skin objects.
+          skins: [
+            { name: "default", attachments: { img: { img: { width: w, height: h, type: "region" } } } },
+          ],
+        })
+      );
+      const skeleton = new runtime.Skeleton(data);
+      const stateData = new runtime.AnimationStateData(data);
+      const state = new runtime.AnimationState(stateData);
+      state.timeScale = this.speed;
+      if (checkedUpload) {
+        this._uploadTexturePremultiplied(texture, source);
+        if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("image-texture-upload-failed");
+      }
+      return { atlas, texture, skeleton, stateData, state, ...this._setupGeometry(skeleton) };
+    } catch (err) {
+      disposeTexture(texture);
+      throw err;
+    }
   }
 
   /**
@@ -689,17 +814,26 @@ export class SpineModel {
     );
   }
 
+  /** In: none. Out: refreshes setup-pose bounds and bone locations.
+   * Why: camera fit and bone overlays depend on the newly loaded skeleton. */
   _computeBounds() {
-    const s = this.skeleton;
+    Object.assign(this, this._setupGeometry(this.skeleton));
+  }
+
+  /** In: skeleton. Out: its setup-pose bounds and bone locations.
+   * Why: geometry must be available before a replacement body is installed. */
+  _setupGeometry(s) {
     s.setToSetupPose();
     s.updateWorldTransform(this._physics("reset"));
     const offset = new this.runtime.Vector2();
     const size = new this.runtime.Vector2();
     s.getBounds(offset, size);
-    this.bounds = { x: offset.x, y: offset.y, w: size.x, h: size.y };
     // Setup-pose bone positions: speech bubbles that follow a bone move by
     // how far it is from here.
-    this.setupBones = new Map(s.bones.map((b) => [b.data.name, { x: b.worldX, y: b.worldY }]));
+    return {
+      bounds: { x: offset.x, y: offset.y, w: size.x, h: size.y },
+      setupBones: new Map(s.bones.map((b) => [b.data.name, { x: b.worldX, y: b.worldY }])),
+    };
   }
 
   /** Bone names of a Spine skeleton (none for media sprites). */
@@ -731,32 +865,64 @@ export class SpineModel {
     if (this.kind === "live2d") this.live2d?.setHiddenParts(this.hiddenParts);
   }
 
+  /** In: draft list of hidden part names. Out: true when installed on loaded Spine.
+   * Why: preview replaces asset defaults without changing scene visibility or the file. */
+  setSpineDraftParts(names) {
+    if (this.kind !== "spine" || !this.skeleton || !Array.isArray(names)) return false;
+    const requested = new Set(names);
+    this._assetHiddenParts = new Set(this.partNames.filter((name) => requested.has(name)));
+    this._hasSpineDraftParts = true;
+    this._resolveHiddenSlots();
+    return true;
+  }
+
+  /** In: names to show and hide from a validated action step. Out: none.
+   * Why: actions only change asset visibility; they cannot reveal scene-hidden slots. */
+  _applySpineActionParts(show, hide) {
+    const names = this._assetHiddenParts;
+    const slots = this.skeleton;
+    for (const name of show) names.delete(name);
+    for (const name of hide) if (slots.findSlot(name)) names.add(name);
+    this._resolveHiddenSlots();
+  }
+
   /**
-   * In:   none (uses hiddenParts and the loaded skeleton).
+   * In:   none (uses both visibility sources and the loaded skeleton).
    * Out:  none; refills _hiddenSlots and sizes the _hiddenStash scratch array.
    * Why:  draw() must not search slots by name or allocate every frame.
    */
   _resolveHiddenSlots() {
-    const names = this.hiddenParts;
+    const scene = this.hiddenParts;
+    const asset = this._assetHiddenParts;
     this._hiddenSlots =
-      this.kind === "spine" && this.skeleton && names.size
-        ? this.skeleton.slots.filter((slot) => names.has(slot.data.name))
+      this.kind === "spine" && this.skeleton && (scene.size || asset.size)
+        ? this.skeleton.slots.filter(({ data }) => scene.has(data.name) || asset.has(data.name))
         : [];
     this._hiddenStash = new Array(this._hiddenSlots.length).fill(null);
   }
 
-  /** Model world space -> canvas CSS pixels (inverse of screenToWorld). */
+  /** In: a world-space point and canvas size in CSS px.
+   * Out: stage point including mirror and rotation, or null before layout.
+   * Why: bone-following overlays must see the same transform as the renderer. */
   worldToScreen(wx, wy, canvasW, canvasH) {
-    if (!this.camera) return null;
-    const cam = this.camera;
-    const vw = Math.abs(cam.viewportWidth);
-    const vh = cam.viewportHeight;
-    const zoom = cam.zoom;
-    if (!vw || !vh || !zoom) return null;
-    const cw = canvasW || 1;
-    const x = ((wx - (cam.position.x - (zoom * vw) / 2)) / (zoom * vw)) * cw;
-    const y = (canvasH || 1) - ((wy - (cam.position.y - (zoom * vh) / 2)) / (zoom * vh)) * (canvasH || 1);
-    return { x: this.mirror ? cw - x : x, y };
+    const placed = this._placement;
+    if (!placed) return null;
+    const { baseX, baseY, width, height, zoom } = placed;
+    const cw = canvasW || 1, ch = canvasH || 1;
+    const u = 0.5 + (wx - baseX) / (zoom * width);
+    const x = (this.mirror ? 1 - u : u) * cw;
+    const y = (0.5 - (wy - baseY) / (zoom * height)) * ch;
+    return this._turn ? rotateStagePoint(x, y, cw, ch, placed, this._turn, 1) : { x, y };
+  }
+
+  /** In: bone name and canvas width/height in CSS px.
+   * Out: bone-local → stage affine transform, or null without a valid bone and layout.
+   * Why: hitbox overlays must follow the same current pose and camera as the sprite. */
+  boneStageTransform(name, canvasW, canvasH) {
+    if (this.kind !== "spine" || typeof name !== "string" || !name) return null;
+    if (!Number.isFinite(canvasW) || !Number.isFinite(canvasH) || canvasW <= 0 || canvasH <= 0) return null;
+    const bone = this.skeleton?.findBone(name);
+    return projectBoneToStage(bone, (x, y) => this.worldToScreen(x, y, canvasW, canvasH));
   }
 
   /** How far (CSS px) a bone has moved on screen from its setup pose. */
@@ -770,14 +936,22 @@ export class SpineModel {
     return now && then ? { x: now.x - then.x, y: now.y - then.y } : null;
   }
 
-  /** Advance the animation state (spine only — GIFs advance on wall clock,
-   *  Live2D advances its own motion manager). */
+  /** In: stage frame delta in seconds. Out: none; applies the current pose.
+   * Why: advance the Spine action on the same clock as its animation (GIFs use
+   * wall time, Live2D advances its own motion manager). */
   update(delta) {
     if (this.kind === "live2d") {
       this.live2d?.update(delta);
       return;
     }
-    if (!this.state || !this.skeleton || this.paused || !this.playing) return;
+    if (!this.state || !this.skeleton || ((this.paused || !this.playing) && !this._spineAction?.track)) return;
+    this._applySpinePose(delta);
+    this._spineAction?.update();
+  }
+
+  /** In: delta in seconds. Out: updates the loaded Spine pose.
+   * Why: a cancelled or completed action must restore the pose even while paused. */
+  _applySpinePose(delta) {
     this.state.update(delta);
     this.state.apply(this.skeleton);
     // 4.2 physics constraints advance on the skeleton's own clock; older
@@ -896,47 +1070,45 @@ export class SpineModel {
 
   /**
    * In:   viewport size, on-screen centre (centerX, centerY) for the body
-   *       centre, all in CSS px; zoom (world units per px / viewport width).
-   * Out:  none; sets the camera viewport, zoom and position.
-   * Why:  shared by layout/layoutPinned. A mirrored camera has a negative
-   *       viewport width, which reflects the image about the canvas centre;
-   *       aiming at the reflected screen x (viewportW - centerX) puts the body
-   *       centre at centerX either way, so mirroring flips the sprite about
-   *       its own centre and layoutConfig.x is the on-screen centre (B-025).
+   *       centre, all in CSS px; zoom (world units per stage px).
+   * Out:  none; saves the fitting frame and updates the camera.
+   * Why:  layout and later mirror/rotation changes use the same centre.
    */
   _placeCamera(viewportW, viewportH, centerX, centerY, zoom) {
-    const { x, y, w, h } = this.bounds;
-    const cam = this.camera;
-    // The renderer recomputes the camera every frame, so the sign stays applied.
-    cam.viewportWidth = this.mirror ? -viewportW : viewportW;
-    cam.viewportHeight = viewportH;
-    cam.zoom = zoom;
-    const sx = this.mirror ? viewportW - centerX : centerX;
-    const camX = x + w / 2 - (sx / viewportW - 0.5) * (zoom * viewportW);
-    const camY = y + h / 2 - (0.5 - centerY / viewportH) * (zoom * viewportH);
-    cam.position.set(camX, camY, 0);
-    cam.update();
+    const placed = this._placement ??= {};
+    placed.width = viewportW;
+    placed.height = viewportH;
+    placed.x = centerX;
+    placed.y = centerY;
+    placed.zoom = zoom;
+    orientCamera(this.camera, this.bounds, placed, this.mirror, this._turn);
   }
 
-  /**
-   * In:   mirror (truthy = flipped left-right).
-   * Out:  none; flips the rendered image (and hit-testing) horizontally.
-   * Why:  B-025: the flip is about the body's own centre, so the on-screen box
-   *       stays where it is (same size) without a relayout; layout/layoutPinned
-   *       keep it there afterwards.
-   */
+  /** In: truthy for a horizontal reflection in the asset's own frame.
+   * Out: none; updates the camera when the model has been laid out.
+   * Why: mirror changes must leave the on-screen centre and the rotation unchanged. */
   setMirror(mirror) {
     mirror = !!mirror;
     if (this.mirror === mirror) return;
     this.mirror = mirror;
-    if (this.camera) {
-      // The negative viewport width reflects about the canvas centre; also
-      // reflect the camera about the body centre so the body stays in place.
-      const b = this.bounds;
-      if (b && b.w > 0) this.camera.position.x = 2 * (b.x + b.w / 2) - this.camera.position.x;
-      this.camera.viewportWidth = -this.camera.viewportWidth;
-      this.camera.update();
-    }
+    if (this._placement) orientCamera(this.camera, this.bounds, this._placement, mirror, this._turn);
+  }
+
+  /** In: none. Out: clockwise rotation in degrees, zero by default.
+   * Why: scene serialization can read it without accessing camera internals. */
+  get rotation() {
+    return this._turn?.degrees ?? 0;
+  }
+
+  /** In: finite degrees, clockwise. Out: true if orientation changed.
+   * Why: rotation is a model transform independent of its fit and animation. */
+  setRotation(degrees) {
+    if (!Number.isFinite(degrees)) return false;
+    const turn = spriteTurn(degrees);
+    if ((turn?.degrees ?? 0) === this.rotation) return false;
+    this._turn = turn;
+    if (this._placement) orientCamera(this.camera, this.bounds, this._placement, this.mirror, turn);
+    return true;
   }
 
   /**
@@ -974,6 +1146,27 @@ export class SpineModel {
    * Playback controls
    * ------------------------------------------------------------------ */
 
+  /** In: action draft and optional bubble callback. Out: Promise<boolean>.
+   * Why: preview executes independently from configured playback and rejects overlapping Plays. */
+  playSpineAction(raw, showBubble) {
+    if (this.kind !== "spine" || !this.state || this._spineAction || this._clickActive) return Promise.resolve(false);
+    const action = previewAction(raw, this.animationNames);
+    if (!action) return Promise.resolve(false);
+    const run = this._spineAction = new SpineAction(this, action, showBubble);
+    run.advance();
+    return run.promise;
+  }
+
+  /** In: none. Out: true if a running action was cancelled.
+   * Why: a manual playback change must stop the preview before changing the main track. */
+  stopSpineAction() {
+    if (!this._spineAction) return false;
+    this._spineAction.finish(false);
+    return true;
+  }
+
+  /** In: animation name and optional loop flag. Out: true if selected.
+   * Why: explicit selection replaces the current animation and any preview. */
   setAnimation(name, loop = this.loop) {
     if (this.kind === "live2d") {
       if (!this.live2d || !this.live2d.animNames.includes(name)) return false;
@@ -984,6 +1177,7 @@ export class SpineModel {
       return true;
     }
     if (!this.state || !this.animationNames.includes(name)) return false;
+    this.stopSpineAction();
     this.currentAnimation = name;
     this.loop = loop;
     this._clickActive = false;
@@ -993,6 +1187,8 @@ export class SpineModel {
     return true;
   }
 
+  /** In: none. Out: the new paused flag, or false without an animation state.
+   * Why: pause is a main playback control, not a way to stall a temporary action. */
   togglePause() {
     if (this.kind === "live2d") {
       if (!this.live2d) return false;
@@ -1001,11 +1197,14 @@ export class SpineModel {
       return this.paused;
     }
     if (!this.state) return false;
+    this.stopSpineAction();
     this.paused = !this.paused;
     if (!this.paused && this.currentAnimation) this.playing = true;
     return this.paused;
   }
 
+  /** In: none. Out: true if the configured animation restarted.
+   * Why: replay from its first frame instead of a temporary action pose. */
   restart() {
     if (this.kind === "live2d") {
       if (!this.live2d) return false;
@@ -1018,6 +1217,7 @@ export class SpineModel {
       return ok;
     }
     if (!this.state || !this.currentAnimation) return false;
+    this.stopSpineAction();
     this._clickActive = false;
     this.state.setAnimation(0, this.currentAnimation, this.loop);
     this.playing = true;
@@ -1025,18 +1225,23 @@ export class SpineModel {
     return true;
   }
 
+  /** In: loop flag. Out: none. Why: update normal playback, not an action step. */
   setLoop(loop) {
+    this.stopSpineAction();
     this.loop = !!loop;
     const track = this.state?.tracks[0];
     if (track) track.loop = this.loop;
   }
 
+  /** In: playback speed. Out: none. Why: update normal playback, not an action step. */
   setSpeed(speed) {
+    this.stopSpineAction();
     this.speed = Number(speed);
     if (this.state) this.state.timeScale = this.speed;
   }
 
-  /** Loop a "click" animation while held; main animation resumes on stop. */
+  /** In: held animation name. Out: true when accepted.
+   * Why: legacy hold-to-play owns its track until release; it takes over any preview. */
   startClickAnimation(name) {
     if (this.kind === "live2d") {
       if (!this.live2d || !this.live2d.animNames.includes(name)) return false;
@@ -1047,6 +1252,7 @@ export class SpineModel {
     }
     if (!this.state || !this.currentAnimation) return false;
     if (!this.animationNames.includes(name)) return false;
+    this.stopSpineAction();
     if (name === this.currentAnimation) return true;
     this._clickActive = true;
     this.state.setAnimation(0, name, true);
@@ -1079,28 +1285,17 @@ export class SpineModel {
    * Hit testing (screen coords in canvas CSS pixels)
    * ------------------------------------------------------------------ */
 
-  /** Model's screen-space bounding rect for the given canvas size. */
+  /** In: canvas width and height in CSS px.
+   * Out: fitted body rectangle before rotation, or null before layout.
+   * Why: saved fit and perspective sizing use body dimensions, not the rotated AABB. */
   modelRect(canvasW, canvasH) {
-    if (!this.skeleton || !this.camera) return null;
-    const vw = Math.abs(this.camera.viewportWidth); // sign encodes mirroring
-    const vh = this.camera.viewportHeight;
-    const zoom = this.camera.zoom;
-    if (!vw || !vh || !zoom) return null;
-    const camX = this.camera.position.x;
-    const camY = this.camera.position.y;
-    const left = camX - (zoom * vw) / 2;
-    const bottom = camY - (zoom * vh) / 2;
-    const cw = canvasW || 1;
-    const ch = canvasH || 1;
-    const { x, y, w, h } = this.bounds;
-    if (w <= 0 || h <= 0) return null;
-    const toX = (wx) => ((wx - left) / (zoom * vw)) * cw;
-    const toY = (wy) => ch - ((wy - bottom) / (zoom * vh)) * ch;
-    if (this.mirror) {
-      // Horizontally mirrored: the model's left edge appears on the right.
-      return { left: cw - toX(x + w), right: cw - toX(x), top: toY(y + h), bottom: toY(y) };
-    }
-    return { left: toX(x), right: toX(x + w), top: toY(y + h), bottom: toY(y) };
+    const placed = this._placement;
+    if (!placed) return null;
+    const { x, y, width, height, zoom } = placed;
+    const { w, h } = this.bounds;
+    const sx = (canvasW || 1) / width, sy = (canvasH || 1) / height;
+    const hx = w / (2 * zoom), hy = h / (2 * zoom);
+    return { left: (x - hx) * sx, right: (x + hx) * sx, top: (y - hy) * sy, bottom: (y + hy) * sy };
   }
 
   /** Tight hit test against the visible attachment geometry (current pose). */
@@ -1110,22 +1305,30 @@ export class SpineModel {
     return this._pointInSkeleton(w.x, w.y);
   }
 
-  /** Convert canvas CSS-pixel coordinates to the model's world space. */
+  /** In: stage point and canvas size in CSS px, plus an optional companion draft.
+   * Out: matched hitbox action (including an empty action), artwork default, or null.
+   * Why: authored hitboxes can extend outside the visible attachment geometry. */
+  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.companion) {
+    if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
+    const point = this.screenToWorld(x, y, canvasW, canvasH);
+    const hitbox = hitboxAtPoint(companion.hitboxes, (name) => this.skeleton.findBone(name), point);
+    if (hitbox) return hitbox.action ?? null;
+    return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
+  }
+
+  /** In: stage point and canvas size in CSS px.
+   * Out: model world position, or null before layout.
+   * Why: undo rotation then mirror before hit-testing the unmodified skeleton. */
   screenToWorld(x, y, canvasW, canvasH) {
-    if (!this.camera) return null;
-    const cam = this.camera;
-    const vw = Math.abs(cam.viewportWidth); // sign encodes mirroring
-    const vh = cam.viewportHeight;
-    const zoom = cam.zoom;
-    if (!vw || !vh || !zoom) return null;
-    const left = cam.position.x - (zoom * vw) / 2;
-    const bottom = cam.position.y - (zoom * vh) / 2;
-    const cw = canvasW || 1;
-    // Mirroring reflects the screen X axis around the canvas centre.
-    const sx = this.mirror ? cw - x : x;
+    const placed = this._placement;
+    if (!placed) return null;
+    const { baseX, baseY, width, height, zoom } = placed;
+    const cw = canvasW || 1, ch = canvasH || 1;
+    if (this._turn) ({ x, y } = rotateStagePoint(x, y, cw, ch, placed, this._turn, -1));
+    const u = x / cw;
     return {
-      x: left + (sx / cw) * (zoom * vw),
-      y: bottom + (1 - y / (canvasH || 1)) * (zoom * vh),
+      x: baseX + ((this.mirror ? 1 - u : u) - 0.5) * zoom * width,
+      y: baseY + (0.5 - y / ch) * zoom * height,
     };
   }
 
@@ -1180,13 +1383,16 @@ export class SpineModel {
 
   /**
    * In:   none.
-   * Out:  none; frees the loaded asset and resets playback state.
-   * Why:  called before every load; `hidden` and `hiddenParts` are kept
-   *       because they belong to the scene, only the resolved slots go. The
-   *       companion belongs to the asset, so it goes too.
+   * Out:  none; frees the loaded asset, its companion state and active playback.
+   * Why:  `hidden` and `hiddenParts` belong to the scene, so only asset-specific
+   *       visibility is discarded; scene names are re-resolved on reload.
    */
   _disposeModel() {
+    this._spineAction?.finish(false, false);
     this._companion = null;
+    this._assetHiddenParts.clear();
+    this._hasSpineDraftParts = false;
+    this._pngSource = null;
     this._hiddenSlots = [];
     this._hiddenStash = [];
     if (this.videoEl) {
@@ -1218,13 +1424,7 @@ export class SpineModel {
     this.kind = "spine";
     if (this.atlas) {
       for (const page of this.atlas.pages) {
-        if (page.texture && typeof page.texture.dispose === "function") {
-          try {
-            page.texture.dispose();
-          } catch (err) {
-            console.warn("texture dispose failed:", err);
-          }
-        }
+        disposeTexture(page.texture);
       }
       this.atlas = null;
     }
@@ -1232,6 +1432,7 @@ export class SpineModel {
     this.state = null;
     this.stateData = null;
     this.camera = null;
+    this._placement = null;
     this.runtime = null;
     this.runtimeName = null;
     this.animationNames = [];
@@ -1453,7 +1654,9 @@ export class SpinePlayer {
  * ------------------------------------------------------------------ */
 
 export class StageRenderer {
-  constructor(canvas) {
+  /** In: stage canvas and callback for switching its DOM backdrop.
+   * Out: an empty stage renderer. Why: Normal uses only the original CSS and draw path. */
+  constructor(canvas, onBackdropComposited) {
     this.canvas = canvas;
     this.gl = null;
     /** runtime -> { renderer, runtime } — one SceneRenderer per runtime. */
@@ -1462,6 +1665,12 @@ export class StageRenderer {
     this.models = [];
     /** SpineModels in z-order — later drawn on top ("last moved" wins). */
     this._drawOrder = [];
+    this._compositeCandidates = new Set();
+    this._backdrop = new StageBackdrop(onBackdropComposited);
+    this._compositor = null;
+    this._blendUnavailable = false;
+    this._shadows = null; // ContactShadow, created by the first shadowed model
+    this._shadowUnavailable = false;
     this._raf = 0;
     this._lastTime = 0;
     this._disposed = false;
@@ -1499,20 +1708,26 @@ export class StageRenderer {
     return entry.renderer;
   }
 
+  /** In: a model about to be attached. Out: none; starts stage drawing.
+   * Why: the stage owns the shared context and the set of requested blended models. */
   addModel(model) {
     this._ensureGL();
     model.gl = this.gl;
     this.models.push(model);
     this._drawOrder.push(model);
+    if (model.blendMode !== "normal" || model.haze) this._compositeCandidates.add(model);
     this.resize();
     this._startLoop();
   }
 
+  /** In: a stage model. Out: none; detaches and disposes it.
+   * Why: the last sprite clears the stage and the last blended model restores CSS. */
   removeModel(model) {
     const i = this.models.indexOf(model);
     if (i >= 0) this.models.splice(i, 1);
     const di = this._drawOrder.indexOf(model);
     if (di >= 0) this._drawOrder.splice(di, 1);
+    if (this._compositeCandidates.delete(model) && !this._compositeCandidates.size) this._releaseBlend();
     model.dispose();
     this.resize();
     if (!this.models.length) {
@@ -1521,6 +1736,93 @@ export class StageRenderer {
       this._stopLoop();
       this._clearCanvas();
     }
+  }
+
+  /** In: stage model and a validated blend mode. Out: none.
+   * Why: track requests on edits, with no candidate scan in Normal-only scenes. */
+  setModelBlendMode(model, mode) {
+    model.blendMode = mode;
+    this._trackComposite(model);
+  }
+
+  /** In: stage model and [r, g, b, amount] (0..1) or null. Out: none.
+   * Why: depth haze (B-036) fades the whole sprite toward a colour in the compositor;
+   *   it does not need the WebGL backdrop. */
+  setModelHaze(model, haze) {
+    model.haze = haze && haze[3] > 0 ? haze : null;
+    this._trackComposite(model);
+  }
+
+  /** In: stage model. Out: none.
+   * Why: only blended or hazed models go through the offscreen compositor. */
+  _trackComposite(model) {
+    if (model.blendMode !== "normal" || model.haze) this._compositeCandidates.add(model);
+    else if (this._compositeCandidates.delete(model) && !this._compositeCandidates.size) this._releaseBlend();
+  }
+
+  /** In: optional colour, image URL, video element or adjusted-image painter. Out: none.
+   * Why: a blend pass can use the same backdrop as CSS without reading back the DOM. */
+  setBackdrop(color, imageUrl, video, painter = null) {
+    this._backdrop.update(color, imageUrl, video, painter);
+    this._compositor?.resetBackdrop();
+  }
+
+  /** In: none. Out: ready compositor, or null if no visible blended/hazed model can draw.
+   * Why: lazily switch paths; only a non-Normal blend moves the backdrop into WebGL, and
+   *   the CSS backdrop stays on allocation or source failure. */
+  _prepareBlend() {
+    let drawable = null, needsBackdrop = false;
+    if (!this._blendUnavailable) {
+      for (const model of this._compositeCandidates) {
+        if (model.hidden || !model.skeleton || !model.camera || !model.runtime) continue;
+        drawable ??= model;
+        if (model.blendMode !== "normal") needsBackdrop = true;
+      }
+    }
+    if (drawable) {
+      // The first vendor renderer can resize the drawing buffer from its default 300×150.
+      this._rendererFor(drawable.runtime);
+      try {
+        const blend = this._compositor ??= new BlendCompositor(this.gl);
+        if (blend.prepare()) {
+          if (needsBackdrop) this._backdrop.draw(blend, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
+          else this._backdrop.setComposited(false);
+          return blend;
+        }
+      } catch (error) {
+        this._blendUnavailable = true;
+        this._releaseBlend();
+        console.warn("[stage] blend compositor unavailable", error);
+      }
+    }
+    this._backdrop.setComposited(false);
+    return null;
+  }
+
+  /** In: a visible, laid-out model with `shadow` settings. Out: none.
+   * Why: the shadow sits on the ground under the feet and must draw before the model.
+   * Side effects / errors: creates the shadow pass once; on failure shadows are skipped. */
+  _drawShadow(model) {
+    const placed = model._placement;
+    if (this._shadowUnavailable || !placed || !model.bounds.w) return;
+    try {
+      this._shadows ??= new ContactShadow(this.gl);
+    } catch (error) {
+      this._shadowUnavailable = true;
+      console.warn("[stage] contact shadows unavailable", error);
+      return;
+    }
+    const hx = model.bounds.w / (2 * placed.zoom), hy = model.bounds.h / (2 * placed.zoom);
+    const e = shadowEllipse(placed, hx, hy, model._turn, model.mirror, model.shadow);
+    this._shadows.draw(e, placed.width, placed.height, model.shadow);
+  }
+
+  /** In: none. Out: none; restores CSS and disposes blend targets.
+   * Why: a return to Normal should not keep stage-sized textures around. */
+  _releaseBlend() {
+    this._backdrop.setComposited(false);
+    this._compositor?.dispose();
+    this._compositor = null;
   }
 
   _clearCanvas() {
@@ -1668,6 +1970,7 @@ export class StageRenderer {
     // it — reassert transparent before each clear or the stage turns white.
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    const compositor = this._compositeCandidates.size ? this._prepareBlend() : null;
     for (const model of this._drawOrder) {
       model.update(delta);
       // GIF sprites advance on wall clock (robust to rAF throttling).
@@ -1695,7 +1998,14 @@ export class StageRenderer {
         }
       }
       const renderer = model.runtime ? this._rendererFor(model.runtime) : null;
-      if (renderer) model.draw(renderer);
+      if (!renderer) continue;
+      if (model.shadow && model.skeleton) this._drawShadow(model);
+      if (!compositor || (model.blendMode === "normal" && !model.haze)) model.draw(renderer);
+      else if (model.skeleton && model.camera) {
+        compositor.beginSprite();
+        try { model.draw(renderer); }
+        finally { compositor.endSprite(model.blendMode, model.haze); }
+      }
     }
   }
 
@@ -1752,6 +2062,10 @@ export class StageRenderer {
   dispose() {
     this._disposed = true;
     this._stopLoop();
+    this._releaseBlend();
+    this._shadows?.dispose();
+    this._shadows = null;
+    this._compositeCandidates.clear();
     for (const { renderer } of this.renderers.values()) {
       try {
         renderer.dispose();

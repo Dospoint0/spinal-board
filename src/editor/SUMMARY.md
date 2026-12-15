@@ -1,27 +1,32 @@
 # src/editor/
-Responsible for: the scene editor UI: library picker, named scenes, sprites on the stage, sprite inspector, layers, stage interaction, view zoom, guide tools, scene settings (background, volume), export buttons and editor chrome.
-Not responsible for: playback (`src/runtime/`), library scanning (`src/library/`), guide maths (`src/guides/`), packaging (`src/export/`).
+Responsible for: the scene editor UI: library picker, named scenes, sprites on the stage, sprite inspector, layers, stage interaction, the asset configurer host, view zoom, guide tools, scene settings (background, volume), export buttons and editor chrome.
+Not responsible for: asset configurer tools or preview (`src/viewer/`), playback (`src/runtime/`), library scanning (`src/library/`), guide maths (`src/guides/`), packaging (`src/export/`).
 How it works: `main.js` is the composition root: it boots the library, creates the `SceneController`, creates each sub-module (`createX(deps)` factories, in dependency order), subscribes to scene events and fans them out, calls each sub-module's `wireControls` in listener order (`wireEvents`), routes global shortcuts (`onKeyDown`), boots the scenes and exposes `window.__spineViewer`. It holds no feature logic. Each sub-module folder has its own `SUMMARY.md`.
 
 ## Public interface (other modules may call only these)
 - Bundle entry `main.js` (dist/editor/editor.js, loaded by `index.html` and `editor.html`)
-- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility; no UI control yet; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
+- Browser test hook `window.__spineViewer` (`elements`: `setLocked`, `setHidden`, `setPartLocked`, `setPartHidden`, `parts(id)`, `flags(id)` for B-007a lock/visibility `setRotation(id, degrees)` for B-031a and `setBlendMode(id, mode)` for B-032a, `setGrade`/`setHaze`/`setShadow(id, settings)` for B-034a–B-036a, `backdropColourAround(id)` / `autoMatch(id)` for B-037; `background.setAdjust(adjust)` / `background.state` for B-033a; their panel controls exist since Phase 3; `stage`: `renderOnce`, `canvasPixels`, `pixelSignature`, `resize` only)
 
 ## Files
 | File | Holds |
 |---|---|
 | `main.js` | Composition root: boot order, factories, scene-event fan-out, `wireEvents`, `onKeyDown`, test hook |
+| `asset-configurer-dialog.js` | The shared viewer's editor host: modal lifecycle, both entry points, focus restore and preview unload |
+| `asset-configurer-target.js` | Resolve the source/variant, key file drafts, and publish PNG edits only to the originating sprite |
+| `asset-saving/` | Save destination adapter: trusted desktop server writer or browser folder/ZIP fallback |
 | `picker/` | Library picker, card previews, library bar, library switching, library boot steps |
 | `scenes/` | Named scenes, scene files, examples, scene list |
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
-| `layers/` | Layer select, layers panel (add, rename, reorder, delete) |
+| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with element rows under each layer (select, eye, lock, edit; B-007) |
+| `panel-modes/` | Which right-panel parts show: appearance panel in asset or background mode, the empty message (B-039) |
+| `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
 | `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
-| `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize, active-sprite keys, scale edits |
+| `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize/rotate (corner zones, B-031b), active-sprite keys, scale edits |
 | `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size, depth-order wiring, empty-backdrop presets) |
-| `scene-settings/` | Background menu (colours, file, bundled backdrops) and master volume |
+| `scene-settings/` | Background mode: background menu (colours, file, bundled backdrops), backdrop image adjustments and stage drag (B-033b), master volume |
 | `export-controls/` | Export and Open folder buttons (server export or browser download) |
-| `chrome/` | Layouts and panel tabs, preview, popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
+| `chrome/` | Layouts and panel tabs, preview, scenes-popover closing, resize refit, status toast, theme/sound/credits/disclaimer |
 | `scale-control.js` | Shared slider and numeric entry for manual/perspective scale |
 | `name-entry.js` | `requestName`: prompt-free in-page form to enter a new name (scene and layer rename) |
 | `blob-data-url.js` | `blobToDataUrl`: Blob to data: URL (scene files, export) |
@@ -29,20 +34,25 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `sfx.js` | Editor UI sounds (played on sprite add/remove and by the perspective tool) |
 
 ## Depends on
+`src/viewer/` (`createAssetConfigurer` and its `showCharacter` method for the embedded preview).
 `src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`; and the status objects (the `status` event and `sprite.status`), worded by `status-text.js` (B-018, B-023; native error messages pass through unchanged).
 
 ## Libraries used
 - `wavesurfer.js`: audio trimming (`inspector/audio-snippet-editor.js`).
 
 ## Gotchas
-- Editor HTML is duplicated in `index.html` and `editor.html`; keep equivalent controls in both.
+- Editor HTML is duplicated in `index.html` and `editor.html`; keep them byte-identical (edit one, copy to the other).
+- The configurer targets the catalogue source, not the old sprite kind: a Character swap can leave the generic `normal` variant on URL-only media, which has no selectable variant.
+- Layout (B-039, owner D1/D2): top bar = brand, Scenes, Add, Edit, Reset edits, Clear | Preview, Export, Open folder, Theme, Sound, Credits; bottom strip = Guides button (`#guides-slot`), zoom, read-outs, status; right panel = appearance switch, background mode (`#background-panel`: Background, Vol), empty message, asset settings (`#panel-content`, Quick edit first), docked layers (`#layers-dock`). With an asset selected, background controls are hidden until the Background switch is pressed.
+- At 1280 px wide the top bar wraps into two rows (design not specified; flagged to the owner).
 - Stage markup: `#stage` (the view area; the stage's own UI: panel tabs, empty-stage card, perspective panel) > `#stage-scroll` > `#stage-content` (everything in stage px: canvas, aspect frame, and at run time the background, bg video, speech bubbles, edit overlays, perspective overlay). `main.js` hands `#stage-content` to the `SceneController` as its stage element. `#stage-content` is isolated (its own paint layer under the stage UI) and is what `view-zoom/` scales; convert pointer positions with `clientToStage`, never with raw client deltas.
-- Known runtime limit while zoomed (≠100%), to be fixed in `src/runtime/speech-bubble.js`: a speech bubble shown while zoomed measures its text with `getBoundingClientRect` (zoom× too wide/narrow), and its "Position on stage" drag handles move zoom× as fast as the pointer (raw `clientX` deltas). Bubble placement on the sprite stays aligned.
+- Speech bubbles live in `#stage-content` too. The runtime converts text measurements and placement drags back to stage px; see `src/runtime/SUMMARY.md` (B-042).
 - The editor exposes test hooks that bypass the DOM. Use real controls when verifying an interaction bug.
 - Electron does not support `window.prompt`; use HTML forms (`name-entry.js` for names).
 - Sub-modules export a `createX(deps)` factory and never import `main.js` or each other; they get getters or `shared` get/set accessors for state `main.js` owns, and other sub-modules' factory results. When two need each other, the one created first gets late-bound wrappers (`() => other.fn()`). Library boot steps run before any factory and are plain exported functions.
 - Keep `wireEvents` and the boot sequence in their order: it is the listener order on `window`/`document`.
+- B-008/B-010: row Edit and Quick edit's Configure asset share one viewer in a `PLACEHOLDER: not designed` dialog. The scene stays mounted and inert; close unloads only the preview. The preview uses the current catalogue entry (including browser-library paths), never the scene sprite's transforms, flags or selection.
 - The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, scenes, layers, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
+`tests/e2e/` (editing, editor-controls, editor-layout, scenes, layers, layers-elements, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)

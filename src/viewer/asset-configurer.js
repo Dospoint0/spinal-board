@@ -1,0 +1,261 @@
+/**
+ * asset-configurer.js: mount one isolated asset preview for either host.
+ *
+ * INDEX
+ *   createAssetConfigurer   render into a host element and return its controls
+ *     buildLayout           PLACEHOLDER DOM: bar, stage with canvas, tool area
+ *     statusText            PLACEHOLDER words for a runtime load status
+ *     showCharacter         preview one exact library variant or clear the stage
+ *     setMessage            show a message from the host
+ *     inspect / drawnPixels state and pixel probes (tests, diagnostics)
+ *     getSaveData / markSaved / setActiveBaseline   draft-to-file save handoff
+ *     dispose               remove the asset, the observer and the DOM
+ *   previewVariant          resolve an exact variant without silent fallback
+ */
+import { defaultVariant, SceneController } from "../runtime/scene.js";
+import { isPngAsset } from "../runtime/png-replay.js";
+import { createAssetDrafts } from "./asset-drafts.js";
+import { baselineHash, prepareBaseline, setBaseline } from "./asset-baseline.js";
+import { createBackgroundToggle } from "./background-toggle.js";
+import { createPreviewTools } from "./preview-tools.js";
+import { createPreviewTransform } from "./preview-transform.js";
+import { exportEditedPng } from "./png-export.js";
+import { createSaveControls } from "./save-controls.js";
+
+/**
+ * In:   { host, saveAdapter? } — the element to render into (its content is kept; the
+ *       configurer appends one root element that fills the host).
+ * Out:  { element, bar, tools, showCharacter, setMessage, inspect, drawnPixels,
+ *         getSaveData, markSaved, setActiveBaseline, dispose }.
+ * Why:  both hosts share an isolated preview and can opt in to scene edits explicitly.
+ * Side effects / errors: creates a non-persisting SceneController (persist: false,
+ *       audioNoDb: true) so it never writes the editor's saved stage or audio.
+ */
+export function createAssetConfigurer({ host, saveAdapter = null }) {
+  const { root, bar, stage, canvas, tools, status } = buildLayout();
+  host.appendChild(root);
+
+  const scene = new SceneController(canvas, stage, [], { persist: false, audioNoDb: true });
+  const getDraft = createAssetDrafts();
+  const previewTools = createPreviewTools({ tools, scene, stage, canvas });
+  const transform = createPreviewTransform({ bar, scene });
+  const background = createBackgroundToggle({ bar, scene });
+  let missingVariant = false;
+  let active = null;
+  let saveSeq = 0;
+  const saves = new Map();
+  let saveControls = null;
+  bar.appendChild(status);
+
+  scene.on("status", (sprite, loadStatus) => {
+    if (sprite === scene.getActiveSprite()) status.value = statusText(loadStatus);
+  });
+  const resizeObserver = new ResizeObserver(() => scene.relayout());
+  resizeObserver.observe(stage);
+
+  /**
+   * In:   none.
+   * Out:  the root, bar, stage, canvas, tool area and status elements.
+   * Why:  the standalone plumbing uses placeholder controls; inline styles give the
+   *       canvas a size (the runtime sizes WebGL from the canvas's CSS box).
+   */
+  function buildLayout() {
+    // PLACEHOLDER: not designed (layout only: bar on top, stage left, tools right).
+    const rootEl = document.createElement("div");
+    rootEl.dataset.viewer = "";
+    rootEl.style.cssText = "display:flex;flex-direction:column;height:100%";
+    // PLACEHOLDER: not designed (control bar).
+    const barEl = document.createElement("div");
+    barEl.dataset.viewerBar = "";
+    const row = document.createElement("div");
+    row.style.cssText = "display:flex;flex:1;min-height:0";
+    const stageEl = document.createElement("div");
+    stageEl.dataset.viewerStage = "";
+    stageEl.style.cssText = "position:relative;flex:1;min-width:0";
+    const canvasEl = document.createElement("canvas");
+    canvasEl.style.cssText = "display:block;width:100%;height:100%";
+    stageEl.appendChild(canvasEl);
+    // PLACEHOLDER: not designed (right-hand tool area).
+    const toolsEl = document.createElement("aside");
+    toolsEl.dataset.viewerTools = "";
+    toolsEl.style.cssText = "overflow:auto;max-width:48%";
+    row.append(stageEl, toolsEl);
+    rootEl.append(barEl, row);
+    // PLACEHOLDER: not designed (status line).
+    const statusEl = document.createElement("output");
+    statusEl.dataset.viewerStatus = "";
+    return { root: rootEl, bar: barEl, stage: stageEl, canvas: canvasEl, tools: toolsEl, status: statusEl };
+  }
+
+  /**
+   * In:   status ({ code, ...data }, see src/runtime/SUMMARY.md).
+   * Out:  short text: the code, plus the errorCode for errors.
+   * Why:  PLACEHOLDER: not designed; expose playback outcomes without final UI copy.
+   */
+  function statusText(loadStatus) {
+    return loadStatus.code === "error" ? `error: ${loadStatus.errorCode}` : loadStatus.code;
+  }
+
+  /**
+   * In:   library entry or null; optional variant ID, animation, draft key,
+   *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, and onFileSaved().
+   * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
+   * Why:  show file pixels and explicit image edits without copying scene transforms.
+   */
+  function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits, onFileSaved } = {}) {
+    previewTools.clear();
+    scene.resetStage();
+    transform.reset();
+    status.value = "";
+    const variant = character ? previewVariant(character, variantId) : null;
+    missingVariant = character != null && variant == null;
+    scene.setCharacters(variant == null ? [] : [character]);
+    if (variant == null) {
+      active = null;
+      if (missingVariant) status.value = "variantMissing";
+      return null;
+    }
+    const draft = getDraft(character, variant, draftKey ?? undefined);
+    const variantEntry = character.variants?.[variant];
+    const companionUrl = variantEntry?.companion ?? null;
+    prepareBaseline(draft, "companion", companionUrl).catch(() => {});
+    prepareBaseline(draft, "png", isPngAsset(character.url) ? character.url : null).catch(() => {});
+    const tint = character.variants ? previewTools.prepareColour(draft) : undefined;
+    const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
+    previewTools.show(sprite, character.url, draft, onImageEdits, !!companionUrl);
+    transform.enable(sprite != null);
+    active = { sprite, character, variant, draft, variantEntry, onFileSaved };
+    saveControls?.assetChanged();
+    return sprite;
+  }
+
+  /**
+   * In:   text ("" clears).
+   * Out:  none; shows the text in the status line.
+   * Why:  the host reports its own steps (opening, nothing found) in the same place.
+   */
+  function setMessage(text) {
+    status.value = text;
+  }
+
+  /**
+   * In:   none.
+   * Out:  preview identity, load/playback state, transforms, colour, background and PNG state.
+   * Why:  tests and diagnostics read state without reaching into the runtime.
+   */
+  function inspect() {
+    const sprite = scene.getActiveSprite();
+    const model = sprite?.model;
+    return {
+      characterId: sprite?.characterId ?? null,
+      variantId: sprite?.variant ?? null,
+      kind: sprite?.kind ?? null,
+      status: sprite?.status?.code ?? (missingVariant ? "variantMissing" : null),
+      animations: model ? [...model.animationNames] : [],
+      animation: model?.currentAnimation ?? null,
+      zoom: (model?.layoutConfig.scale ?? 1) * 100,
+      rotation: model?.rotation ?? 0,
+      colour: sprite?.kind === "spine" ? sprite.tint : null,
+      png: previewTools.inspectPng(),
+      spine: previewTools.inspectSpine(),
+      background: background.value(),
+    };
+  }
+
+  /**
+   * In:   none.
+   * Out:  number of drawn canvas pixels after one synchronous render.
+   * Why:  proves the asset is visible (public SceneController diagnostics).
+   */
+  function drawnPixels() {
+    scene.renderOnce();
+    return scene.canvasPixels()?.drawn ?? 0;
+  }
+
+  /** In: none. Out: promise of the current draft as a host-neutral save payload, or null.
+   * Why: save adapters never inspect viewer internals; only explicit edits become files. */
+  async function getSaveData() {
+    if (!active?.sprite) return null;
+    const { character, variant, draft, variantEntry, sprite } = active;
+    if (sprite.kind === "spine") {
+      if (!draft.companion) return null;
+      const id = `save-${++saveSeq}`;
+      const baseHash = await baselineHash(draft, "companion", variantEntry?.companion ?? null);
+      saves.set(id, { draft, field: "companion", character, variant, kind: "spine" });
+      return { id, kind: "spine", characterId: character.id, variantId: variant,
+        asset: { skel: variantEntry.skel, atlas: variantEntry.atlas,
+          ...(variantEntry.companion && { companion: variantEntry.companion }) },
+        companion: draft.companion, baseHash };
+    }
+    if (sprite.kind === "image" && isPngAsset(character.url)) {
+      const edits = scene.getSpriteImageEdits(sprite.id);
+      if (!edits?.ops.length) return null;
+      const id = `save-${++saveSeq}`;
+      const baseHash = await baselineHash(draft, "png", character.url);
+      const blob = await exportEditedPng(character.url, edits);
+      saves.set(id, { draft, field: "png", character, variant, kind: "png", blob, sprite,
+        onFileSaved: active.onFileSaved });
+      return { id, kind: "png", characterId: character.id, variantId: variant,
+        url: character.url, baseHash, imageEdits: edits, blob };
+    }
+    return null;
+  }
+
+  /** In: payload id returned by getSaveData and the resulting file hash (or null if restored absent).
+   * Out: none; updates the draft baseline after a host save or undo.
+   * Why: future saves compare against the bytes this session wrote, not the original source. */
+  async function markSaved(id, hash) {
+    const entry = saves.get(id);
+    if (!entry) return false;
+    setBaseline(entry.draft, entry.field, hash);
+    if (entry.kind === "png") {
+      if (entry.onFileSaved) await entry.onFileSaved();
+      if (active?.sprite === entry.sprite) {
+        await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
+      }
+    }
+    return true;
+  }
+
+  /** In: hash returned from undo for the active draft; Out: whether it updated a baseline.
+   * Why: undo restores previous bytes and must reset conflict detection to those bytes. */
+  function setActiveBaseline(hash) {
+    if (!active?.draft) return false;
+    const field = active.sprite?.kind === "spine" ? "companion" : "png";
+    setBaseline(active.draft, field, hash);
+    return true;
+  }
+
+  const api = {
+    element: root, bar, stage, tools, showCharacter, setMessage, inspect, drawnPixels,
+    getSaveData, markSaved, setActiveBaseline, dispose,
+  };
+  if (saveAdapter?.modes?.length) {
+    saveControls = createSaveControls({ host: bar, configurer: api, adapter: saveAdapter });
+  }
+
+  /**
+   * In:   none.
+   * Out:  none.
+   * Why:  an embedded host must be able to close the configurer.
+   * Side effects / errors: removes the sprite (its render loop stops) and the
+   *       DOM; the WebGL context is released by the browser later.
+   */
+  function dispose() {
+    resizeObserver.disconnect();
+    showCharacter(null);
+    saveControls?.dispose?.();
+    root.remove();
+  }
+
+  return api;
+}
+
+/** In: library entry and optional explicit variant ID.
+ * Out: resolved ID ("main" for URL-only media), or null for a missing ID.
+ * Why: SceneController otherwise falls back silently if a requested variant is absent. */
+function previewVariant(character, requested) {
+  if (!character.variants) return requested == null || requested === "main" ? "main" : null;
+  const variant = requested ?? defaultVariant(character);
+  return Object.hasOwn(character.variants, variant) && character.variants[variant] ? variant : null;
+}

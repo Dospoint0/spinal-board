@@ -8,6 +8,16 @@
  * bubble-config.js are bundled.
  *
  * Used by SceneController (editor preview and both wallpaper runtimes).
+ * Sizes and points are layout (stage) px even under an ancestor CSS transform
+ * such as the editor's view zoom (B-042).
+ *
+ * INDEX
+ *   TYPE / PAINT / PIXEL_PAINT   typography and colours per theme and shape
+ *   screenScale                  on-screen px per layout px of an element
+ *   injectStyle                  bubble CSS and @font-face rules, once
+ *   ellipsePath … burstPath      vector outlines (body + tail)
+ *   CellGrid / pixelBubbleSvg    pixel-art bubble rasterised to SVG runs
+ *   BubbleLayer                  show/hide per sprite, follow, drag handles
  */
 import { BUBBLE_FONTS } from "./bubble-config.js";
 
@@ -72,6 +82,20 @@ const clamp = (v, lo, hi) => (lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo
 const fmt = (n) => Math.round(n * 10) / 10;
 const pt = (p) => `${fmt(p.x)} ${fmt(p.y)}`;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * In: an element inside the stage (the bubble layer).
+ * Out: { x, y } on-screen px per layout px (1 when unscaled, unlaid out or hidden).
+ * Why: an ancestor CSS transform (the editor's view zoom, B-042) scales screen
+ * rects and pointer deltas; bubbles measure and move in layout (stage) px.
+ * Side effects / errors: one getBoundingClientRect (forces layout); never throws.
+ */
+function screenScale(el) {
+  const r = el.getBoundingClientRect();
+  const sx = el.clientWidth > 0 && r.width > 0 ? r.width / el.clientWidth : 1;
+  const sy = el.clientHeight > 0 && r.height > 0 ? r.height / el.clientHeight : 1;
+  return { x: sx, y: sy };
+}
 
 function injectStyle(fontBase) {
   if (document.getElementById(STYLE_ID)) return;
@@ -383,11 +407,12 @@ export class BubbleLayer {
   }
 
   /**
-   * Show `text` for the sprite `key` (replacing its previous bubble).
-   * `editing` ({ onMove({ body, tip }), onEnd() }) keeps the bubble up with
-   * drag handles for the body and the tail tip; points are reported in
-   * layout pixels (without the followed bone's offset).
-   * Resolves once the bubble is on screen.
+   * In: sprite `key`, `source` (see class), normalised `bubble`, `text`; `editing`
+   *   ({ onMove({ body, tip }), onEnd() }) keeps it up with body/tip drag handles.
+   * Out: promise resolved once the bubble is on screen (replaces the key's previous one).
+   * Why: text is measured and points reported in layout (stage) px, without the
+   *   followed bone's offset, so a CSS zoom on the stage changes nothing (B-042).
+   * Side effects / errors: adds DOM to the layer, timers and the rAF loop; never throws.
    */
   async show(key, source, bubble, text, { name = "", editing = null } = {}) {
     const layer = this._ensure();
@@ -429,9 +454,11 @@ export class BubbleLayer {
     textEl.textContent = text;
     textEl.classList.add("sb-measure");
     layer.appendChild(textEl);
+    // Screen rect / screen scale = layout px, also under a CSS zoom (B-042).
     const measured = textEl.getBoundingClientRect();
-    const tw = Math.ceil(measured.width) + 1;
-    const th = Math.ceil(measured.height);
+    const scale = screenScale(layer);
+    const tw = Math.ceil(measured.width / scale.x) + 1;
+    const th = Math.ceil(measured.height / scale.y);
     textEl.classList.remove("sb-measure");
     textEl.style.width = `${tw}px`;
     textEl.remove();
@@ -552,7 +579,13 @@ export class BubbleLayer {
     for (const h of entry.handles) if (h.style.translate !== t) h.style.translate = t;
   }
 
-  /** Drag handles: the bubble body, and a dot for the tail tip. */
+  /**
+   * In: a shown bubble `entry`, the `editing` callbacks from `show`.
+   * Out: none; adds a body handle and (except sfx) a tail-tip dot to the layer.
+   * Why: pointer deltas are divided by the layer's screen scale, so a drag moves
+   *   the bubble with the pointer at any view zoom (B-042).
+   * Side effects / errors: pointer capture while dragging; calls onMove/onEnd.
+   */
   _addHandles(entry, editing) {
     const layer = this.el;
     const make = (cls, label) => {
@@ -573,13 +606,14 @@ export class BubbleLayer {
         ev.stopPropagation();
         handle.setPointerCapture(ev.pointerId);
         const start = { x: ev.clientX, y: ev.clientY };
+        const scale = screenScale(layer); // client px -> stage px (B-042)
         const from = {
           body: { x: entry.box.x, y: entry.box.y },
           tip: entry.shape === "sfx" ? null : { ...entry.box.anchor },
         };
         handle.classList.add("dragging");
         const move = (e) => {
-          const d = { x: e.clientX - start.x, y: e.clientY - start.y };
+          const d = { x: (e.clientX - start.x) / scale.x, y: (e.clientY - start.y) / scale.y };
           const shift = (p) => ({ x: p.x + d.x, y: p.y + d.y });
           editing.onMove({
             body: which === "body" ? shift(from.body) : from.body,

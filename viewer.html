@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Viewer</title>
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("spinalBoard.theme")==="pastel"?"pastel":"crimson"}catch(e){document.documentElement.dataset.theme="crimson"}</script>
+  <link rel="stylesheet" href="style.css" />
+  <!--
+    Namespaced Spine runtimes (classic scripts, run before the module below),
+    the same set as index.html and wallpaper.html.
+  -->
+  <script src="vendor/spine-3.7.94/spine-webgl.global.js"></script>
+  <script src="vendor/spine-3.8.95/spine-webgl.global.js"></script>
+  <script src="vendor/spine-4.0.31/spine-webgl.global.js"></script>
+  <script src="vendor/spine-4.1.56/spine-webgl.global.js"></script>
+  <script src="vendor/spine-4.2.120/spine-webgl.global.js"></script>
+</head>
+<body>
+  <!--
+    Standalone asset configurer (B-010, browser only): open one asset by
+    dropping a file or folder or with the open buttons. src/viewer/ renders
+    everything into #viewer. PLACEHOLDER: not designed (inline height only
+    gives the configurer the page's height).
+  -->
+  <div id="viewer" style="height:100%"></div>
+
+  <script type="module" src="dist/viewer/viewer.js"></script>
+</body>
+</html>

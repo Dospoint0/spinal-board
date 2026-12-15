@@ -37,7 +37,9 @@
  *   atlasPages             read texture page names from a Spine atlas
  *   copyTree               copy a directory tree, skipping hidden entries
  *   selectSpineRuntimes    select runtime basenames from the packaged registry
+ *   readCompanionFile      read and validate the exact bytes that can ship
  *   buildPackage           build and archive an offline wallpaper folder
+ *     queueCompanion       copy a usable companion or record why it was omitted
  *     queueCopy            copy one file and deduplicate its destination
  *     queueFolderFiles     copy top-level files beside a library asset
  *     planCharacter       register a sprite's character and copy its assets
@@ -50,11 +52,16 @@
  *   openInFileManager      request a folder open with the host file manager
  */
 import {
+  closeSync,
+  constants,
   copyFileSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -65,6 +72,7 @@ import { fileURLToPath } from "node:url";
 import { scanContentRoot } from "./scan-assets.mjs";
 import { bundledWallpaperAsset } from "../src/library/bundled-library.js";
 import { bubbleFontFiles, EXPORT_FONT_DIR } from "../src/runtime/bubble-config.js";
+import { COMPANION_LIMITS, readCompanionBytes } from "../src/runtime/companion-format.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 
@@ -138,11 +146,11 @@ function atlasPages(atlasPath) {
     .filter((l) => l && !l.includes(":") && /\.(png|jpe?g|webp|ktx2?|basis)$/i.test(l));
 }
 
-/** Copy every file of a folder tree (recursively, no hidden entries). */
+/** Copy a Live2D folder tree; hide dotfiles and leave Spine companions to validation. */
 function copyTree(srcDir, destDir) {
   mkdirSync(destDir, { recursive: true });
   for (const f of readdirSync(srcDir)) {
-    if (f.startsWith(".")) continue;
+    if (f.startsWith(".") || /\.spinal\.json$/i.test(f)) continue;
     const s = join(srcDir, f);
     if (isDir(s)) copyTree(s, join(destDir, f));
     else copyFileSync(s, join(destDir, f));
@@ -160,8 +168,41 @@ function selectSpineRuntimes(characters) {
 }
 
 /**
+ * In: absolute path of a companion from the library scan.
+ * Out: { bytes, reason }; bytes is the usable file snapshot or null.
+ * Why: bound reads and validate the very bytes that go into the package, even if the file changes.
+ * Side effects / errors: reads a regular file; unreadable files return a reason code.
+ */
+function readCompanionFile(path) {
+  try {
+    const fd = openSync(path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) return { bytes: null, reason: "companionReadFailed" };
+      if (stat.size > COMPANION_LIMITS.maxBytes) return { bytes: null, reason: "companionTooLarge" };
+      const buffer = Buffer.allocUnsafe(stat.size + 1);
+      let size = 0;
+      while (size < buffer.length) {
+        const read = readSync(fd, buffer, size, buffer.length - size, null);
+        if (!read) break;
+        size += read;
+      }
+      if (size !== stat.size) return { bytes: null, reason: "companionReadFailed" };
+      const bytes = buffer.subarray(0, size);
+      const { reason } = readCompanionBytes(bytes);
+      return { bytes: reason ? null : bytes, reason };
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return { bytes: null, reason: "companionReadFailed" };
+  }
+}
+
+/**
  * In: scene name, editor state, optional bgFile ({ ext, data: Buffer, video }), contentDir and exportDir.
- * Out: promise of { ok, name, folder, path, zip, files, bytes, zipBytes, sprites }.
+ * Out: promise of { ok, name, folder, path, zip, files, bytes, zipBytes, sprites, omittedCompanions }.
+ *      omittedCompanions holds { path, reason } records for excluded files.
  * Why: the server and Electron need one offline package that wallpaper managers can import.
  * Side effects / errors: replaces the named folder and ZIP; rejects on invalid scene or packaging errors.
  */
@@ -183,7 +224,29 @@ export async function buildPackage(opts) {
 
   const copied = new Map(); // absolute library source or fixed bundle path -> package dest path
   const registry = new Map(); // charId -> packaged entry
+  const omittedCompanions = new Map();
   let bytes = 0;
+
+  /** In: an optional content-relative companion path from the library scan.
+   * Out: archive path or null; records omitted path and reason for the caller.
+   * Why: a bad companion must not remove or prevent exporting a playable skeleton. */
+  const queueCompanion = (path) => {
+    if (!path || omittedCompanions.has(path)) return null;
+    const absSrc = join(contentDir, path);
+    if (copied.has(absSrc)) return copied.get(absSrc);
+    const result = readCompanionFile(absSrc);
+    if (result.reason) {
+      omittedCompanions.set(path, { path, reason: result.reason });
+      return null;
+    }
+    const rel = remapUrl(path);
+    const dest = join(folder, rel);
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, result.bytes);
+    bytes += result.bytes.length;
+    copied.set(absSrc, rel);
+    return rel;
+  };
 
   const queueCopy = (absSrc, packagePath) => {
     if (!existsSync(absSrc)) return null;
@@ -198,8 +261,8 @@ export async function buildPackage(opts) {
     return rel;
   };
 
-  /** Copy every top-level file inside the folder holding `relUrl`. */
-  const queueFolderFiles = (relUrl, includeAudio) => {
+  /** Copy top-level fallback files beside a Spine asset, excluding audio and unvalidated companions. */
+  const queueFolderFiles = (relUrl) => {
     const fsDir = join(contentDir, dirname(relUrl));
     if (!existsSync(fsDir)) return [];
     const out = [];
@@ -207,7 +270,7 @@ export async function buildPackage(opts) {
       if (f.startsWith(".")) continue;
       const abs = join(fsDir, f);
       if (isDir(abs)) continue;
-      if (isAudioPath(f) && !includeAudio) continue;
+      if (isAudioPath(f) || /\.spinal\.json$/i.test(f)) continue;
       const dest = queueCopy(abs);
       if (dest) out.push(dest);
     }
@@ -257,13 +320,11 @@ export async function buildPackage(opts) {
       // whose pages cannot be read fall back to every non-audio sibling.
       const pages = atlasPages(join(contentDir, v.atlas));
       const copiedPages = pages.map((p) => queueCopy(join(contentDir, dirname(v.atlas), p))).filter(Boolean);
-      if (!copiedPages.length) queueFolderFiles(v.skel, false);
+      if (!copiedPages.length) queueFolderFiles(v.skel);
       const audio = (char.audio || [])
         .map((u) => queueCopy(join(contentDir, u)))
         .filter(Boolean);
-      // The optional `.spinal.json` companion travels verbatim; the wallpaper
-      // runtime validates it and loads the model without it when broken.
-      const companion = v.companion ? queueCopy(join(contentDir, v.companion)) : null;
+      const companion = queueCompanion(v.companion);
       const packaged = companion ? { skel, atlas, companion } : { skel, atlas };
       entry = { id, name: char.name, kind: "spine", variant, variants: { [variant]: packaged }, audio };
     } else if (kind === "live2d") {
@@ -513,6 +574,7 @@ ${scriptTags}
     bytes,
     zipBytes: statSync(zipPath).size,
     sprites: sprites.length,
+    omittedCompanions: [...omittedCompanions.values()],
   };
 }
 

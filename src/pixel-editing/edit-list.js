@@ -8,9 +8,11 @@
  *   MAX_PIXELS           largest resize result (width * height) applyEdits makes
  *   OP_TYPES             the op names, in a fixed order
  *   RESIZE_METHODS       resize methods applyEdits runs (others are skipped)
+ *   OLD_SMOOTH_METHODS   internal: B-029 filter names, read as "smooth"
  *   normaliseEdits       validated, cleaned { v, ops } copy of raw edit-list data
  *   applyEdits           replay a list on an image -> Promise { image, skipped }
- *   _resize              internal: dispatch a resize op to nearest or smooth
+ *   _resize              internal: dispatch a resize op to nearest or the smooth hook
+ *   _smoothResult        internal: check and adopt the image the smooth hook returned
  *   _normaliseOp         internal: one cleaned op, or null
  *   _numbers             internal: read numeric fields with defaults; null if junk
  *   _skipReason          internal: why an op cannot run here, or null
@@ -22,29 +24,37 @@
  *     { op: "crop", x, y, w, h }        integers; may overhang (clamped on apply)
  *     { op: "flip", axis }              "h" (left-right) | "v" (top-bottom)
  *     { op: "rotate", quarterTurns }    1 | 2 | 3, clockwise
- *     { op: "resize", w, h, method }    integers 1..MAX_SIDE; method "nearest" by
- *                                       default, or a smooth filter (see
- *                                       smooth-resize.js); other strings are kept
- *                                       for later paths and skipped by applyEdits
+ *     { op: "resize", w, h, method }    integers 1..MAX_SIDE; method "nearest"
+ *                                       (default, exact, in this module) or
+ *                                       "smooth" (filtered, run by the caller's
+ *                                       resizeSmooth hook); the old names in
+ *                                       OLD_SMOOTH_METHODS read as "smooth"; other
+ *                                       strings are kept for later paths and
+ *                                       skipped by applyEdits
  *     { op: "adjust", brightness, contrast, saturation, hue }  each -1..1, 0 = none
  *     { op: "colourKey", r, g, b, tolerance, softness }  0..255; 0..1, 0..1
  *     { op: "fill", x, y, r, g, b, a, tolerance }  integer seed; 0..255; 0..1
  *   Missing optional fields take their neutral default; present but non-numeric
  *   fields drop the op. No-op ops (rotate 0, all-zero adjust) are dropped.
+ *   Smooth resize hook: applyEdits(image, edits, { resizeSmooth }) with
+ *   resizeSmooth(image, w, h) -> Promise of a new w x h straight-alpha image. The
+ *   browser runtime supplies it (src/runtime/png-replay.js); this module stays
+ *   DOM-free, so without it (Node) smooth resizes are skipped as "no-resizer".
  */
 
 import { isImage, copyImage } from "./image-buffer.js";
 import { cropImage, flipImage, rotateImage, resizeNearest } from "./geometry-ops.js";
 import { adjustColours, colourKey } from "./colour-ops.js";
 import { floodFill } from "./fill-op.js";
-import { SMOOTH_RESIZE_METHODS, resizeSmooth } from "./smooth-resize.js";
 
 export const EDIT_LIST_VERSION = 1;
 export const MAX_OPS = 256;
 export const MAX_SIDE = 16384;
 export const MAX_PIXELS = 64 * 1024 * 1024;
 export const OP_TYPES = Object.freeze(["crop", "flip", "rotate", "resize", "adjust", "colourKey", "fill"]);
-export const RESIZE_METHODS = Object.freeze(["nearest", ...SMOOTH_RESIZE_METHODS]);
+export const RESIZE_METHODS = Object.freeze(["nearest", "smooth"]);
+// B-029 filter names, never in a released UI; saved lists may still hold them.
+const OLD_SMOOTH_METHODS = Object.freeze(["lanczos3", "lanczos2", "hamming", "box"]);
 const MAX_METHOD_LENGTH = 32;
 
 const APPLY = {
@@ -77,33 +87,53 @@ export function normaliseEdits(raw) {
 }
 
 /** In: image { width, height, data } RGBA straight alpha (ImageData works);
- *   edits: an edit list in any form normaliseEdits accepts.
+ *   edits: an edit list in any form normaliseEdits accepts; options (optional):
+ *   { resizeSmooth(image, w, h) -> Promise<image> } (see NOTES).
  * Out: Promise of { image: new image after every runnable op, skipped: [{ index,
  *   op, reason }] } with index into the normalised ops; reason "unsupported-method"
- *   | "too-large" | "out-of-bounds". The input is never changed; image is a new copy.
+ *   | "too-large" | "no-resizer" | "out-of-bounds". The input is never changed.
  * Why: per-sprite edits are stored as a list and replayed on load; a skipped op
- *   must not stop the rest. Async because smooth resize runs through pica.
- * Side effects / errors: rejects with TypeError when image is not that shape. */
-export async function applyEdits(image, edits) {
+ *   must not stop the rest. Async because the smooth hook is (a browser resize).
+ * Side effects / errors: rejects with TypeError when image is not that shape or
+ *   the hook resolves to anything but a w x h image; hook rejections pass through. */
+export async function applyEdits(image, edits, options) {
   if (!isImage(image)) throw new TypeError("applyEdits: image must be { width, height, data } RGBA");
   const { ops } = normaliseEdits(edits);
+  const hooks = { resizeSmooth: typeof options?.resizeSmooth === "function" ? options.resizeSmooth : null };
   const skipped = [];
   let current = image;
   for (const [index, op] of ops.entries()) {
-    const reason = _skipReason(op);
-    const next = reason ? null : await APPLY[op.op](current, op);
+    const reason = _skipReason(op, hooks);
+    const next = reason ? null : await APPLY[op.op](current, op, hooks);
     if (next) current = next;
     else skipped.push({ index, op: op.op, reason: reason || "out-of-bounds" });
   }
   return { image: current === image ? copyImage(image) : current, skipped };
 }
 
-/** In: image; normalised resize op whose method is in RESIZE_METHODS.
- * Out: the new image, or a Promise of it for smooth methods.
- * Why: pixel art keeps the exact integer nearest path; every other method is a
- *   filter that pica runs. */
-function _resize(image, op) {
-  return op.method === "nearest" ? resizeNearest(image, op) : resizeSmooth(image, op);
+/** In: image; normalised resize op whose method is in RESIZE_METHODS; hooks
+ *   { resizeSmooth } (present for "smooth", checked by _skipReason).
+ * Out: the new image, or a Promise of it for "smooth".
+ * Why: pixel art keeps the exact integer nearest path here; filtered scaling is
+ *   the browser's high-quality resize, which this DOM-free module cannot call. */
+function _resize(image, op, hooks) {
+  if (op.method === "nearest") return resizeNearest(image, op);
+  return Promise.resolve(hooks.resizeSmooth(image, op.w, op.h)).then((out) => _smoothResult(out, image, op));
+}
+
+/** In: out: what the resizeSmooth hook resolved to; image: its input; op { w, h }.
+ * Out: out as an op result: w x h, Uint8ClampedArray data, never the input buffer.
+ * Why: later ops trust sizes, and replay must return independent pixels even
+ *   if the hook returns its input for a same-size resize.
+ * Side effects / errors: throws TypeError when out is not a w x h image. */
+function _smoothResult(out, image, op) {
+  if (!isImage(out) || out.width !== op.w || out.height !== op.h) {
+    throw new TypeError("applyEdits: resizeSmooth must resolve to a w x h RGBA image");
+  }
+  if (out.data.buffer === image.data.buffer) return copyImage(out);
+  const { data } = out;
+  return data instanceof Uint8ClampedArray ? out
+    : { width: out.width, height: out.height, data: new Uint8ClampedArray(data.buffer, data.byteOffset, data.length) };
 }
 
 /** In: raw: one op as saved (anything).
@@ -131,7 +161,8 @@ function _normaliseOp(raw) {
     }
     case "resize": {
       const f = _numbers(raw, { w: NaN, h: NaN });
-      const method = raw.method === undefined ? "nearest" : raw.method;
+      const method = raw.method === undefined ? "nearest"
+        : OLD_SMOOTH_METHODS.includes(raw.method) ? "smooth" : raw.method;
       if (!f || typeof method !== "string" || !method || method.length > MAX_METHOD_LENGTH) return null;
       const w = Math.round(f.w), h = Math.round(f.h);
       if (w < 1 || h < 1) return null;
@@ -174,14 +205,16 @@ function _numbers(raw, defaults) {
   return out;
 }
 
-/** In: op: normalised op.
+/** In: op: normalised op; hooks { resizeSmooth: function | null }.
  * Out: a skip reason string, or null when the op can run here.
  * Why: unknown methods (e.g. hqx) have no code here yet; a huge resize would
- *   exhaust memory. Both must be reported, not thrown, so replay continues. */
-function _skipReason(op) {
+ *   exhaust memory; "smooth" needs the caller's resizer (none in Node). All are
+ *   reported, not thrown, so replay continues. */
+function _skipReason(op, hooks) {
   if (op.op !== "resize") return null;
   if (!RESIZE_METHODS.includes(op.method)) return "unsupported-method";
   if (op.w * op.h > MAX_PIXELS) return "too-large";
+  if (op.method === "smooth" && !hooks.resizeSmooth) return "no-resizer";
   return null;
 }
 

@@ -18,6 +18,7 @@ How it works: `main.js` calls `createExportControls(deps)` once and calls `wireC
 ## Gotchas
 - In browser mode the Open folder button is hidden, and every sprite's character must be in the connected library (else "Reconnect the library…").
 - The Open folder button only works after a server export this session (`lastExportName`).
+- A successful export lists omitted companions in the status line when there are any. The warning wording is `PLACEHOLDER: not designed` (B-041).
 
 ## Tests
 `tests/e2e/export.spec.js`, `browser.spec.js` (browser download), `desktop.spec.js`.

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 const root = await realpath(fileURLToPath(new URL("..", import.meta.url)));
 const out = join(root, "out");
 
-// Build all three browser entries directly; npm's prebuild would run Cubism tooling.
+// Build all browser entries directly; npm's prebuild would run Cubism tooling.
 execFileSync(process.execPath, ["esbuild.config.mjs"], { cwd: root, stdio: ["ignore", 2, 2] });
 
 // Do not copy whole dist/vendor trees. Browser exports fetch the static bundle
@@ -16,8 +16,10 @@ execFileSync(process.execPath, ["esbuild.config.mjs"], { cwd: root, stdio: ["ign
 const files = [
   "index.html",
   "style.css",
+  "viewer.html",
   "wallpaper.html",
   "dist/editor/editor.js",
+  "dist/viewer/viewer.js",
   "dist/template/wallpaper.js",
   "dist/template-static/wallpaper.js",
   ...["3.7.94", "3.8.95", "4.0.31", "4.1.56", "4.2.120"].flatMap((version) => [

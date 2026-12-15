@@ -101,7 +101,7 @@ export function createNamedScenes(deps) {
     const missingIds = new Set(missing.map((s) => s.characterId));
     state.zOrder.push(...(rec.state?.zOrder || []).filter((id) => missingIds.has(id)));
     if (!state.active && missingIds.has(rec.state?.active)) state.active = rec.state.active;
-    rec.state = { ...state, bg: { mode: scene.bgMode, color: scene.bgColor } };
+    rec.state = { ...state, bg: scene.backgroundState() };
     writeScenes(shared.scenesData);
   }
 

@@ -1,14 +1,13 @@
 /**
- * `.spinal.json` companion read path (B-030): a fixture library with one
- * skeleton carrying a valid companion and one carrying a broken companion.
- * The decoded data must appear on the model in the editor (server library and
- * browser folder library), in a server export and in a browser ZIP export,
- * offline; the broken companion must never stop its model from loading.
+ * Companion fixtures: a playable skeleton with a usable companion and one with
+ * broken JSON. Both editor library modes load the skeletons, and both packagers
+ * preserve the usable file but report and omit the broken one (B-030/B-041).
  *
  * INDEX
  *   writeCompanionLibrary   build the temporary two-character fixture library
  *   modelsByCharacter       editor models keyed by character id
  *   wallpaperModels         loaded models of an exported wallpaper
+ *   Status: delayed companion resolves after loaded without changing editor text
  *   Server: editor model + server export
  *   Browser: folder library model + browser ZIP export
  */
@@ -109,6 +108,9 @@ async function expectWallpaperModels(page) {
       without: models.filter((m) => m.companion === null).length,
     };
   }).toEqual({ loaded: [true, true], companions: [EXPECTED], without: 1 });
+  const baked = JSON.parse(await page.locator("#lwpg-scene").textContent());
+  expect(baked.characters.find(({ id }) => id === "hero").variants.normal.companion).toBe("assets/hero/hero.spinal.json");
+  expect(baked.characters.find(({ id }) => id === "broken").variants.normal).not.toHaveProperty("companion");
 }
 
 test.beforeAll(() => {
@@ -117,7 +119,78 @@ test.beforeAll(() => {
 });
 test.afterAll(() => rmSync(TMP, { recursive: true, force: true }));
 
-test("server: the editor model exposes its companion, a broken one still loads, the export keeps it offline", async ({ page, request }) => {
+for (const { characterId, outcome, issues, reason, supersede } of [
+  { characterId: "hero", outcome: "loaded", issues: 1 },
+  { characterId: "broken", outcome: "rejected", issues: 0, reason: "companionNotJson" },
+  { characterId: "hero", supersede: true },
+]) {
+  const description = supersede ? "a stale companion cannot change a newer load without a companion"
+    : `delayed ${characterId} companion enriches loaded without changing the editor text`;
+  test(`B-041: ${description}`, async ({ page, request }) => {
+    await request.post("/api/content", { data: { dir: join(TMP, "companion-lib") } });
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    try {
+      await page.route(`**/library/${characterId}/${characterId}.spinal.json`, async (route) => {
+        await pending;
+        await route.continue();
+      });
+      await page.goto("/");
+      await page.waitForFunction((id) => window.__spineViewer?.CHARACTERS.some((entry) => entry.id === id), characterId);
+      await page.evaluate((id) => {
+        const sprite = window.__spineViewer.addSprite(id);
+        const statuses = [];
+        const notify = sprite.model.onStatus;
+        sprite.model.onStatus = (status) => { statuses.push(status); notify(status); };
+        window.readCompanionStatus = () => ({ current: sprite.status, statuses, companion: sprite.model.companion });
+      }, characterId);
+      const read = () => page.evaluate(() => window.readCompanionStatus());
+      const status = page.locator("#status");
+      await expect(status).toHaveText(/^Loaded .+ — \d+ animation/);
+      const text = await status.textContent();
+      const first = (await read()).current;
+      expect(first).toMatchObject({ code: "loaded", kind: "spine" });
+      expect(first).not.toHaveProperty("companion");
+      if (supersede) {
+        await page.evaluate((id) => {
+          const { player, CHARACTERS } = window.__spineViewer;
+          const { skel, atlas } = CHARACTERS.find((entry) => entry.id === id).variants.normal;
+          return player.load({ skel, atlas });
+        }, characterId);
+        // This diagnostic happens after the old bytes are decoded, immediately before arrival.
+        const settled = page.waitForEvent("console", (msg) => msg.text().includes("[companion] companionIssues"));
+        release();
+        await settled;
+        const result = await read();
+        expect(result.current).toEqual(first);
+        expect(result.companion).toBeNull();
+        expect(result.statuses.filter((value) => value.code === "loaded")).toEqual([first, first]);
+        return;
+      }
+      await page.locator("#asset-configurer-btn").click();
+      const configurer = page.locator("#asset-configurer-dialog");
+      await expect(configurer.locator("[data-viewer-status]")).toHaveText("loaded");
+      const add = configurer.locator("[data-viewer-action-add]");
+      await expect(add).toBeDisabled(); // don't seed an empty draft while declared source data is pending
+      release();
+      const final = { ...first, companion: outcome, companionIssues: issues, ...(reason && { companionReason: reason }) };
+      await expect.poll(async () => (await read()).current).toEqual(final);
+      expect((await read()).statuses.filter((value) => value.code === "loaded")).toEqual([first, final]);
+      await expect(status).toHaveText(text);
+      await expect(add).toBeEnabled();
+      if (outcome === "loaded") {
+        await expect(configurer.locator("[data-viewer-action-animation]")).toHaveValue("jump");
+        await expect(configurer.locator('[data-viewer-spine-part="gun"]')).not.toBeChecked();
+      }
+      await page.locator("#asset-configurer-close").click();
+    } finally {
+      release();
+      await request.post("/api/content", { data: { dir: "" } });
+    }
+  });
+}
+
+test("server: an offline export preserves usable companions and reports omissions", async ({ page, request }) => {
   const lib = join(TMP, "companion-lib");
   const name = "B-030 companion server";
   const warnings = [];
@@ -137,11 +210,17 @@ test("server: the editor model exposes its companion, a broken one still loads, 
 
     const exporting = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/export");
     await page.locator("#export-btn").click();
-    expect((await exporting).ok()).toBe(true);
+    const response = await exporting;
+    expect(response.ok()).toBe(true);
+    expect((await response.json()).omittedCompanions).toEqual([{ path: "broken/broken.spinal.json", reason: "companionNotJson" }]);
+    await expect(page.locator("#status")).toContainText("Omitted companion files: broken/broken.spinal.json");
     const root = join(EXPORTS, name);
     try {
       expect(readFileSync(join(root, "assets", "hero", "hero.spinal.json"), "utf8")).toBe(JSON.stringify(RAW));
-      expect(existsSync(join(root, "assets", "broken", "broken.spinal.json"))).toBe(true);
+      expect(existsSync(join(root, "assets", "broken", "broken.spinal.json"))).toBe(false);
+      const files = execFileSync("unzip", ["-Z1", join(EXPORTS, `${name}.zip`)], { encoding: "utf8" }).split("\n");
+      expect(files).toContain("assets/hero/hero.spinal.json");
+      expect(files).not.toContain("assets/broken/broken.spinal.json");
       const packageUrl = new URL(`/.fixtures/exports/${encodeURIComponent(name)}/`, page.url()).href;
       await page.route("**/*", (route) => (route.request().url().startsWith(packageUrl) ? route.continue() : route.abort()));
       await page.goto(`${packageUrl}index.html`);
@@ -156,7 +235,7 @@ test("server: the editor model exposes its companion, a broken one still loads, 
   }
 });
 
-test("browser: a folder library model exposes its companion and the ZIP export keeps it offline", async ({ page, context }, testInfo) => {
+test("browser: an offline ZIP preserves usable companions and reports omissions", async ({ page, context }, testInfo) => {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
@@ -179,9 +258,11 @@ test("browser: a folder library model exposes its companion and the ZIP export k
   await page.locator("#export-btn").click();
   const zip = testInfo.outputPath("companion.zip");
   await (await downloading).saveAs(zip);
+  await expect(page.locator("#status")).toContainText("Omitted companion files: broken/broken.spinal.json");
   const files = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).split("\n");
   expect(files).toContain("assets/hero/hero.spinal.json");
-  expect(files).toContain("assets/broken/broken.spinal.json");
+  expect(files).not.toContain("assets/broken/broken.spinal.json");
+  expect(execFileSync("unzip", ["-p", zip, "assets/hero/hero.spinal.json"], { encoding: "utf8" })).toBe(JSON.stringify(RAW));
   const extracted = testInfo.outputPath("companion");
   await mkdir(extracted, { recursive: true });
   execFileSync("unzip", ["-q", zip, "-d", extracted]);

@@ -1,10 +1,11 @@
 /**
  * companion-format.js: decode a `.spinal.json` companion file (format version 1).
- * Pure and DOM-free: parsed JSON in, a normalised frozen copy plus issue codes out.
+ * DOM-free: file bytes or parsed JSON in, a normalised frozen copy plus issue codes out.
  *
  * INDEX
  *   COMPANION_VERSION / COMPANION_LIMITS   supported version and size limits
- *   decodeCompanion   validated, normalised, frozen companion (or null) and issues
+ *   readCompanionBytes   size-check, parse and decode the same file bytes in all hosts
+ *   decodeCompanion      validated, normalised, frozen companion (or null) and issues
  *   _decodeHitboxes   internal: hitbox list without invalid or duplicate entries
  *   _decodeHitbox     internal: one hitbox record, or null
  *   _decodeAction     internal: one action (steps + endIdle)
@@ -66,6 +67,24 @@ export const COMPANION_LIMITS = Object.freeze({
 });
 
 const L = COMPANION_LIMITS;
+
+/**
+ * In:   UTF-8 companion file bytes (ArrayBuffer or Uint8Array/Buffer).
+ * Out:  { companion, issues, reason }; reason is null on success, or
+ *       companionTooLarge, companionNotJson or companionUnsupported.
+ * Why:  the runtime and both exporters must agree on what counts as unusable.
+ */
+export function readCompanionBytes(bytes) {
+  if (bytes.byteLength > L.maxBytes) return { companion: null, issues: [], reason: "companionTooLarge" };
+  let raw;
+  try {
+    raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  } catch {
+    return { companion: null, issues: [], reason: "companionNotJson" };
+  }
+  const { companion, issues } = decodeCompanion(raw);
+  return { companion, issues, reason: companion ? null : "companionUnsupported" };
+}
 
 /**
  * In:   raw: anything (normally the JSON.parse result of a `.spinal.json` file).

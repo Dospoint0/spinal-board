@@ -5,8 +5,9 @@ How it works: `main.js` calls `createGuideTools(deps)` once, right after `create
 
 ## Public interface (only `main.js` calls these)
 - `createGuideTools(deps)` in `guide-tools.js` -> `{ getPerspective, initPerspectiveTool, restoreGuides, applyGuides, updateGuidesOverlay, cycleGuides, wireControls }`
-- `deps`: `scene`, `charactersById`, `scaleControl`, `getActiveSprite()`, `pinSprite(sprite)` and `updateEditOverlays()` (`../stage/`), `playSound(name)` (`../sfx.js`), `backdropPresets()` (`../scene-settings/`), `clientToStage(clientX, clientY)` (`../view-zoom/`, passed to the perspective tool), `elements { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange }` (`stage` = `#stage` hosts the perspective panel; `stageContent` = `#stage-content` hosts the perspective overlay; the aspect frame `#guides-overlay` sits in `#stage-content` and is sized from `stageCanvas`)
+- `deps`: `scene`, `charactersById`, `scaleControl`, `getActiveSprite()`, `pinSprite(sprite)` and `updateEditOverlays()` (`../stage/`), `playSound(name)` (`../sfx.js`), `backdropPresets()` (`../scene-settings/`), `clientToStage(clientX, clientY)` (`../view-zoom/`, passed to the perspective tool), `elements { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange, guidesSlot }` (`guidesSlot` = `#guides-slot` in the bottom strip: the Guides button goes before it; the aspect-ratio field's label is moved into the guides panel, B-039) (`stage` = `#stage` hosts the perspective panel; `stageContent` = `#stage-content` hosts the perspective overlay; the aspect frame `#guides-overlay` sits in `#stage-content` and is sized from `stageCanvas`)
 - `getPerspective` is handed to `../stage/` (late-bound), `../inspector/` and `../scenes/`; `updateGuidesOverlay` and `getPerspective` are also called by `../chrome/` (resize, chrome changes).
+- `isSceneModalOpen()` is passed through to the Perspective tool to suppress its capture-phase shortcuts in the asset configurer.
 
 ## Files
 | File | Holds |
@@ -23,4 +24,4 @@ How it works: `main.js` calls `createGuideTools(deps)` once, right after `create
 - `window.__spineViewer.guides` sets `guidesSelect` directly and then calls `applyGuides`, so `main.js` keeps the select and overlay nodes.
 
 ## Tests
-`tests/e2e/editing.spec.js` (aspect frame through `window.__spineViewer.guides`), `zoom.spec.js` (aspect frame and perspective overlay aligned at 50%/200%), `perspective.spec.js` (perspective tool), `guides-math.spec.js` (its maths). No test covers the G key or the guides select itself.
+`tests/e2e/editing.spec.js` (aspect frame through `window.__spineViewer.guides`), `zoom.spec.js` (aspect frame and perspective overlay aligned at 50%/200%), `perspective.spec.js` (perspective tool), `guides-math.spec.js` (its maths). `editor-layout.spec.js` (aspect field inside the guides panel). No test covers the G key.

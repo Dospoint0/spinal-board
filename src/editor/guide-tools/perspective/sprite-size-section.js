@@ -53,7 +53,7 @@ export function createSpriteSizeSection(deps) {
     } else if (!settings.auto) {
       note = "Auto-size is off for this scene (Perspective panel).";
     } else {
-      note = "Not auto-sized: add perspective guides (Perspective button) to size characters by where they stand.";
+      note = "Not auto-sized: add perspective guides (Guides button) to size characters by where they stand.";
     }
     spriteSection.append(h("div", { class: `panel-hint${auto && sprite.perspInvalid ? " persp-warn" : ""}`, id: "persp-sprite-note", text: note }));
     if (isDepthOrdering()) {

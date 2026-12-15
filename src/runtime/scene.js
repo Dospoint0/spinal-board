@@ -32,18 +32,23 @@ import { assetUrl } from "./asset-source.js";
  *   partNameList, withPartName    internal: clean / edit saved part-name lists
  *   savedMirrorX                  internal: saved <-> live layout x of a mirrored sprite
  *   normaliseSpriteImageEdits     internal: keep nonempty, valid edits in a detached copy
+ *   validateImageEditUpdate       internal: accept only a complete v1 update (or explicit reset)
  *   SceneController               the scene runtime (sections below)
  *     on / off / emit                         events
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
  *       spriteAtPoint                         sprite access
  *     addSprite, removeSprite, activateSprite, loadSprite   manage sprites and relay load statuses
+ *     getSpriteImageEdits, setSpriteImageEdits, _pngCharacter   still-PNG edits
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
  *     pressSprite, releaseSprite              click/hold behaviour
+ *     setSpineDraftParts, playSpineAction, stopSpineAction   non-persisting Spine previews
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
- *     resetEdits, applySpriteColor            edits and colour
+ *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, setSpriteHaze,
+ *       setSpriteHazeDepth, setSpriteShadow, resetEdits,
+ *       applySpriteColor                      sprite appearance
  *     spriteParts, setSpriteLocked, setSpriteHidden, setPartLocked,
  *       setPartHidden, _updateFlags, _applySpriteFlags   lock / visibility flags
  *     addLayer, renameLayer, removeLayer, reorderLayer, setSpriteLayer,
@@ -52,8 +57,10 @@ import { assetUrl } from "./asset-source.js";
  *       resetStage                            stage persistence
  *     spriteDrawOrder, bringSpriteToFront,
  *       setSpriteDrawOrder                    z-order by sprite id
- *     applyBackground, _ensureBgVideo, _clearBgVideo, persistBg, restoreBg,
- *       openBgDb, saveBgImage, loadBgImageBlob, deleteBgImage, applyBgImage
+ *     applyBackground, _backdropSource, backdropColourAround, autoMatchSprite (B-037),
+ *       _showCssBackdrop, setBackdropAdjust, backgroundState, _ensureBgVideo,
+ *       _clearBgVideo, persistBg, restoreBg, openBgDb, saveBgImage,
+ *       loadBgImageBlob, deleteBgImage, applyBgImage
  *                                             background
  *     applyState, restoreSprites, relayout    whole-scene state
  *     renderOnce, canvasPixels, pixelSignature   diagnostics (tests, screenshots)
@@ -65,6 +72,12 @@ import { isPngAsset } from "./png-replay.js";
 import { normaliseEdits } from "../pixel-editing/edit-list.js";
 import { normaliseBubble } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
+import { blendMode } from "./blend-compositor.js";
+import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
+import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUniform, normaliseShadow } from "./scene-look.js";
+import { BackdropPainter } from "./backdrop-painter.js";
+import { sampleArea, backdropColourIn } from "./backdrop-sample.js";
+import { matchLook } from "./colour-match.js";
 
 export const MAX_SPRITES = 30;
 
@@ -131,14 +144,23 @@ function normaliseSpriteImageEdits(raw) {
   return edits.ops.length ? edits : undefined;
 }
 
+/** In: raw live edit-list update.
+ * Out: a detached v1 list, or null if normalization drops any supplied operation.
+ * Why: unlike forgiving scene import, a malformed live update must not replace good edits. */
+function validateImageEditUpdate(raw) {
+  if (Array.isArray(raw) || raw?.v !== 1 || !Array.isArray(raw.ops)) return null;
+  const edits = normaliseEdits(raw);
+  return edits.ops.length === raw.ops.length ? edits : null;
+}
+
 const STAGE_KEY = "spineViewer.stage";
 const BG_KEY = "spineViewer.bg";
 const BG_DB = "spine-viewer-bg";
 const BG_DB_STORE = "images";
 const BG_DB_KEY = "current";
 
-// An in-place character swap keeps the sprite record, but its pixels use a different source.
-const imageEditsOwners = new WeakMap();
+// A sprite can swap characters in place; each list belongs to its own original source.
+const imageEditsBySprite = new WeakMap();
 
 export class SceneController {
   /**
@@ -156,7 +178,7 @@ export class SceneController {
     this.charactersById = new Map();
     this.audioNoDb = options.audioNoDb === true;
     this.setCharacters(characters);
-    this.stageRenderer = new StageRenderer(canvas);
+    this.stageRenderer = new StageRenderer(canvas, (composited) => this._showCssBackdrop(composited));
     this.persist = options.persist !== false;
     /** Hide flags only take visual effect when true; otherwise they are just
      *  stored and serialised (wallpapers). */
@@ -179,6 +201,9 @@ export class SceneController {
     this.bgImageUrl = null; // object URL of the applied image/video
     this.bgImageBlob = null; // the applied blob (kept for scene saves)
     this.bgIsVideo = false; // true when the applied blob is a video (webm)
+    /** Image adjustments (backdrop-adjust.js), null = plain cover framing; images only. */
+    this.bgAdjust = null;
+    this._painter = null; // BackdropPainter while an adjusted image is shown
     this.bgVideoEl = null; // <video class="bg-video"> behind the canvas, if any
     /** IndexedDB key under which the current background blob is stored.
      *  Scenes set this to their own scene id (see applyState / main.js). */
@@ -289,7 +314,6 @@ export class SceneController {
       model,
       characterId,
       kind,
-      ...(imageEdits ? { imageEdits } : {}),
       variant:
         kind === "spine"
           ? settings && character.variants[settings.variant]
@@ -312,6 +336,13 @@ export class SceneController {
         g: settings && settings.rgb && typeof settings.rgb.g === "number" ? settings.rgb.g : 1,
         b: settings && settings.rgb && typeof settings.rgb.b === "number" ? settings.rgb.b : 1,
       },
+      /** Scene look: light / colour grade (scene-look.js), null = off. */
+      grade: normaliseGrade(settings?.grade),
+      /** Scene look: depth haze and its 0..1 perspective depth (null = no perspective). */
+      haze: normaliseHaze(settings?.haze),
+      hazeDepth: normaliseDepth(settings?.hazeDepth),
+      /** Scene look: contact shadow under the feet (null = off). */
+      shadow: normaliseShadow(settings?.shadow),
       audioEntry: null,
       audioCategories: new Set(),
       savedAudioCategories:
@@ -360,7 +391,7 @@ export class SceneController {
       status: null,
       settings,
     };
-    if (imageEdits) imageEditsOwners.set(sprite, characterId);
+    if (imageEdits) imageEditsBySprite.set(sprite, new Map([[characterId, imageEdits]]));
     // Edit layout (position is a fraction of the canvas). Every sprite ends
     // up with an explicit x/y/fw/fh (the stage freezes a default centred fit
     // into fractions the first time it is laid out); sprites never auto
@@ -373,6 +404,10 @@ export class SceneController {
       fh: settings && typeof settings.fh === "number" ? settings.fh : null,
     };
     model.mirror = settings ? !!settings.mirror : false;
+    model.setRotation(settings?.rotation);
+    model.blendMode = blendMode(settings?.blendMode) ?? "normal";
+    model.haze = hazeUniform(sprite.haze, sprite.hazeDepth); // read by addModel below
+    model.shadow = sprite.shadow;
     model.layer = sprite.layer;
     this._applySpriteFlags(sprite); // before load: the model re-applies parts on every load
     this.sprites.set(id, sprite);
@@ -474,13 +509,14 @@ export class SceneController {
    * Side effects: emits progress/errors and "animationsChanged" via the model callbacks.
    */
   async loadSprite(sprite) {
+    sprite.model.stopSpineAction();
     // Media custom assets load through their kind's adapter; spine sprites
     // load a skeleton via the character's variant entry.
     const character = this.charactersById.get(sprite.characterId);
     const kind = classifyCharacter(character);
     if (kind !== "spine") {
       if (!character?.url) return;
-      const imageEdits = imageEditsOwners.get(sprite) === sprite.characterId ? sprite.imageEdits : undefined;
+      const imageEdits = imageEditsBySprite.get(sprite)?.get(sprite.characterId);
       try {
         await loadSpriteMedia(sprite.model, kind, character.url, imageEdits);
         this.stageRenderer.resize();
@@ -501,6 +537,53 @@ export class SceneController {
     } catch {
       // player.load already surfaced the error via onStatus.
     }
+  }
+
+  /** In: sprite record, possibly absent.
+   * Out: its current still-PNG library character, or null.
+   * Why: the sprite record is reused on swaps; trust the logical asset instead of the old model. */
+  _pngCharacter(sprite) {
+    const character = sprite && this.charactersById.get(sprite.characterId);
+    return classifyCharacter(character) === "image" && isPngAsset(character.url) ? character : null;
+  }
+
+  /** In: scene sprite id.
+   * Out: a detached normalised v1 list (possibly empty) for the current PNG, else null.
+   * Why: authoring appends to the saved source-specific history without mutating it. */
+  getSpriteImageEdits(id) {
+    const sprite = this.sprites.get(id);
+    if (!this._pngCharacter(sprite)) return null;
+    return normaliseEdits(imageEditsBySprite.get(sprite)?.get(sprite.characterId));
+  }
+
+  /** In: sprite id, v1 edit list, optional { allowFallback } only for restoring imported edits.
+   * Out: Promise<boolean>; true commits pixels and history; false changes neither.
+   * Why: authoring must replay from the original rather than accumulate pixel changes.
+   * Side effects: relayouts and emits loaded on success; the caller handles persistence. */
+  async setSpriteImageEdits(id, raw, { allowFallback = false } = {}) {
+    const sprite = this.sprites.get(id);
+    const character = this._pngCharacter(sprite);
+    if (!character) return false;
+    const { characterId, model, status } = sprite;
+    const { url } = character;
+    if (status?.code !== "loaded" || status.kind !== "image" || status.url !== url) return false;
+    const edits = validateImageEditUpdate(raw);
+    if (!edits) return false;
+    return model.applyPngEdits(url, edits, {
+      allowFallback: allowFallback === true,
+      isCurrent: () => this.sprites.get(id) === sprite && sprite.model === model
+        && sprite.characterId === characterId && this._pngCharacter(sprite) === character
+        && character.url === url && sprite.status === status,
+      commit: () => {
+        let editsByCharacter = imageEditsBySprite.get(sprite);
+        if (!editsByCharacter) imageEditsBySprite.set(sprite, editsByCharacter = new Map());
+        if (edits.ops.length) editsByCharacter.set(characterId, edits);
+        else editsByCharacter.delete(characterId);
+        this.applySpriteColor(sprite);
+        this._applySpriteFlags(sprite);
+        this.relayout();
+      },
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -657,6 +740,29 @@ export class SceneController {
     }
   }
 
+  /** In: sprite id and draft hidden slot names. Out: true if installed on loaded Spine.
+   * Why: authoring previews asset visibility without touching scene flags or storage. */
+  setSpineDraftParts(id, names) {
+    const sprite = this.sprites.get(id);
+    return sprite?.status?.code === "loaded" && sprite.status.kind === "spine"
+      ? sprite.model.setSpineDraftParts(names) : false;
+  }
+
+  /** In: sprite id and a companion-format action draft.
+   * Out: Promise<boolean>; true on completion; false for rejection or cancellation.
+   * Why: authoring Play shares the runtime's animation, visibility and bubble handling. */
+  playSpineAction(id, action) {
+    const sprite = this.sprites.get(id);
+    if (sprite?.status?.code !== "loaded" || sprite.status.kind !== "spine") return Promise.resolve(false);
+    return sprite.model.playSpineAction(action, () => this.showSpriteBubble(sprite));
+  }
+
+  /** In: sprite id. Out: true if a running action was cancelled.
+   * Why: animation selection can release the action before applying manual playback. */
+  stopSpineAction(id) {
+    return this.sprites.get(id)?.model.stopSpineAction() ?? false;
+  }
+
   /** Pop up the sprite's next speech-bubble line, if it has a bubble. */
   showSpriteBubble(sprite) {
     const bubble = sprite?.bubble;
@@ -790,17 +896,46 @@ export class SceneController {
     sprite.model.stopClickAnimation();
   }
 
-  /** Reset tint, size, position, colour balance and opacity of all sprites. */
+  /** In: sprite ID and finite clockwise degrees. Out: true if the angle changed.
+   * Why: one edit entry point enforces the sprite lock and persists the transform.
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteRotation(spriteId, degrees) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite || sprite.locked || !sprite.model.setRotation(degrees)) return false;
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: sprite ID and mode string. Out: true if an appearance setting changed.
+   * Why: manage the stage's blend requests without inspecting every sprite each frame.
+   * Side effects: emits settingsApplied and persists the changed mode. */
+  setSpriteBlendMode(spriteId, value) {
+    const sprite = this.sprites.get(spriteId);
+    const mode = blendMode(value);
+    if (!sprite || !mode || sprite.model.blendMode === mode) return false;
+    this.stageRenderer.setModelBlendMode(sprite.model, mode);
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: none. Out: none.
+   * Why: restore each sprite's appearance and placement to the defaults.
+   * Side effects: relayouts, emits editsReset and persists. */
   resetEdits() {
     for (const sprite of this.sprites.values()) {
       sprite.model.layoutConfig = { x: null, y: null, scale: 1, fw: null, fh: null };
       sprite.charScale = 1;
       sprite.groundAnchor = null;
       sprite.model.setMirror(false);
+      sprite.model.setRotation(0);
+      this.stageRenderer.setModelBlendMode(sprite.model, "normal");
       sprite.opacity = 1;
       sprite.tint = "#ffffff";
       sprite.brightness = 1;
       sprite.rgb = { r: 1, g: 1, b: 1 };
+      sprite.grade = null;
       this.applySpriteColor(sprite);
     }
     this.stageRenderer.resize();
@@ -808,19 +943,80 @@ export class SceneController {
     this.persistStage();
   }
 
-  /** Re-apply a sprite's current colour (tint × brightness × RGB balance,
-   *  plus opacity) to its model. Call after any colour/opacity change or
-   *  after a model reload (a fresh skeleton resets its colour to white). */
+  /** In: sprite record. Out: none.
+   * Why: re-apply tint × brightness × RGB balance × colour grade, plus opacity, after
+   *   any colour change or a model reload (a fresh skeleton resets its colour to white). */
   applySpriteColor(sprite) {
     const rgb = sprite.rgb || {};
+    const [gr, gg, gb] = gradeFactors(sprite.grade);
     sprite.model.setColor(
       sprite.tint,
       sprite.opacity,
       sprite.brightness ?? 1,
-      rgb.r ?? 1,
-      rgb.g ?? 1,
-      rgb.b ?? 1
+      (rgb.r ?? 1) * gr,
+      (rgb.g ?? 1) * gg,
+      (rgb.b ?? 1) * gb
     );
+  }
+
+  /** In: sprite ID and { color, strength } (or null to turn it off).
+   * Out: true if the normalised haze changed.
+   * Why: B-036 entry point; the stage composites hazed sprites offscreen.
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteHaze(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return false;
+    const haze = normaliseHaze(raw);
+    if (JSON.stringify(haze) === JSON.stringify(sprite.haze)) return false;
+    sprite.haze = haze;
+    this.stageRenderer.setModelHaze(sprite.model, hazeUniform(haze, sprite.hazeDepth));
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: sprite ID and shadow settings (see scene-look.js) or null to turn it off.
+   * Out: true if the normalised shadow changed.
+   * Why: B-035 entry point; the stage draws it under the feet before the sprite.
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteShadow(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return false;
+    const shadow = normaliseShadow(raw);
+    if (JSON.stringify(shadow) === JSON.stringify(sprite.shadow)) return false;
+    sprite.shadow = shadow;
+    sprite.model.shadow = shadow;
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: sprite ID and perspective depth 0..1 (null = no solved perspective).
+   * Out: true if it changed. Why: the editor's perspective tool feeds depth; wallpapers
+   *   only read the saved value. No persist here (the caller batches it). */
+  setSpriteHazeDepth(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    const depth = normaliseDepth(raw);
+    if (!sprite || depth === sprite.hazeDepth) return false;
+    sprite.hazeDepth = depth;
+    this.stageRenderer.setModelHaze(sprite.model, hazeUniform(sprite.haze, depth));
+    return true;
+  }
+
+  /** In: sprite ID and { color, strength } (or null to turn it off).
+   * Out: true if the normalised grade changed.
+   * Why: B-034 entry point; folds into the model colour (no per-frame cost).
+   * Side effects: emits settingsApplied and persists on change. */
+  setSpriteGrade(spriteId, raw) {
+    const sprite = this.sprites.get(spriteId);
+    if (!sprite) return false;
+    const grade = normaliseGrade(raw);
+    if (JSON.stringify(grade) === JSON.stringify(sprite.grade)) return false;
+    sprite.grade = grade;
+    this.applySpriteColor(sprite);
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
   }
 
   /* ------------------------------------------------------------------ *
@@ -987,8 +1183,8 @@ export class SceneController {
    *       sprite's x is written in the saved form (see savedMirrorX).
    */
   serializeSprite(s) {
-    const imageEdits = imageEditsOwners.get(s) === s.characterId
-      ? normaliseSpriteImageEdits(s.imageEdits)
+    const imageEdits = this._pngCharacter(s)
+      ? normaliseSpriteImageEdits(imageEditsBySprite.get(s)?.get(s.characterId))
       : undefined;
     return {
       characterId: s.characterId,
@@ -1009,7 +1205,12 @@ export class SceneController {
       tint: s.tint,
       brightness: s.brightness ?? 1,
       rgb: { r: s.rgb?.r ?? 1, g: s.rgb?.g ?? 1, b: s.rgb?.b ?? 1 },
+      ...(s.grade ? { grade: { ...s.grade } } : {}),
+      ...(s.shadow ? { shadow: { ...s.shadow } } : {}),
+      ...(s.haze ? { haze: { ...s.haze }, ...(s.hazeDepth != null ? { hazeDepth: s.hazeDepth } : {}) } : {}),
       mirror: s.model.mirror ?? false,
+      ...(s.model.rotation ? { rotation: s.model.rotation } : {}),
+      ...(s.model.blendMode !== "normal" ? { blendMode: s.model.blendMode } : {}),
       layer: s.layer,
       audioCategories: [...s.audioCategories],
       audioSnippet: s.audioSnippet ? { ...s.audioSnippet } : undefined,
@@ -1170,29 +1371,103 @@ export class SceneController {
    * Background (colour / device image, persisted across reloads)
    * ------------------------------------------------------------------ */
 
+  /** In: none; reads the current background state. Out: none.
+   * Why: update CSS and the optional GL pass from the same image/video source.
+   * Side effects: may replace the DOM video; emits bgChanged and persists the setting. */
   applyBackground() {
-    if (this.bgMode === "image" && this.bgImageUrl) {
-      if (this.bgIsVideo) {
-        // Video background: a muted looping <video> behind the canvas.
-        this.stage.style.backgroundColor = "transparent";
-        this.stage.style.backgroundImage = "none";
-        this._ensureBgVideo(this.bgImageUrl);
-      } else {
-        this._clearBgVideo();
-        // Use longhand properties only — the background shorthand resets siblings.
-        this.stage.style.backgroundColor = "transparent";
-        this.stage.style.backgroundImage = `url("${this.bgImageUrl}")`;
-        this.stage.style.backgroundSize = "cover"; // fill, crop overflow
-        this.stage.style.backgroundPosition = "center";
-        this.stage.style.backgroundRepeat = "no-repeat";
-      }
-    } else {
-      this._clearBgVideo();
-      this.stage.style.backgroundColor = this.bgMode === "transparent" ? "transparent" : this.bgColor;
-      this.stage.style.backgroundImage = "none";
-    }
+    const url = this.bgMode === "image" ? this.bgImageUrl : null;
+    if (url && this.bgIsVideo) this._ensureBgVideo(url);
+    else this._clearBgVideo();
+    if (url && !this.bgIsVideo && this.bgAdjust) (this._painter ??= new BackdropPainter(this.stage)).set(url, this.bgAdjust, this.bgColor);
+    else this._painter?.clear();
+    const source = this._backdropSource();
+    this.stageRenderer.setBackdrop(source.color, source.url, source.video, source.painter);
+    this._showCssBackdrop(false);
     this.emit("bgChanged");
     this.persistBg();
+  }
+
+  /** In: none; reads the current background state (after applyBackground's DOM setup).
+   * Out: { color (hex or null), url (plain still image or null), video, painter } with at
+   *   most one source set. Why: the GL pass and the auto-match sampler must read the same. */
+  _backdropSource() {
+    const url = this.bgMode === "image" ? this.bgImageUrl : null;
+    const adjusted = !!(url && !this.bgIsVideo && this.bgAdjust);
+    return {
+      color: url || this.bgMode === "transparent" ? null : this.bgColor,
+      url: this.bgVideoEl || adjusted ? null : url,
+      video: this.bgVideoEl,
+      painter: adjusted ? this._painter : null,
+    };
+  }
+
+  /** In: sprite ID. Out: Promise of { r, g, b } (0..255) the backdrop shows around the
+   *   sprite's box (grown by SAMPLE_MARGIN, clamped to the stage), or null (unknown or
+   *   unplaced sprite, transparent backdrop, media not ready). Why: B-037 auto-match reads
+   *   the backdrop once, off the render loop. */
+  async backdropColourAround(spriteId) {
+    const sprite = this.sprites.get(spriteId);
+    const rect = sprite ? this._spriteRect(sprite) : null;
+    if (!rect) return null;
+    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
+    return backdropColourIn(this._backdropSource(), w, h, sampleArea(rect, w, h));
+  }
+
+  /** In: sprite ID. Out: Promise of true if the tint or grade changed.
+   * Why: the editor's one-shot auto-match button (B-037) needs one call; nothing stays live.
+   *   Like the tint control and setSpriteGrade, it does not check the sprite lock.
+   * Side effects: on change re-applies the colour, emits settingsApplied and persists. */
+  async autoMatchSprite(spriteId) {
+    const colour = await this.backdropColourAround(spriteId);
+    const sprite = this.sprites.get(spriteId);
+    if (!colour || !sprite) return false;
+    const { tint, grade } = matchLook(colour);
+    const tintChanged = sprite.tint !== tint;
+    sprite.tint = tint;
+    if (this.setSpriteGrade(spriteId, grade)) return true; // applied the colour, emitted, persisted
+    if (!tintChanged) return false;
+    this.applySpriteColor(sprite);
+    this.emit("settingsApplied", sprite);
+    this.persistStage();
+    return true;
+  }
+
+  /** In: true when the backdrop has been drawn in WebGL. Out: none.
+   * Why: only one path may paint a translucent backdrop; keep the same video playing. */
+  _showCssBackdrop(composited) {
+    const style = this.stage.style;
+    const url = this.bgMode === "image" ? this.bgImageUrl : null;
+    const painted = this._painter?.canvas ?? null;
+    const cssImage = url && !this.bgVideoEl && !painted;
+    style.backgroundColor = composited || url || this.bgMode === "transparent" ? "transparent" : this.bgColor;
+    style.backgroundImage = !composited && cssImage ? `url("${url}")` : "none";
+    if (cssImage) {
+      style.backgroundSize = "cover";
+      style.backgroundPosition = "center";
+      style.backgroundRepeat = "no-repeat";
+    }
+    if (this.bgVideoEl) this.bgVideoEl.style.visibility = composited ? "hidden" : "";
+    if (painted) painted.style.visibility = composited ? "hidden" : "";
+  }
+
+  /** In: raw image adjustments (see backdrop-adjust.js) or null to reset.
+   * Out: true if the normalised value changed.
+   * Why: one entry point for the B-033 controls; the same values reach CSS, WebGL,
+   *   scene saves and exports. Side effects: applyBackground (emits bgChanged, persists). */
+  setBackdropAdjust(raw) {
+    const next = normaliseBackdropAdjust(raw);
+    if (JSON.stringify(next) === JSON.stringify(this.bgAdjust)) return false;
+    this.bgAdjust = next;
+    this.applyBackground();
+    return true;
+  }
+
+  /** In: none. Out: { mode, color[, adjust] } as saved in scene state `bg`.
+   * Why: scene records and persistence store the backdrop in one shape. */
+  backgroundState() {
+    const bg = { mode: this.bgMode, color: this.bgColor };
+    if (this.bgAdjust) bg.adjust = JSON.parse(JSON.stringify(this.bgAdjust));
+    return bg;
   }
 
   /** Create (or update) the muted looping <video> behind the canvas. */
@@ -1234,7 +1509,7 @@ export class SceneController {
   persistBg() {
     if (!this.persist) return;
     try {
-      localStorage.setItem(BG_KEY, JSON.stringify({ mode: this.bgMode, color: this.bgColor }));
+      localStorage.setItem(BG_KEY, JSON.stringify(this.backgroundState()));
     } catch (err) {
       console.warn("cannot persist background:", err);
     }
@@ -1247,6 +1522,7 @@ export class SceneController {
         const saved = JSON.parse(raw);
         this.bgMode = saved.mode || "transparent";
         this.bgColor = saved.color || "#000000";
+        this.bgAdjust = normaliseBackdropAdjust(saved.adjust);
       }
     } catch (err) {
       console.warn("cannot restore background:", err);
@@ -1343,6 +1619,7 @@ export class SceneController {
     // Background mode/colour first; the blob is applied async below.
     this.bgMode = state.bg?.mode || "transparent";
     this.bgColor = state.bg?.color || "#000000";
+    this.bgAdjust = normaliseBackdropAdjust(state.bg?.adjust);
     if (this.bgImageUrl) {
       URL.revokeObjectURL(this.bgImageUrl);
       this.bgImageUrl = null;
@@ -1416,6 +1693,7 @@ export class SceneController {
    * Why:  call after the canvas size or a sprite's layoutConfig changed.
    */
   relayout() {
+    this._painter?.resize();
     this.stageRenderer.resize();
   }
 

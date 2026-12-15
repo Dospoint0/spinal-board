@@ -19,7 +19,7 @@ import { initCredits, initDisclaimer, initSoundToggle, initTheme } from "./site-
  *     scene: SceneController; other sub-modules' factory results: stageInteraction
  *     (../stage/), guideTools (../guide-tools/), inspector (../inspector/),
  *     picker (../picker/), sprites (../sprites/), viewZoom (../view-zoom/: applyView on preview);
- *     elements: { stage, statusEl, previewBtn, previewHint, layersPanel, scenesPanel,
+ *     elements: { stage, statusEl, previewBtn, previewHint, scenesPanel,
  *       panelToggle, panelOpen } }
  * Out: { setPreview, toggleAllUiParts, restorePanelState, initSiteControls,
  *   wireControls, wireStageResize }
@@ -29,7 +29,7 @@ export function createChrome(deps) {
   const parts = {};
   Object.assign(parts, createLayoutTabs(ctx), createPreview(ctx));
   const { scene, guideTools, stageInteraction, picker } = deps;
-  const { stage, statusEl, previewBtn, layersPanel, scenesPanel, panelToggle, panelOpen } = deps.elements;
+  const { stage, statusEl, previewBtn, scenesPanel, panelToggle, panelOpen } = deps.elements;
 
   /** In: none.
    * Out: no return value; applies the saved layout tabs, then starts the status toast.
@@ -59,11 +59,8 @@ export function createChrome(deps) {
     // Settings panel toggle (persisted).
     panelToggle.addEventListener("click", () => parts.setPanelCollapsed(true));
     panelOpen.addEventListener("click", () => parts.setPanelCollapsed(false));
-    // Clicking outside an open layers or scenes panel closes it.
+    // Clicking outside the open scenes popover closes it (the layers list is docked, B-039).
     document.addEventListener("click", (ev) => {
-      if (!layersPanel.classList.contains("hidden") && !layersPanel.contains(ev.target)) {
-        layersPanel.classList.add("hidden");
-      }
       if (!scenesPanel.classList.contains("hidden") && !scenesPanel.contains(ev.target)) {
         scenesPanel.classList.add("hidden");
       }

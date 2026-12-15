@@ -18,6 +18,8 @@ const root = dirname(fileURLToPath(import.meta.url));
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(root, ".pw-browsers");
 const port = Number(process.env.LWPG_TEST_PORT) || 8092;
 const origin = `http://127.0.0.1:${port}`;
+const writeToken = process.env.LWPG_TEST_WRITE_TOKEN || "spinal-board-test-write-token-0123456789";
+process.env.LWPG_TEST_WRITE_TOKEN = writeToken;
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -56,7 +58,7 @@ export default defineConfig({
   },
   webServer: {
     command: `node scripts/fetch-fixtures.mjs && node scripts/serve.mjs ${port}`,
-    env: { LWPG_CONTENT: join(root, ".fixtures", "library"), LWPG_EXPORTS: join(root, ".fixtures", "exports") },
+    env: { LWPG_CONTENT: join(root, ".fixtures", "library"), LWPG_EXPORTS: join(root, ".fixtures", "exports"), LWPG_WRITE_TOKEN: writeToken },
     url: origin,
     reuseExistingServer: false,
     timeout: 30_000,

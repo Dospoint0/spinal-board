@@ -20,14 +20,16 @@ import { createAspectGuides } from "./aspect-guides.js";
  *     getActiveSprite(); pinSprite(sprite), updateEditOverlays(): stage (../stage/);
  *     playSound(name): ../sfx.js; backdropPresets(): bundled backdrop file names (../scene-settings/);
  *     clientToStage(clientX, clientY): pointer -> stage px at any view zoom (../view-zoom/);
+ *     isSceneModalOpen(): whether the asset configurer owns keyboard input;
  *     elements: { stage (#stage: hosts the perspective panel), stageContent (#stage-content:
- *       hosts the perspective overlay), stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange } }
+ *       hosts the perspective overlay), stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange,
+ *       guidesSlot (bottom-strip spot for the guides button, B-039) } }
  * Out: { getPerspective, initPerspectiveTool, restoreGuides, applyGuides,
  *   updateGuidesOverlay, cycleGuides, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
 export function createGuideTools(deps) {
   const { scene, charactersById, scaleControl, getActiveSprite, pinSprite, updateEditOverlays, playSound, backdropPresets, clientToStage } = deps;
-  const { stage, stageContent, stageCanvas, statusEl, guidesSelect, scaleRange } = deps.elements;
+  const { stage, stageContent, stageCanvas, statusEl, guidesSelect, scaleRange, guidesSlot } = deps.elements;
   const aspect = createAspectGuides(deps);
   /** Perspective tool (./perspective/perspective-tool.js); created at boot by initPerspectiveTool. */
   let persp = null;
@@ -43,7 +45,9 @@ export function createGuideTools(deps) {
       stageContent,
       stageCanvas,
       statusEl,
-      footerAnchor: guidesSelect.closest("label"),
+      footerAnchor: guidesSlot,
+      // B-039 (D1): the aspect-ratio field lives in the guides panel.
+      aspectControl: guidesSelect.closest("label"),
       panelAnchor: scaleRange.closest("section"),
       renderScale: scaleControl.render,
       getActiveSprite,
@@ -53,6 +57,7 @@ export function createGuideTools(deps) {
       playSound,
       backdropPresets,
       clientToStage,
+      isSceneModalOpen: deps.isSceneModalOpen,
     });
   }
 

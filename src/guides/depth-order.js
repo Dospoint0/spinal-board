@@ -5,6 +5,7 @@
  * INDEX
  *   depthNearness   nearness key from the scale at the feet (-Infinity = farthest)
  *   compareDepth    sort comparator: layer, then nearness, then image y, then current order
+ *   hazeDepth       0 (near) .. 1 (far) depth amount for depth haze (B-036)
  *   compareNumbers  internal: plain three-way number compare
  *   compareNear     internal: number compare with a relative float tolerance
  *
@@ -20,6 +21,17 @@
  *   y alone would be wrong); feet above the horizon count as farthest away. */
 export function depthNearness(ppm) {
   return ppm > 0 && Number.isFinite(ppm) ? ppm : -Infinity;
+}
+
+/** In: ppm at a character's feet; ppm at the nearest visible ground (bottom of the stage).
+ * Out: 0 at the near edge, rising toward 1 with distance; 1 above the horizon; null
+ *   when the near reference is unusable.
+ * Why: on the ground, px per metre falls in proportion to 1 / distance, so 1 − ratio
+ *   grows smoothly with depth and is independent of the stage size. */
+export function hazeDepth(ppm, nearPpm) {
+  if (!(nearPpm > 0) || !Number.isFinite(nearPpm)) return null;
+  if (!(ppm > 0) || !Number.isFinite(ppm)) return 1;
+  return Math.min(1, Math.max(0, 1 - ppm / nearPpm));
 }
 
 /** In: a, b numbers (may be ±Infinity).

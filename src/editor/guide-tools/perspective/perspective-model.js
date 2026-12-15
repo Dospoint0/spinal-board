@@ -46,13 +46,14 @@ export function createPerspectiveModel({ scene, stageCanvas, state, backdropPres
     return `file:${name || "unnamed"}|${scene.bgImageBlob.size || 0}`;
   }
 
-  /** In: none (canvas size, state.frameInfo).
+  /** In: none (canvas size, state.frameInfo, the scene's image adjustments).
    * Out: frame (see src/guides/backdrop-frame.js).
-   * Why: guide points are stored relative to the picture, not the canvas. */
+   * Why: guide points are stored relative to the picture, not the canvas, so they
+   *   follow a moved, scaled or turned image backdrop (B-033; videos are not adjusted). */
   function frame() {
     const { w, h } = canvasSize();
     const info = state.frameInfo;
-    if (info.url && info.ready) return imageFrame(w, h, info.w, info.h);
+    if (info.url && info.ready) return imageFrame(w, h, info.w, info.h, scene.bgIsVideo ? null : scene.bgAdjust);
     return stageFrame(w, h);
   }
 
