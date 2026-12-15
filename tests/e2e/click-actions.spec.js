@@ -4,13 +4,14 @@
  * default on artwork); a click during a running finite action is ignored; endIdle
  * loops afterwards. A looping set (B-065) repeats all its steps, never reaches
  * endIdle and does not block clicks: a click starts the clicked action. Sprites
- * without a companion keep the legacy click path.
+ * without a companion keep the legacy click path. A hitbox whose action has no steps
+ * counts as absent: the click falls through to the default (owner, 2026-12-15).
  * Covered in the editor's Preview mode (and Edit mode gating) and an offline
  * exported package; B-062: the live page (`wallpaper.html`, reading the
  * editor's current scene from localStorage) plays a hitbox action.
  *
  * INDEX
- *   writeLibrary    temporary hero (hitbox + default) / looper (hitbox + looping default) / plain library
+ *   writeLibrary    temporary hero (empty stage-wide hitbox + head hitbox + default) / looper (hitbox + looping default) / plain library
  *   installProbe    page helpers: models by role, stable click points, track name
  *   readRoles       per-role { track, active } snapshot
  *   clickAt         mouse click at a stage point on #stage-canvas
@@ -32,6 +33,12 @@ const HERO = {
   spinal: 2,
   defaultAction: { steps: [{ type: "animation", name: "shoot", repeat: 2 }], endIdle: "run" },
   hitboxes: [{
+    // Owner 2026-12-15: a hitbox without steps counts as absent. This one covers the whole stage
+    // and comes first, so every default / head / other-sprite click below falls through it.
+    id: "h0", name: "Empty", bone: "root",
+    shape: { type: "polygon", points: [-5000, -5000, 5000, -5000, 5000, 5000, -5000, 5000] },
+    action: { steps: [] },
+  }, {
     id: "h1", name: "Head", bone: "head",
     shape: { type: "polygon", points: [-150, -150, 150, -150, 150, 150, -150, 150] },
     action: { steps: [{ type: "animation", name: "jump" }], endIdle: "walk" },
@@ -40,7 +47,7 @@ const HERO = {
 const LOOPER = {
   spinal: 2,
   defaultAction: { loop: true, steps: [{ type: "animation", name: "jump" }, { type: "animation", name: "walk" }], endIdle: "run" },
-  hitboxes: [{ ...HERO.hitboxes[0], action: { steps: [{ type: "animation", name: "shoot", repeat: 2 }], endIdle: "aim" } }],
+  hitboxes: [{ ...HERO.hitboxes[1], action: { steps: [{ type: "animation", name: "shoot", repeat: 2 }], endIdle: "aim" } }],
 };
 
 const SPRITES = [
@@ -76,7 +83,7 @@ async function installProbe(page) {
       if (!m.hitTest(x, y, w, h) || all.some((o) => o !== m && !o.hidden && o.hitTest(x, y, w, h))) return null;
       const a = m.spineActionAtPoint(x, y, w, h);
       if (!m.companion) return "artwork";
-      if (a && a === m.companion.hitboxes[0]?.action) return "hitbox";
+      if (a && a === m.companion.hitboxes.find((hb) => hb.id === "h1")?.action) return "hitbox";
       if (a && a === m.companion.defaultAction) return "default";
       return null;
     };
@@ -138,7 +145,7 @@ async function expectRouting(page) {
   // After the steps: endIdle loops and clicks are accepted again.
   await expect.poll(() => readRoles(page, "hero"), { timeout: 10000 }).toEqual({ track: "walk", active: false });
 
-  // Artwork outside hitboxes: the default action, then its endIdle.
+  // Artwork outside playable hitboxes (inside the empty one): the default action, then its endIdle.
   await clickAt(page, body);
   expect(await readRoles(page, "hero")).toEqual({ track: "shoot", active: true });
   await expect.poll(() => readRoles(page, "hero"), { timeout: 10000 }).toEqual({ track: "run", active: false });
