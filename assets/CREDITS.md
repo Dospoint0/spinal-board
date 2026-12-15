@@ -13,6 +13,7 @@ The creative assets shipped in `assets/` are human-made and royalty-free. None w
 | `fonts/VT323-Regular.woff2` | VT323 | The VT323 Project Authors (Peter Hull) | [Google Fonts](https://fonts.google.com/specimen/VT323) | [SIL OFL 1.1](https://openfontlicense.org) (see `fonts/OFL-VT323.txt`) |
 | `fonts/ComicNeue-Bold.woff2` | Comic Neue Bold (speech bubbles, comic look; converted from the upstream TTF to WOFF2, glyphs unmodified) | The Comic Neue Project Authors (Craig Rozynski, Hrant Papazian) | [Google Fonts](https://fonts.google.com/specimen/Comic+Neue) | [SIL OFL 1.1](https://openfontlicense.org) (see `fonts/OFL-ComicNeue.txt`) |
 | `fonts/Bangers-Regular.woff2` | Bangers (shouts and onomatopoeia, comic look; converted from the upstream TTF to WOFF2, glyphs unmodified) | The Bangers Project Authors (Vernon Adams) | [Google Fonts](https://fonts.google.com/specimen/Bangers) | [SIL OFL 1.1](https://openfontlicense.org) (see `fonts/OFL-Bangers.txt`) |
+| `icons/*.svg` | Pixelarticons (image, images, video, human, message, brush, grid-3x3; unmodified SVGs) | Gerrit Halfmann | [pixelarticons 2.4.2](https://github.com/halfmage/pixelarticons) | [MIT](https://opensource.org/licenses/MIT) (see `icons/LICENSE-pixelarticons.txt`) |
 | `examples/examples.json` → **Demo** scene | Demo scene (Slasher Skeleton on the Anime street backdrop, with perspective guides) | Spinal Board | made in the editor | Same as the assets it uses |
 | `examples/spine/slasher-skeleton/` | Slasher Skeleton art, rig and animations | Igor Suntsev (Dragosha) | [Slasher Prototype](https://defold.com/assets/slasherprototype/) · [Provenance](examples/spine/slasher-skeleton/PROVENANCE.md) | [CC0 1.0](examples/spine/slasher-skeleton/LICENSE-CC0.txt) |
 
@@ -23,6 +24,7 @@ No AI-generated assets were used in the making of Spinal Board. The statement co
 - **Backdrop (`img/backgrounds/bg-street.jpg`):** published on Pixabay on 23 January 2020 by woem, originally at 6000×3375, under the title “Street, Cartoon, Effect picture.” [Source listing](https://pixabay.com/pt/illustrations/rua-desenho-animado-imagem-de-efeito-4784424/).
 - **Demo Spine character:** the artwork is from Igor Suntsev’s 2019 Slasher Prototype. The CC0 dedication covers the art and animations, not the separately licensed Spine runtime.
 - **Sounds (`audio/sfx/*`):** from Kenney's Interface Sounds pack (CC0), made by Kenney.
+- **Icons (`icons/*`):** from Pixelarticons (MIT), hand-drawn pixel icons by Gerrit Halfmann.
 - **Fonts (`fonts/*`):** Press Start 2P (Cody Boisclair), VT323 (Peter Hull), Comic Neue (Craig Rozynski, Hrant Papazian) and Bangers (Vernon Adams), typefaces designed by people, SIL OFL 1.1.
 - **Speech bubbles:** drawn in code (SVG shapes and HTML text) at runtime. They are not image assets.
 

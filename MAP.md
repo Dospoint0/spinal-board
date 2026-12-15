@@ -59,6 +59,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 
 ## Pre-approved (no need to ask)
 - Libraries (PNG toolset, 2026-12-14): cropperjs, @jsquash/resize, glfx.js, gl-chromakey. Smooth resize uses native Canvas 2D (B-040).
+- Icons (2026-12-15): Pixelarticons free MIT SVGs, copied into `assets/icons/` as needed.
 - Patterns: per-sprite image edits stored as a replayable edit list in the scene
 
 ## Do not read

@@ -12,12 +12,36 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 - Phase 3 interaction details (see the Phase 3 entry under Done): backdrop drag rule, auto-match and the lock, rotate-zone size.
 - At 1280 px wide the top bar wraps into two rows (design input needed: the owner-specified top bar is about 1,500 px wide at the current button sizes).
 - Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
+- Configurer tools (B-047–B-051, simplest behaviour chosen): after a hitbox is drawn or cancelled, Draw hitboxes returns to the previous tool; a click outside the part box clears it and also picks; the box stays while panning/zooming and when switching tools; the first Escape clears the box, a second closes the editor's dialog; the animation-parts switch stays set across asset switches; touchpad pinch (Ctrl + wheel) doesn't zoom the preview; the tool buttons wrap in a narrow column (vertical layout would be a design choice).
+- Click routing (B-009): a click on a hitbox whose action is empty plays nothing and skips the old click behaviour (voice, bubble).
+- Shortcut help (B-055): hidden together with the bottom strip (H), so "?" shows nothing then; Scenes and help popovers can be open together.
 - Regular-browser local server writes: the guarded writer currently serves Electron (paired with the browser folder-access/ZIP fallback for websites and regular browsers). Should a regular browser opened on the local server also get a separate explicit grant flow, or keep that writer Electron-only?
 
 All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). Deferred ideas live in `LONG_TERM_GOALS.md`.
 
 ### Asked and answered 2026-12-15 (triage of B-044–B-060)
-Answers are in DECISIONS 2026-12-15. Still open: B-056 bubble storage (table below). The B-052 and B-059 tables are decided (B: per sprite; A: separate group flag).
+Answers are in DECISIONS 2026-12-15. Decided later the same day: B-056 per sprite (A), icons Pixelarticons (A), B-052 'copy beside the source' dropped, looping sets never block clicks. Still open: B-009 where the loop flag lives (owner asked for a fuller explanation).
+
+#### Decision needed (B-057): source for the royalty-free type and category icons
+Context: element type marks become icons, and category panels get dot/icon indicators. No icon set exists; the bundled fonts have only a few symbols (Press Start 2P has ♪ ♥ ★ but no image/film/figure shapes).
+| | Option A: Pixelarticons (library) | Option B: bundled-font glyphs only | Option C: owner supplies icons |
+|---|---|---|---|
+| What it is | Copy only the needed SVGs from the MIT `pixelarticons` package (24×24 pixel grid, `currentColor`); no runtime dependency | Use whatever symbols the bundled OFL fonts have | Owner draws or picks files; agents wire them |
+| Quality bar | MIT; ~125k weekly downloads; releases through 2026; handcrafted by Gerrit Halfmann; tiny (a few SVG files) | already shipped | n/a |
+| Effort / tokens now | low | low, but icons won't say image/video/model | low once provided |
+| Ongoing | add `LIBRARIES.md` + CREDITS entry | none | none |
+| Main risk | style may differ from the fonts | glyphs don't fit the meanings | waits on the owner |
+
+#### Decision needed (B-009): where the "loop the set" flag lives in `.spinal.json`
+Context: the owner said loop applies to the whole set, not to single animations. The v1 format stores `loop` on each step; the player refuses any action with a looping step. Also: a click during a running action does nothing, so a looping set would block clicks on that sprite until something else stops it.
+| | Option A: `loop` on the action, format v2 | Option B: keep v1, add an optional action `loop`; step `loop` becomes invalid | Option C: keep v1; a one-step action's step `loop` means "loop the set"; multi-step looping not offered |
+|---|---|---|---|
+| What it is | Version bump; v1 files are read and their step loops dropped with an issue code | Same file version; old step loops reported and dropped | No format change |
+| Effort | medium | low–medium | low |
+| Reversibility | costly (files in the wild) | costly | easy |
+| Main risk | two versions to read | v1 files mean two things over time | multi-step sets can't loop |
+Plus: can a click interrupt a looping set (otherwise it blocks clicks), or does a looping set only make sense as the ending idle?
+Work continuing meanwhile: click routing for non-looping actions (looping ones keep the old click behaviour, PROVISIONAL). The B-052 and B-059 tables are decided (B: per sprite; A: separate group flag).
 Clarifications: B-044 new scale limit; B-047 picking accuracy; B-049 meaning of "used" and always-on vs switchable; B-053 anything beyond the Firefox answer; B-057 filter semantics; B-058 collapse saved or view-only; B-060 meaning of "a scene" and saved vs editor-only; B-056 what a bubble element can do. Design input: B-045 icon; B-047/B-048/B-050/B-051 preview gestures (pick, box, pan, zoom anchor); B-055 help menu; B-058/B-059 layer-row controls; B-057 toggle. Decisions below, plus B-054 (revisit the repository decision now or later).
 
 #### Decision needed (B-052): where do scene-level Spine asset edits live, and whom do they apply to?
@@ -66,82 +90,20 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done: B-046, B-053, runtime lookups for B-047–B-049. Order: B-009 click routing (unblocked) and small editor items (B-044, B-045, B-055) with the configurer tools field (B-047–B-051) in parallel; then B-052 (per-sprite Spine edits); then layers panels (B-057–B-060). B-056 waits on the bubble storage decision.
 
-### B-044: Element scale above 5×
-From TODO: "scale should go beyond 5 under element settings"
-Type: improvement | Status: ready | Size: S
-Modules: `src/editor/scale-control.js` (`render` max 5), both editor HTML pages (`#scale-range`/`#scale-number` max 5), `src/editor/stage/pointer-editing.js` (resize ratio 0.1–5 per drag), `stage/sprite-layout.js` (frame clamp 5/scale)
-What: raise the manual-scale limit. Perspective auto-sizing keeps its own 2× character cap (`CHAR_SCALE_MAX`).
-Done when: the slider, number field, resize handle and +/- keys all reach the new limit; scenes saved at the new scale reload unchanged.
-Needs: nothing (answered 2026-12-15 (DECISIONS): slider to 10×, number field unlimited)
-
-### B-045: Sound toggle as a music icon
-From TODO: "change sound:on in the top bar to just the music icon"
-Type: design | Status: ready | Size: S
-Modules: both editor HTML pages (`#sfx-toggle`), `src/editor/chrome/site-chrome.js` (sets "Sound: on/off"), `style.css`
-What: the top-bar button toggles the editor's UI sound effects (not music; there is no music player). It currently shows text. No icon set exists in the project; all buttons are text.
-Needs: nothing (answered 2026-12-15 (DECISIONS): royalty-free pixel-art music symbol, ideally a font glyph, more compact)
-
-### B-047: Click the preview to find a part
-From TODO: "in asset config, clicking on the areas of the sprite jumps in the parts list to the part that was clicked on (how hard would this be)" and "The above three apply to the bone selector drop down as well."
-Type: feature | Status: ready | Size: S–M
-Modules: `src/runtime/spine-player.js` (new named method next to `hitTest`), `src/viewer/` (parts list, bone select)
-What: return the topmost visible slot under a point, using the same attachment outlines as `_pointInSkeleton` (region = its rectangle including transparent margins; meshes are tight); the list scrolls to and highlights that slot, the bone select picks the slot's bone. How hard: small; the outline test already exists. Pixel-exact picking (ignore transparent texture pixels) is extra work: a texture readback per click.
-Done when: clicking spineboy's head scrolls to and marks the head slot; bone select shows its bone.
-Needs: nothing (answered 2026-12-15 (DECISIONS): outline accuracy; pixel-exact is a long-term goal; part-selection tool picks on click). Runtime `slotsAtPoint` done 2026-12-15.
-
-### B-048: Selection box filters the parts list and bone selector
-From TODO: "w-up from above: selection box implementation, parts list only shows parts under the selection box (even if only partially under)" and "The above three apply to the bone selector drop down as well."
-Type: feature | Status: ready | Size: M
-Modules: `src/runtime/spine-player.js` (slots whose outline overlaps a rectangle), `src/viewer/`
-What: drag a box on the preview; the parts list (and bone select) shows only slots whose outline overlaps the box, partly or fully; clearing the box shows all.
-Done when: a box over spineboy's arm lists only arm-area slots; clearing restores the full list.
-Needs: nothing (answered 2026-12-15 (DECISIONS): part-selection tool drags the box; click elsewhere or Escape clears). Runtime `slotsInRect` done 2026-12-15.
-
-### B-049: Show only the parts the selected animation uses
-From TODO: "in asset config, show only the parts being used for the selected animation." and "The above three apply to the bone selector drop down as well."
-Type: feature | Status: ready | Size: S
-Modules: `src/runtime/` (animation → slots/bones from timelines), `src/viewer/` (`animation-select.js`, parts list, bone select)
-What: filter both lists to the slots/bones the selected animation touches.
-Done when: choosing spineboy "walk" lists only the parts it uses; choosing another animation updates the lists.
-Needs: nothing (answered 2026-12-15 (DECISIONS): keyed or moved by an animated parent bone; switchable). Runtime `animationParts` done 2026-12-15.
-
-### B-050: Scroll to zoom the configurer preview
-From TODO: "zoom of asset viewer in the asset config controlled by scrolling."
-Type: feature | Status: ready | Size: S
-Modules: `src/viewer/preview-transform.js` (zoom input, 1–10,000 %)
-What: the mouse wheel over the preview changes the zoom input (the editor stage uses Ctrl + wheel; the preview would use the plain wheel).
-Done when: wheel up/down over the preview zooms in/out and the Zoom field follows.
-Needs: nothing (answered 2026-12-15 (DECISIONS): no anchor given; zoom toward the pointer like the editor's Ctrl+wheel stage zoom, B-038).
-
-### B-051: Drag to pan the zoomed configurer preview
-From TODO: "click and drag to pan after zooming"
-Type: feature | Status: ready | Size: S
-Modules: `src/viewer/preview-transform.js`, `src/viewer/asset-configurer.js` (pointer routing with `hitbox-gesture.js`)
-What: drag pans the preview; pan is view-only, reset with zoom on asset switch.
-Done when: after zooming, a drag moves the view; nothing is saved.
-Needs: nothing (answered 2026-12-15 (DECISIONS): a Pan tool in the new tools field).
-
 ### B-052: Asset edits are saved in the scene and show in the wallpaper by default
 From TODO: "asset edits should save to the scene in the website mode. Currently only the download as zip option exists." / "The asset config being standalone is more about it being able to be used as a standlone app; it should still be deeply integrated with the wallpaper designer." / "any changes to the asset made in the viewer must, by default, reflect in the wallpaper."
 Type: feature | Status: ready | Size: L
 Modules: `src/runtime/` (scene format, applying companion data), `src/editor/asset-configurer-target.js`, `src/viewer/`, `src/export/` + `scripts/export-package.mjs`
 What: today PNG edits already go into the scene per sprite; Spine drafts (colour, parts, hitboxes, actions) stay in memory until saved to a file (folder access, desktop or ZIP), so they do not show in the wallpaper. The owner wants them in the scene by default, with saving to the file as the option. Storing them in the scene is a data-model change and touches the 2026-12-14 decision "animation authoring saves into model assets".
 Done when: an edit made in the embedded configurer shows on the stage after closing it, survives reload, and is in the exported wallpaper, with no file write.
-Needs: nothing (answered 2026-12-15 (DECISIONS): per sprite, Option B; plus options: edit the source file, download the updated copy beside the source, download a ZIP. Asset duplicates are a long-term goal).
-
-### B-055: Keyboard shortcut help ("?")
-From TODO: "add a help menu at the top with all the keyboard shortcuts, can be accessed via \"?\""
-Type: feature | Status: ready | Size: M
-Modules: `src/editor/` (`main.js` `onKeyDown`, `chrome/`), both editor HTML pages
-What: a top-bar help entry plus the "?" key open a list of every shortcut. Current shortcuts: Escape, F (preview), E (edit), A, G, H, P (perspective), Delete/Backspace, arrows, +/-, Ctrl + wheel / Ctrl +/-/0 (zoom), Alt (smoothing while drawing), Ctrl+C/V (action steps), Shift (rotate snap).
-Needs: nothing (answered 2026-12-15 (DECISIONS): popover; button in the bottom bar on the right). Button label/glyph and grouping are PLACEHOLDER.
+Needs: nothing (answered 2026-12-15 (DECISIONS): per sprite, Option B; plus options: edit the source file, download a ZIP (the 'copy beside the source' option was dropped 2026-12-15). Asset duplicates are a long-term goal). In progress 2026-12-15: runtime `spineEdits` sprite setting + viewer `spineEdits`/`onSpineEdits`/`colour`/`onColour`; editor wiring next.
 
 ### B-057: Category toggle in the layers list
 From TODO: "add a mode toggle in the layers menu, cycles between stuff like (pics/pngs/jpgs/webps/webms/gifs/vids)+(spines/later implementtion live2d)+(speech bubbles/drawings)"
 Type: feature | Status: ready | Size: M
 Modules: `src/editor/layers/` (`element-rows.js` already knows each sprite's kind)
 What: three categories: media (images, GIFs, videos), models (Spine, later Live2D), overlays (speech bubbles, drawings). Stage drawings do not exist yet; bubbles are not elements yet (B-056).
-Needs: nothing (answered 2026-12-15 (DECISIONS): swipeable panels with dots/small icons: All, images/videos, bubbles/drawings, Spine/Live2D; layers span categories; a category shows only its elements by default, can be hidden or shown normally; category lock; type text → royalty-free icons). Icon source still to settle.
+Needs: nothing (answered 2026-12-15 (DECISIONS): swipeable panels with dots/small icons: All, images/videos, bubbles/drawings, Spine/Live2D; layers span categories; a category shows only its elements by default, can be hidden or shown normally; category lock; type text → royalty-free icons). Icons: Pixelarticons SVGs copied to `assets/icons/` 2026-12-15 (see its README for the meaning of each).
 
 ### B-058: Collapsible layers
 From TODO: "make layers collapsable, ability to lock/hide whole layers at standaloneability to lock/hide whole categories (as discussed 2 lines above)"
@@ -164,16 +126,32 @@ Modules: `src/editor/layers/`, `src/runtime/` (`applyHidden` drawing)
 What: a third eye state that shows only that layer/category and hides everything else in the editor.
 Needs: nothing (answered 2026-12-15 (DECISIONS): editor-only; for categories this is their default view; the 'scene' part is dropped unless the owner raises it again)
 
+### B-061: Hitboxes outside the artwork never catch clicks
+From: found by agent (B-009 click routing).
+Type: bug | Status: ready | Size: S
+Modules: `src/runtime/scene.js` (`spriteAtPoint`, `pressSprite`), callers in `src/editor/stage/` and `src/wallpaper/`
+What: wallpaper/preview clicks first find a sprite through the artwork hit test, so an authored hitbox that sticks out past the visible art never fires (DECISIONS 2026-12-14: hitboxes trigger actions). Editor selection must keep using artwork.
+Done when: a click inside a hitbox but off the artwork plays its action in Preview and in an exported wallpaper; Edit-mode selection is unchanged.
+Needs: nothing.
+
+### B-062: Test hook for the live wallpaper page
+From: found by agent (B-009).
+Type: improvement | Status: ready | Size: S
+Modules: `src/wallpaper/wallpaper.js` (`exposeReadyProbe` is only called by the export entry)
+Done when: a test clicks a companion hitbox on `wallpaper.html` and sees the action.
+Needs: nothing.
+
 ## In progress
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: authoring, preview, and companion saving verified; wallpaper click routing ready (owner answered 2026-12-15: loop applies to the whole set, a click during an action does nothing) | Size: L
+Type: feature | Status: wallpaper click routing done 2026-12-15 for non-looping actions; looping sets wait on the set-level loop decision | Size: L
 Modules: `src/runtime/`, `src/viewer/`, `src/drawing/`, then the B-022 asset writer.
 What: Spine slot defaults, bone-local hitbox shapes and independent default/per-hitbox inline actions. A draft starts from the loaded companion and stays with the exact asset variant until the mount ends. The Play control previews finite steps without editing the owning scene. Author polygons and thick strokes (Alt smoothing); Play, drag-to-reorder, copy/paste and apply-to-all follow D5. Live2D authoring, reversing and trimming are deferred.
 Done when: authored sequences and toggles play on their intended trigger and round-trip with the asset companion; no skeleton rewrite. | Depends on: playback confirmation for loop/retrigger; B-022 is done.
 Checked 2026-12-15: standalone spineboy drawing/renaming, parts default, action edit/play/direct region click, copy/paste, apply-to-all, reorder and independent copies; embedded variant draft retention/isolation without scene writes; delayed companion settlement before editing. Full suite 237/237 including Electron and Pages.
-Placeholders: native forms, hitbox outlines, trigger picker and status wording. Loop playback semantics and repeated-click behavior await owner confirmation; wallpaper click routing and companion/file saving are not wired yet.
+Checked 2026-12-15 (routing): new click-actions spec (hitbox action, default action, second click ignored, endIdle after, no-companion and looping fall back, Edit mode never presses, offline export); full suite 264/264. `pressSprite(sprite, x, y)` now takes the click point from both callers.
+Placeholders: native forms, hitbox outlines, trigger picker and status wording. PROVISIONAL: `scene.js` `_clickAction` loop fallback.
 
 ## Parked
 
@@ -185,10 +163,10 @@ Needs: nothing; owner 2026-12-15: keep in this repo for now
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
-Type: feature | Status: needs-decision | Size: L
+Type: feature | Status: ready (after B-057 layers panels) | Size: L
 Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
-Needs: decision: where bubble settings are stored (per sprite / in the asset / both; table above). Owner 2026-12-15: bubble elements get the element options plus resize, colour, opacity.
+Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
 ### B-043: Server export keeps only the first variant used for each character
 From: found by agent while reviewing B-041.
@@ -216,6 +194,85 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-044: Element scale above 5×
+From TODO: "scale should go beyond 5 under element settings"
+Type: improvement | Status: done 2026-12-15 | Size: S
+Modules: `src/editor/scale-control.js` (`render` max 5), both editor HTML pages (`#scale-range`/`#scale-number` max 5), `src/editor/stage/pointer-editing.js` (resize ratio 0.1–5 per drag), `stage/sprite-layout.js` (frame clamp 5/scale)
+What: raise the manual-scale limit. Perspective auto-sizing keeps its own 2× character cap (`CHAR_SCALE_MAX`).
+Done when: the slider, number field, resize handle and +/- keys all reach the new limit; scenes saved at the new scale reload unchanged.
+Needs: nothing (answered 2026-12-15 (DECISIONS): slider to 10×, number field unlimited)
+Done: slider max 10×, number field unbounded (typed values no longer clamped by the slider); +/- keys and the resize handle lost their 5× caps (keys used to shrink sprites above 5× canvas size). Runtime never clamped on load.
+Checked 2026-12-15: editor-controls (typed 25 and 7 survive reload, handle/keys past 5×); full suite 264/264 (4 skipped).
+
+### B-045: Sound toggle as a music icon
+From TODO: "change sound:on in the top bar to just the music icon"
+Type: design | Status: done 2026-12-15 | Size: S
+Modules: both editor HTML pages (`#sfx-toggle`), `src/editor/chrome/site-chrome.js` (sets "Sound: on/off"), `style.css`
+What: the top-bar button toggles the editor's UI sound effects (not music; there is no music player). It currently shows text. No icon set exists in the project; all buttons are text.
+Needs: nothing (answered 2026-12-15 (DECISIONS): royalty-free pixel-art music symbol, ideally a font glyph, more compact)
+Done: `#sfx-toggle` shows ♪ (U+266A) in Press Start 2P (the body font VT323 lacks it); on/off via existing `aria-pressed` styling; aria-label "Sound effects".
+Checked 2026-12-15: editor-layout spec; full suite.
+
+### B-047: Click the preview to find a part
+From TODO: "in asset config, clicking on the areas of the sprite jumps in the parts list to the part that was clicked on (how hard would this be)" and "The above three apply to the bone selector drop down as well."
+Type: feature | Status: done 2026-12-15 | Size: S–M
+Modules: `src/runtime/spine-player.js` (new named method next to `hitTest`), `src/viewer/` (parts list, bone select)
+What: return the topmost visible slot under a point, using the same attachment outlines as `_pointInSkeleton` (region = its rectangle including transparent margins; meshes are tight); the list scrolls to and highlights that slot, the bone select picks the slot's bone. How hard: small; the outline test already exists. Pixel-exact picking (ignore transparent texture pixels) is extra work: a texture readback per click.
+Done when: clicking spineboy's head scrolls to and marks the head slot; bone select shows its bone.
+Needs: nothing (answered 2026-12-15 (DECISIONS): outline accuracy; pixel-exact is a long-term goal; part-selection tool picks on click). Runtime `slotsAtPoint` done 2026-12-15.
+Done (with B-048–B-051): tools field left of the preview: Draw hitboxes, Select parts, Pan, Interact (default on open/switch). Select parts: click picks the topmost slot (`slotsAtPoint`), scrolls/marks its Parts row, selects its bone (`slotBone`).
+Checked 2026-12-15: viewer.spec (8 new tests incl. mouth slot → head bone), asset-configurer embedded test; full suite.
+
+### B-048: Selection box filters the parts list and bone selector
+From TODO: "w-up from above: selection box implementation, parts list only shows parts under the selection box (even if only partially under)" and "The above three apply to the bone selector drop down as well."
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/runtime/spine-player.js` (slots whose outline overlaps a rectangle), `src/viewer/`
+What: drag a box on the preview; the parts list (and bone select) shows only slots whose outline overlaps the box, partly or fully; clearing the box shows all.
+Done when: a box over spineboy's arm lists only arm-area slots; clearing restores the full list.
+Needs: nothing (answered 2026-12-15 (DECISIONS): part-selection tool drags the box; click elsewhere or Escape clears). Runtime `slotsInRect` done 2026-12-15.
+Done: drag (>4 px) in Select parts draws a box; both lists show only overlapping slots (`slotsInRect`) and their bones; Escape or a click outside clears it (that click also picks).
+Checked 2026-12-15: viewer.spec; full suite.
+
+### B-049: Show only the parts the selected animation uses
+From TODO: "in asset config, show only the parts being used for the selected animation." and "The above three apply to the bone selector drop down as well."
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/runtime/` (animation → slots/bones from timelines), `src/viewer/` (`animation-select.js`, parts list, bone select)
+What: filter both lists to the slots/bones the selected animation touches.
+Done when: choosing spineboy "walk" lists only the parts it uses; choosing another animation updates the lists.
+Needs: nothing (answered 2026-12-15 (DECISIONS): keyed or moved by an animated parent bone; switchable). Runtime `animationParts` done 2026-12-15.
+Done: "only parts used by the selected animation" checkbox (off by default) filters both lists to `slots.moved`/`bones.moved`; follows animation changes; combines with text filter and box.
+Checked 2026-12-15: viewer.spec; full suite.
+
+### B-050: Scroll to zoom the configurer preview
+From TODO: "zoom of asset viewer in the asset config controlled by scrolling."
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/preview-transform.js` (zoom input, 1–10,000 %)
+What: the mouse wheel over the preview changes the zoom input (the editor stage uses Ctrl + wheel; the preview would use the plain wheel).
+Done when: wheel up/down over the preview zooms in/out and the Zoom field follows.
+Needs: nothing (answered 2026-12-15 (DECISIONS): no anchor given; zoom toward the pointer like the editor's Ctrl+wheel stage zoom, B-038).
+Done: plain wheel over the preview zooms toward the pointer in any tool, with the editor's wheel rate; Zoom field follows.
+Checked 2026-12-15: viewer.spec (point under pointer stays fixed); full suite.
+
+### B-051: Drag to pan the zoomed configurer preview
+From TODO: "click and drag to pan after zooming"
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/preview-transform.js`, `src/viewer/asset-configurer.js` (pointer routing with `hitbox-gesture.js`)
+What: drag pans the preview; pan is view-only, reset with zoom on asset switch.
+Done when: after zooming, a drag moves the view; nothing is saved.
+Needs: nothing (answered 2026-12-15 (DECISIONS): a Pan tool in the new tools field).
+Done: Pan tool drags the view; never saved; resets on asset switch/unload.
+Checked 2026-12-15: viewer.spec; full suite.
+
+### B-055: Keyboard shortcut help ("?")
+From TODO: "add a help menu at the top with all the keyboard shortcuts, can be accessed via \"?\""
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/editor/` (`main.js` `onKeyDown`, `chrome/`), both editor HTML pages
+What: a top-bar help entry plus the "?" key open a list of every shortcut. Current shortcuts: Escape, F (preview), E (edit), A, G, H, P (perspective), Delete/Backspace, arrows, +/-, Ctrl + wheel / Ctrl +/-/0 (zoom), Alt (smoothing while drawing), Ctrl+C/V (action steps), Shift (rotate snap).
+Needs: nothing (answered 2026-12-15 (DECISIONS): popover; button in the bottom bar on the right). Button label/glyph and grouping are PLACEHOLDER.
+Done: new `src/editor/shortcut-help/` (shortcut list as data + popover); "?" button at the right end of the bottom strip; "?" key toggles (ignored while typing, in preview, with the picker open); Escape/outside click close.
+Checked 2026-12-15: shortcut-help spec, editor-layout (strip height unchanged); full suite.
+Placeholders: "?" label, list markup, grouping and wording.
 
 ### B-046: Search the configurer's parts list and bone selector
 From TODO: "In the asset config, add ability to search throught he individual parts;" and "The above three apply to the bone selector drop down as well."
