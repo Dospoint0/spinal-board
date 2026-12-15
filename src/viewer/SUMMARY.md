@@ -13,7 +13,7 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 |---|---|
 | `viewer-page.js`, `asset-open.js` | Standalone page mount; file/folder buttons and drop via browser library files |
 | `asset-configurer.js` | Single-asset lifecycle, exact variant selection, layout and status bridge |
-| `pointer-tools.js` | Tools field: Draw hitboxes, Select parts, Pan, Interact (exactly one active) |
+| `pointer-tools.js` | Tools field (vertical strip, owner 2026-12-15): Draw hitboxes, Select parts, Pan, Interact (exactly one active) |
 | `preview-transform.js`, `preview-navigation.js` | Zoom/rotate inputs and pan/pointer-anchored zoom maths; Pan drag and wheel gestures |
 | `preview-tools.js`, `animation-select.js`, `background-toggle.js` | Per-asset tool sections in D4 order; animation select; background |
 | `asset-drafts.js`, `spine-draft-data.js`, `asset-baseline.js` | Draft identity; validated companion edits; source SHA-256 baselines |

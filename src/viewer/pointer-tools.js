@@ -20,6 +20,8 @@ export function createPointerTools({ onChange }) {
   // PLACEHOLDER: not designed (native buttons with aria-pressed, plain names, container only).
   const element = document.createElement("div");
   element.dataset.viewerToolField = "";
+  // Owner 2026-12-15: a vertical strip (one button per row), not wrapping rows.
+  element.style.cssText = "display:flex;flex-direction:column;flex:none;align-items:stretch;overflow-y:auto";
   element.setAttribute("role", "group");
   element.setAttribute("aria-label", "Tools");
   const buttons = new Map(TOOLS.map(([id, name]) => {

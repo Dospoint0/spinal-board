@@ -474,6 +474,13 @@ test("pointer tools: Interact is the default and only Interact auditions a draft
   const { errors, canvas, tool, inspect } = await openSpine(page);
   const names = await page.locator("[data-viewer-pointer-tool]").evaluateAll((nodes) => nodes.map((node) => node.textContent));
   expect(names).toEqual(["Draw hitboxes", "Select parts", "Pan", "Interact"]);
+  // A vertical strip (owner 2026-12-15): one button per row, same left edge, top to bottom.
+  const boxes = await page.locator("[data-viewer-pointer-tool]").evaluateAll((nodes) =>
+    nodes.map((node) => { const r = node.getBoundingClientRect(); return { x: r.left, y: r.top, bottom: r.bottom }; }));
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i].x).toBeCloseTo(boxes[0].x, 0);
+    expect(boxes[i].y).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 1);
+  }
   expect((await inspect()).tool).toBe("interact");
   await expect(tool("interact")).toHaveAttribute("aria-pressed", "true");
   for (const id of ["hitboxes", "select", "pan"]) await expect(tool(id)).toHaveAttribute("aria-pressed", "false");
