@@ -34,14 +34,15 @@ export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }
     ["colour-adjust", "Colour adjust"], ["colour-key", "Colour key"], ["fill", "Fill"],
   ].map(([id, name]) => toolSection(id, name, image.controls[id]));
 
-  /** In: preview sprite, logical URL, draft record, optional PNG commit and companion expected flag.
+  /** In: preview sprite, logical URL, draft record and host options { onImageEdits, hasCompanion,
+   *   spineEdits, onSpineEdits } (all optional).
    * Out: none; attaches the corresponding sections in D4 order.
    * Why: PNG tools must not appear on other still image formats or animated media. */
-  function show(sprite, url, draft, onImageEdits, hasCompanion) {
+  function show(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits } = {}) {
     const kind = sprite?.kind;
     if (kind === "spine") {
       tools.replaceChildren(...spine);
-      authoring.show(sprite, draft, hasCompanion);
+      authoring.show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits });
     } else if (kind === "live2d") tools.replaceChildren(animations);
     else if (kind === "image" && isPngAsset(url)) {
       tools.replaceChildren(...png, image.resetButton, image.status);

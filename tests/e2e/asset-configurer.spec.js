@@ -1,4 +1,5 @@
-/** Embedded asset configurer: preview-only transforms, file draft identity and pointer tools. */
+/** Embedded asset configurer: preview-only transforms, file draft identity and pointer tools;
+ *  B-052 per-sprite Spine edits/tint (test.fixme until the editor wiring lands). */
 import { test, expect } from "playwright/test";
 import { bootEditor, importSceneSprites } from "./helpers.js";
 
@@ -172,4 +173,50 @@ test("embedded pointer tools: Interact by default, part picking, wheel zoom and 
   await expect(zoom).toHaveValue(String(initialZoom));
   await page.locator("#asset-configurer-close").click();
   expect(await scene()).toBe(before);
+});
+
+// PROVISIONAL: needs editor wiring (B-052). The viewer contract is tested in viewer.spec.js
+// ("B-052 host contract"); these check the editor passes and stores per-sprite values.
+test.fixme("B-052: Spine edits and tint stay on the originating sprite; two sprites of one asset do not share them", async ({ page }) => {
+  await bootEditor(page);
+  await importSceneSprites(page, "Per-sprite Spine edits", [{ characterId: "hero40", variant: "normal" }, { characterId: "hero40", variant: "normal" }]);
+  await page.waitForFunction(() => window.__spineViewer.players.length === 2 && window.__spineViewer.players.every((p) => !!p.skeleton));
+  const scene = () => page.evaluate(async () => JSON.stringify((await window.__spineViewer.scenes.fileObject()).state));
+  const before = await scene();
+  const dialog = page.locator("#asset-configurer-dialog");
+  const edit = page.locator("#layers-list .element-edit");
+  const part = dialog.locator("[data-viewer-spine-part]").first();
+  const colour = dialog.locator("[data-viewer-colour]");
+  const close = page.locator("#asset-configurer-close");
+
+  await edit.nth(0).click();
+  await part.uncheck();
+  await change(colour, "#25a649");
+  await close.click();
+  await expect.poll(scene).not.toBe(before); // stored on the sprite in the scene
+
+  await edit.nth(1).click();
+  await expect(part).toBeChecked();
+  await expect(colour).toHaveValue("#ffffff");
+  await close.click();
+  await edit.nth(0).click();
+  await expect(part).not.toBeChecked();
+  await expect(colour).toHaveValue("#25a649");
+  await close.click();
+});
+
+test.fixme("B-052: an in-place Spine companion save clears the sprite's Spine edits", async ({ page }) => {
+  // PROVISIONAL: needs editor wiring (B-052): onFileSaved must clear the sprite's spineEdits
+  // (setSpriteSpineEdits(id, null)); then reopening shows the saved file companion with no sprite edits.
+  await bootEditor(page);
+  await importSceneSprites(page, "Spine save clears edits", [{ characterId: "hero40", variant: "normal" }]);
+  await page.waitForFunction(() => window.__spineViewer.players.every((p) => !!p.skeleton));
+  const dialog = page.locator("#asset-configurer-dialog");
+  await page.locator("#layers-list .element-edit").first().click();
+  await dialog.locator("[data-viewer-spine-part]").first().uncheck();
+  await dialog.locator("[data-viewer-save-mode]").selectOption("inplace");
+  await dialog.locator("[data-viewer-save-btn]").click();
+  await expect(dialog.locator("[data-viewer-save-status]")).not.toHaveText(/Saving|failed/);
+  const id = await page.evaluate(() => window.__spineViewer.sprites()[0].id);
+  expect(await page.evaluate((spriteId) => window.__spineViewer.scene?.getSpriteSpineEdits?.(spriteId) ?? null, id)).toBeNull();
 });

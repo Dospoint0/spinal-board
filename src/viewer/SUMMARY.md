@@ -1,12 +1,12 @@
 # src/viewer/
 Responsible for: the shared standalone and embedded single-asset preview, Spine asset drafts, replayable PNG edit tools, and view-only preview navigation and part finding.
 Not responsible for: editing scenes, writing files, authorizing destinations, or owning the editor's embedding lifecycle.
-How it works: both hosts mount `createAssetConfigurer`; standalone adds file/folder/drop controls. An isolated, non-persisting `SceneController` previews the requested variant. A tools field left of the stage picks one pointer tool (Interact default); the configurer keeps colour, slot defaults, hitboxes and action drafts in memory while mounted.
+How it works: both hosts mount `createAssetConfigurer`; standalone adds file/folder/drop controls. An isolated, non-persisting `SceneController` previews the requested variant. A tools field left of the stage picks one pointer tool (Interact default); the configurer keeps colour, slot defaults, hitboxes and action drafts in memory while mounted, and hands them to an embedded host that passes callbacks.
 
 ## Public interface (other modules may call only these)
-- `createAssetConfigurer({ host, saveAdapter? })` -> `element`, `bar`, `tools`, `showCharacter(character|null, { variantId, animation, draftKey, imageEdits, onImageEdits, onFileSaved } = {})`, `setMessage`, `inspect()`, `drawnPixels()`, `getSaveData()`, `markSaved(id, hash)`, `setActiveBaseline(hash)`, `dispose()`. The host supplies a library entry with resolved URLs; a save adapter with modes adds the save controls.
-- `showCharacter`: default variant unless one is given (a missing explicit one does not fall back); null unloads but keeps drafts. `draftKey` defaults to library ID + exact variant. An embedded PNG starts from `imageEdits`; accepted edits call `onImageEdits(list) -> Promise<boolean>`.
-- `viewer-page.js` is the standalone entry; `window.__spinalViewer` = `{ ready, inspect, drawnPixels }`.
+- `createAssetConfigurer({ host, saveAdapter? })` -> `element`, `bar`, `tools`, `showCharacter(character|null, { variantId, animation, draftKey, imageEdits, onImageEdits, spineEdits, onSpineEdits, colour, onColour, onFileSaved } = {})`, `setMessage`, `inspect()`, `drawnPixels()`, `getSaveData()`, `markSaved(id, hash)`, `setActiveBaseline(hash)`, `dispose()`. The host supplies a library entry with resolved URLs; a save adapter with modes adds the save controls.
+- `showCharacter`: default variant unless one is given (a missing explicit one does not fall back); null unloads but keeps drafts. `draftKey` defaults to library ID + exact variant. Embedded per-sprite edits (B-052): a PNG starts from `imageEdits`, accepted edits call `onImageEdits(list)`; a Spine draft starts from `spineEdits` (companion v1 or null), each accepted change calls `onSpineEdits(companion)`; tint starts from `colour` ("#rrggbb"|null), each settled change (`change` event) calls `onColour(hex)`. All return `Promise<boolean>`; false/throw reverts the preview. Passing a callback makes the seed value (absent = none) win over the retained draft. `onFileSaved()` runs after an in-place PNG or Spine save.
+- `viewer-page.js` is the standalone entry; `window.__spinalViewer` = `{ ready, inspect, drawnPixels, showOpened(options), getSaveData, markSaved }` (diagnostics; `showOpened` re-shows the last asset with host options).
 
 ## Files
 | File | Holds |
@@ -17,8 +17,9 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 | `preview-transform.js`, `preview-navigation.js` | Zoom/rotate inputs and pan/pointer-anchored zoom maths; Pan drag and wheel gestures |
 | `preview-tools.js`, `animation-select.js`, `background-toggle.js` | Per-asset tool sections in D4 order; animation select; background |
 | `asset-drafts.js`, `spine-draft-data.js`, `asset-baseline.js` | Draft identity; validated companion edits; source SHA-256 baselines |
-| `colour-draft.js` | Spine tint preview kept by draft key |
-| `spine-authoring.js`, `spine-part-controls.js`, `name-filter.js` | Companion draft coordination and tool switching; slot list; text filter |
+| `colour-draft.js` | Spine tint kept by draft key, or seeded/committed by a host |
+| `spine-authoring.js`, `hitbox-drawing.js` | Companion draft coordination; Draw hitboxes lifecycle and tool switching |
+| `spine-part-controls.js`, `name-filter.js` | Slot list; text filter |
 | `part-finder.js`, `part-selection.js` | Combined box/animation/text part filters and picking; the click/box gesture |
 | `hitbox-controls.js`, `hitbox-overlay.js`, `hitbox-gesture.js` | Hitbox forms, bone-following SVG and capture, bone-local shapes |
 | `action-steps-editor.js`, `action-step-row.js` | Inline action steps, reorder, clipboard/apply-to-all, Play |
@@ -37,6 +38,7 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 - Action menus are manual popovers (Chromium light-dismisses auto ones on the opening right-button release).
 - Fresh Spine drafts wait for a declared companion to settle; v1 files omit an absent `defaultAction`. Standalone uses each open's fresh entry as `draftKey`, so same-named files never share drafts.
 - `getSaveData()` returns only explicit drafts plus the source SHA-256 baseline; `markSaved`/`setActiveBaseline` move that baseline after a write or undo. In-place PNG saves clear the originating sprite's edit list; separate-folder saves don't.
+- Drafts sent to `onSpineEdits` are normalized (absent `defaultAction` is `null`); `spineEdits` accepts that or v1 file form. An invalid `spineEdits` opens as none. After an in-place Spine save the preview keeps the (now saved) draft; the host clears the sprite's copy in `onFileSaved`.
 - PLACEHOLDER: not designed: layout, tools field, native inputs and menus, outlines (hitboxes, selection box), PNG numeric forms, filters and switch, status wording.
 
 ## Tests

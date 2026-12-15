@@ -12,9 +12,11 @@
  *   openSpine       open the hero40 Spine files; tool and inspect helpers
  *   visibleParts / boneOptions   what the Parts list and bone select currently show
  *   drag            primary-button drag between two page points
+ *   showAsHost      re-show the opened asset with embedded-host options (B-052)
  *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls,
  *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes, Select parts
- *     click/box, Pan, wheel zoom) and the animation-parts switch combined with the other filters
+ *     click/box, Pan, wheel zoom), the animation-parts switch combined with the other filters, and
+ *     the B-052 host contract (spineEdits/onSpineEdits, colour/onColour, onFileSaved after in-place save)
  */
 import { test, expect } from "playwright/test";
 import { mkdir, copyFile, readFile } from "node:fs/promises";
@@ -672,5 +674,120 @@ test("the animation-parts switch narrows both lists, follows the animation and c
   await used.uncheck();
   expect(await visibleParts(page)).toEqual(allParts);
   expect(await boneOptions(page)).toEqual(allBones);
+  expect(errors).toEqual([]);
+});
+
+/** In: page, showCharacter options built in the page by `build` (a function source returning them).
+ *  Out: none; re-shows the opened asset like an embedded host and waits for it to load.
+ *  Why: B-052 host options carry callbacks, so they are created inside the page. */
+async function showAsHost(page, build) {
+  await page.evaluate(`window.__spinalViewer.showOpened((${build.toString()})())`);
+  await waitLoaded(page, "spine");
+}
+
+test("B-052 host contract: spineEdits seed the draft and onSpineEdits gets each validated change", async ({ page }) => {
+  const { errors, canvas, inspect } = await openSpine(page);
+  const slots = await page.locator("[data-viewer-spine-part]").evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerSpinePart));
+  const [seeded, toggled] = slots;
+  await page.evaluate((hidden) => { window.__seed = { spinal: 1, parts: { hidden: [hidden] }, hitboxes: [] }; }, seeded);
+  await showAsHost(page, () => ({
+    spineEdits: window.__seed,
+    onSpineEdits: async (companion) => { (window.__calls ??= []).push(JSON.parse(JSON.stringify(companion))); return true; },
+  }));
+  // Seeding: the sprite's edits show at once; opening is not a change.
+  expect((await inspect()).spine.draft.parts.hidden).toEqual([seeded]);
+  await expect(page.locator(`[data-viewer-spine-part="${seeded}"]`)).not.toBeChecked();
+  expect(await page.evaluate(() => window.__calls ?? [])).toEqual([]);
+  const last = () => page.evaluate(() => window.__calls.at(-1));
+  const count = () => page.evaluate(() => window.__calls?.length ?? 0);
+
+  // Parts.
+  await page.locator(`[data-viewer-spine-part="${toggled}"]`).uncheck();
+  await expect.poll(count).toBe(1);
+  expect(await last()).toEqual((await inspect()).spine.draft);
+  expect((await last()).parts.hidden).toEqual([seeded, toggled]);
+
+  // Hitboxes.
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  await field("kind").selectOption("rect");
+  await field("name").fill("Host region");
+  await field("draw").click();
+  const x = canvas.x + canvas.width * 0.4;
+  const y = canvas.y + canvas.height * 0.4;
+  await drag(page, [x, y], [x + 60, y + 80]);
+  await expect.poll(count).toBe(2);
+  expect((await last()).hitboxes).toMatchObject([{ name: "Host region", shape: { type: "polygon" } }]);
+
+  // Actions (the new hitbox is the selected trigger).
+  const action = (name) => page.locator(`[data-viewer-action-${name}]`);
+  await action("add").click();
+  await action("animation").selectOption("jump");
+  await expect.poll(async () => (await last()).hitboxes[0].action.steps.map(({ name }) => name)).toEqual(["jump"]);
+  expect(await last()).toEqual((await inspect()).spine.draft);
+
+  // A host that refuses keeps the sprite's edits: the preview draft is restored.
+  const kept = await last();
+  await page.evaluate((companion) => { window.__seed = companion; window.__calls = []; }, kept);
+  await showAsHost(page, () => ({ spineEdits: window.__seed,
+    onSpineEdits: async (companion) => { window.__calls.push(companion); return false; } }));
+  await page.locator(`[data-viewer-spine-part="${seeded}"]`).click(); // the refused change is reverted at once
+  await expect(page.locator("[data-viewer-spine-status]")).toHaveText("Edit not applied");
+  expect(await count()).toBe(1);
+  expect((await inspect()).spine.draft).toEqual(kept);
+  await expect(page.locator(`[data-viewer-spine-part="${seeded}"]`)).not.toBeChecked();
+
+  // The sprite's value is the truth on open: no spineEdits means the file companion, despite the retained draft.
+  await showAsHost(page, () => ({ onSpineEdits: async () => true }));
+  expect((await inspect()).spine.draft).toBeNull();
+  // Standalone (no host options) keeps today's retention and never calls a host.
+  await page.evaluate(() => { window.__calls = []; });
+  await showAsHost(page, () => ({ spineEdits: window.__seed }));
+  await showAsHost(page, () => ({}));
+  expect((await inspect()).spine.draft).toEqual(kept);
+  await page.locator(`[data-viewer-spine-part="${toggled}"]`).check();
+  expect((await inspect()).spine.draft.parts.hidden).toEqual([seeded]);
+  expect(await count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("B-052 host contract: colour seeds the tint and onColour is called once per settled change", async ({ page }) => {
+  const { errors, inspect } = await openSpine(page);
+  await showAsHost(page, () => ({ colour: "#FF0000",
+    onColour: async (hex) => { (window.__colours ??= []).push(hex); return hex !== "#0000ff"; } }));
+  const input = page.locator("[data-viewer-colour]");
+  await expect(input).toHaveValue("#ff0000");
+  expect((await inspect()).colour).toBe("#ff0000");
+  await input.fill("#00ff00");
+  await expect.poll(() => page.evaluate(() => window.__colours)).toEqual(["#00ff00"]);
+  expect((await inspect()).colour).toBe("#00ff00");
+  // Refused by the host: the preview returns to the last kept tint.
+  await input.fill("#0000ff");
+  await expect(input).toHaveValue("#00ff00");
+  expect((await inspect()).colour).toBe("#00ff00");
+  // A null seed means untinted, whatever the retained draft held.
+  await showAsHost(page, () => ({ colour: null, onColour: async () => true }));
+  await expect(input).toHaveValue("#ffffff");
+  // Standalone (no host options): the retained draft is used and nothing is called.
+  await showAsHost(page, () => ({ colour: "#123456" }));
+  await showAsHost(page, () => ({}));
+  await expect(input).toHaveValue("#123456");
+  await input.fill("#654321");
+  expect(await page.evaluate(() => window.__colours.length)).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test("B-052 host contract: an in-place Spine save calls onFileSaved so the host can clear the sprite's edits", async ({ page }) => {
+  const { errors } = await openSpine(page);
+  await showAsHost(page, () => ({ onSpineEdits: async () => true, onFileSaved: async () => { window.__fileSaved = (window.__fileSaved ?? 0) + 1; } }));
+  await page.locator("[data-viewer-spine-part]").first().uncheck();
+  const payload = await page.evaluate(async () => {
+    const data = await window.__spinalViewer.getSaveData();
+    return { id: data.id, kind: data.kind, hidden: data.companion.parts.hidden };
+  });
+  expect(payload).toMatchObject({ kind: "spine", hidden: [expect.any(String)] });
+  expect(await page.evaluate((id) => window.__spinalViewer.markSaved(id, "hash"), payload.id)).toBe(true);
+  expect(await page.evaluate(() => window.__fileSaved)).toBe(1);
+  // The saved draft stays in the preview (it now matches the file) and can be saved again.
+  expect(await page.evaluate(async () => !!(await window.__spinalViewer.getSaveData()))).toBe(true);
   expect(errors).toEqual([]);
 });

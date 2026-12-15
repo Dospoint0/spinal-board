@@ -103,11 +103,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /**
    * In:   library entry or null; optional variant ID, animation, draft key,
-   *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, and onFileSaved().
+   *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, Spine companion edits
+   *       (spineEdits) and onSpineEdits(companion|null) -> Promise<boolean>, colour ("#rrggbb"|null)
+   *       and onColour(hex) -> Promise<boolean>, and onFileSaved() (after an in-place save).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
-   * Why:  show file pixels and explicit image edits without copying scene transforms.
+   * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
-  function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits, onFileSaved } = {}) {
+  function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved } = {}) {
     previewTools.clear();
     pointerTools.reset(false);
     scene.resetStage();
@@ -126,9 +129,10 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const companionUrl = variantEntry?.companion ?? null;
     prepareBaseline(draft, "companion", companionUrl).catch(() => {});
     prepareBaseline(draft, "png", isPngAsset(character.url) ? character.url : null).catch(() => {});
-    const tint = character.variants ? previewTools.prepareColour(draft) : undefined;
+    const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
-    previewTools.show(sprite, character.url, draft, onImageEdits, !!companionUrl);
+    previewTools.show(sprite, character.url, draft,
+      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
     active = { sprite, character, variant, draft, variantEntry, onFileSaved };
@@ -191,7 +195,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
       if (!draft.companion) return null;
       const id = `save-${++saveSeq}`;
       const baseHash = await baselineHash(draft, "companion", variantEntry?.companion ?? null);
-      saves.set(id, { draft, field: "companion", character, variant, kind: "spine" });
+      saves.set(id, { draft, field: "companion", character, variant, kind: "spine", onFileSaved: active.onFileSaved });
       return { id, kind: "spine", characterId: character.id, variantId: variant,
         asset: { skel: variantEntry.skel, atlas: variantEntry.atlas,
           ...(variantEntry.companion && { companion: variantEntry.companion }) },
@@ -212,17 +216,17 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
   }
 
   /** In: payload id returned by getSaveData and the resulting file hash (or null if restored absent).
-   * Out: none; updates the draft baseline after a host save or undo.
-   * Why: future saves compare against the bytes this session wrote, not the original source. */
+   * Out: promise of whether the id was known; updates the draft baseline after an in-place save,
+   *   then calls the shown asset's onFileSaved() (PNG and Spine) so the host can clear the sprite's edits.
+   * Why: future saves compare against the bytes this session wrote, and edits now in the source file
+   *   must not stay on the sprite (PNG edits would replay twice). */
   async function markSaved(id, hash) {
     const entry = saves.get(id);
     if (!entry) return false;
     setBaseline(entry.draft, entry.field, hash);
-    if (entry.kind === "png") {
-      if (entry.onFileSaved) await entry.onFileSaved();
-      if (active?.sprite === entry.sprite) {
-        await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
-      }
+    if (entry.onFileSaved) await entry.onFileSaved();
+    if (entry.kind === "png" && active?.sprite === entry.sprite) {
+      await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
     }
     return true;
   }
