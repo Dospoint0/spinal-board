@@ -98,6 +98,18 @@ test("slotsAtPoint finds the head topmost-first and nothing off the model", asyn
   expect(drawIdx).toEqual([...drawIdx].sort((a, b) => b - a));
 });
 
+test("slotBone names the bone a slot is attached to", async ({ page }) => {
+  await bootEditor(page);
+  await loadFixture(page, "hero40");
+  const r = await page.evaluate(() => {
+    const p = window.__spineViewer.player;
+    return { head: p.slotBone("head"), expected: p.skeleton.findSlot("head").bone.data.name, unknown: p.slotBone("no-such-slot") };
+  });
+  expect(r.head).toBe("head");
+  expect(r.head).toBe(r.expected);
+  expect(r.unknown).toBeNull();
+});
+
 test("slotsInRect returns a top-first subset for part of the model and every visible slot for all of it", async ({ page }) => {
   await bootEditor(page);
   await loadFixture(page, "hero40");

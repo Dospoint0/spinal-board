@@ -1,0 +1,209 @@
+/**
+ * B-009: wallpaper click routing through `.spinal.json` companions. A click on
+ * a Spine sprite plays the companion action at that point (hitbox, else the
+ * default on artwork); a click during a running action is ignored; endIdle
+ * loops afterwards. Sprites without a companion, and actions with a looping
+ * step (pending the set-level loop decision), keep the legacy click path.
+ * Covered in the editor's Preview mode (and Edit mode gating) and an offline
+ * exported package. The live page (`wallpaper.html`) shares the exported
+ * input path (`attachWallpaperInput`) but exposes no `__lwpg` test probe.
+ *
+ * INDEX
+ *   writeLibrary    temporary hero (hitbox + default) / looper / plain library
+ *   installProbe    page helpers: models by role, stable click points, track name
+ *   readRoles       per-role { track, active } snapshot
+ *   clickAt         mouse click at a stage point on #stage-canvas
+ *   expectRouting   the shared click assertions for one page
+ */
+import { test, expect } from "playwright/test";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { importSceneSprites } from "./helpers.js";
+
+const ROOT = process.cwd();
+const TMP = join(ROOT, ".fixtures", "tmp-click-actions");
+const LIB = join(TMP, "lib");
+const EXPORTS = join(ROOT, ".fixtures", "exports");
+const CACHE = join(ROOT, ".fixtures", "cache", "4.1");
+
+const HERO = {
+  spinal: 1,
+  defaultAction: { steps: [{ type: "animation", name: "shoot", repeat: 2 }], endIdle: "run" },
+  hitboxes: [{
+    id: "h1", name: "Head", bone: "head",
+    shape: { type: "polygon", points: [-150, -150, 150, -150, 150, 150, -150, 150] },
+    action: { steps: [{ type: "animation", name: "jump" }], endIdle: "walk" },
+  }],
+};
+// PROVISIONAL: depends on set-level loop decision (looping actions keep the legacy click).
+const LOOPER = { spinal: 1, defaultAction: { steps: [{ type: "animation", name: "jump", loop: true }], endIdle: "run" } };
+
+const SPRITES = [
+  { characterId: "hero", animation: "idle", clickAnimation: "none", x: 0.2, y: 0.5, scale: 0.6 },
+  { characterId: "looper", animation: "idle", clickAnimation: "shoot", x: 0.5, y: 0.5, scale: 0.6 },
+  { characterId: "plain", animation: "idle", clickAnimation: "shoot", x: 0.8, y: 0.5, scale: 0.6 },
+];
+
+/** In: none. Out: none; writes the three-character library under LIB.
+ * Why: the cached spineboy with two companions and one without. */
+function writeLibrary() {
+  for (const stem of ["hero", "looper", "plain"]) {
+    const folder = join(LIB, stem);
+    mkdirSync(folder, { recursive: true });
+    copyFileSync(join(CACHE, "spineboy-pro.skel"), join(folder, `${stem}.skel`));
+    copyFileSync(join(CACHE, "spineboy.atlas"), join(folder, `${stem}.atlas`));
+    copyFileSync(join(CACHE, "spineboy.png"), join(folder, "spineboy.png"));
+  }
+  writeFileSync(join(LIB, "hero", "hero.spinal.json"), JSON.stringify(HERO));
+  writeFileSync(join(LIB, "looper", "looper.spinal.json"), JSON.stringify(LOOPER));
+}
+
+/** In: page (before navigation). Out: none; defines window.clickProbe.
+ * Why: editor and wallpapers expose models differently; the probe finds each
+ *   role by its companion and picks click points well inside one region. */
+async function installProbe(page) {
+  await page.addInitScript(() => {
+    const models = () => window.__spineViewer?.players ?? window.__lwpg?.stage.drawOrder() ?? [];
+    const role = (m) => (!m.companion ? "plain" : m.companion.hitboxes.length ? "hero" : "looper");
+    const size = () => { const c = document.getElementById("stage-canvas"); return [c.clientWidth, c.clientHeight]; };
+    /** Class of a stage point: only `m` under it, then which action it resolves to. */
+    const classify = (all, m, x, y, w, h) => {
+      if (!m.hitTest(x, y, w, h) || all.some((o) => o !== m && !o.hidden && o.hitTest(x, y, w, h))) return null;
+      const a = m.spineActionAtPoint(x, y, w, h);
+      if (!m.companion) return "artwork";
+      if (a && a === m.companion.hitboxes[0]?.action) return "hitbox";
+      if (a && a === m.companion.defaultAction) return "default";
+      return null;
+    };
+    window.clickProbe = {
+      ready: () => {
+        const all = models();
+        return all.length === 3 && all.every((m) => m.skeleton && m.modelRect(1, 1)) &&
+          all.filter((m) => m.companion).length === 2;
+      },
+      model: (r) => models().find((m) => role(m) === r),
+      /** Stage point of class `cls` on role `r` whose ±10 px neighbours share it, nearest the class centroid. */
+      point: (r, cls) => {
+        const all = models(), m = all.find((x) => role(x) === r), [w, h] = size();
+        const rect = m.modelRect(w, h), pts = [];
+        for (let y = rect.top; y <= rect.bottom; y += 5) {
+          for (let x = rect.left; x <= rect.right; x += 5) if (classify(all, m, x, y, w, h) === cls) pts.push([x, y]);
+        }
+        const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+        const solid = pts.filter(([x, y]) => [[10, 0], [-10, 0], [0, 10], [0, -10]]
+          .every(([dx, dy]) => classify(all, m, x + dx, y + dy, w, h) === cls));
+        solid.sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+        return solid[0] ? { x: solid[0][0], y: solid[0][1] } : null;
+      },
+      read: (r) => {
+        const m = window.clickProbe.model(r);
+        return { track: m.state.tracks[0]?.animation?.name ?? null, active: m.spineActionActive };
+      },
+    };
+  });
+}
+
+/** In: page, role. Out: { track, active } of that role's model. */
+const readRoles = (page, r) => page.evaluate((r) => window.clickProbe.read(r), r);
+
+/** In: page, stage point, optional { hold } to press without releasing.
+ * Why: the editor and both wallpapers draw on #stage-canvas at stage px. */
+async function clickAt(page, p, { hold = false } = {}) {
+  const box = await page.locator("#stage-canvas").boundingBox();
+  await page.mouse.move(box.x + p.x, box.y + p.y);
+  await page.mouse.down();
+  if (!hold) await page.mouse.up();
+}
+
+/** In: page with the three sprites loaded and the probe installed.
+ * Out: none; asserts hitbox, ignore-while-running, endIdle, default, looping fallback and plain sprite. */
+async function expectRouting(page) {
+  await expect.poll(() => page.evaluate(() => window.clickProbe?.ready() ?? false), { timeout: 40000 }).toBe(true);
+  const head = await page.evaluate(() => window.clickProbe.point("hero", "hitbox"));
+  const body = await page.evaluate(() => window.clickProbe.point("hero", "default"));
+  expect(head).not.toBeNull();
+  expect(body).not.toBeNull();
+
+  // Hitbox: plays its action; a second click (on the default region) while it runs is ignored.
+  await clickAt(page, head);
+  expect(await readRoles(page, "hero")).toEqual({ track: "jump", active: true });
+  await clickAt(page, body);
+  expect(await readRoles(page, "hero")).toEqual({ track: "jump", active: true });
+  // After the steps: endIdle loops and clicks are accepted again.
+  await expect.poll(() => readRoles(page, "hero"), { timeout: 10000 }).toEqual({ track: "walk", active: false });
+
+  // Artwork outside hitboxes: the default action, then its endIdle.
+  await clickAt(page, body);
+  expect(await readRoles(page, "hero")).toEqual({ track: "shoot", active: true });
+  await expect.poll(() => readRoles(page, "hero"), { timeout: 10000 }).toEqual({ track: "run", active: false });
+
+  // Looping companion action and a sprite without a companion: legacy hold-to-play click animation.
+  for (const r of ["looper", "plain"]) {
+    const p = await page.evaluate((r) => window.clickProbe.point(r, r === "plain" ? "artwork" : "default"), r);
+    expect(p, r).not.toBeNull();
+    await clickAt(page, p, { hold: true });
+    expect(await readRoles(page, r), r).toEqual({ track: "shoot", active: false });
+    await page.mouse.up();
+  }
+}
+
+test.beforeAll(() => {
+  rmSync(TMP, { recursive: true, force: true });
+  writeLibrary();
+});
+test.afterAll(() => rmSync(TMP, { recursive: true, force: true }));
+
+test("editor: Preview routes clicks through companions; Edit mode does not", async ({ page, request }) => {
+  await request.post("/api/content", { data: { dir: LIB } });
+  try {
+    await installProbe(page);
+    await page.goto("/");
+    await page.waitForFunction(() => window.__spineViewer?.CHARACTERS.length === 3);
+    await importSceneSprites(page, "B-009 click routing editor", SPRITES);
+    await expectRouting(page);
+
+    // Edit mode: the click selects or drags, never presses.
+    await page.locator("#edit-btn").click();
+    const head = await page.evaluate(() => window.clickProbe.point("hero", "hitbox"));
+    const before = await readRoles(page, "hero");
+    await clickAt(page, head);
+    expect(await readRoles(page, "hero")).toEqual(before);
+    await page.locator("#edit-btn").click();
+  } finally {
+    await request.post("/api/content", { data: { dir: "" } });
+  }
+});
+
+test("offline export routes clicks through companions", async ({ page, context, request }) => {
+  const name = "B-009 click routing export";
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await request.post("/api/content", { data: { dir: LIB } });
+  try {
+    await page.goto("/");
+    await page.waitForFunction(() => window.__spineViewer?.CHARACTERS.length === 3);
+    await importSceneSprites(page, name, SPRITES);
+    await expect.poll(() => page.evaluate(() => window.__spineViewer.players.filter((m) => m.companion).length)).toBe(2);
+
+    const exporting = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/export");
+    await page.locator("#export-btn").click();
+    expect((await exporting).ok()).toBe(true);
+    const root = join(EXPORTS, name);
+    try {
+      const packageUrl = new URL(`/.fixtures/exports/${encodeURIComponent(name)}/`, page.url()).href;
+      const offline = await context.newPage();
+      offline.on("pageerror", (e) => errors.push(String(e)));
+      await offline.route("**/*", (route) => (route.request().url().startsWith(packageUrl) ? route.continue() : route.abort()));
+      await installProbe(offline);
+      await offline.goto(`${packageUrl}index.html`);
+      await offline.waitForFunction(() => window.__lwpg?.ready === true, undefined, { timeout: 40000 });
+      await expectRouting(offline);
+      expect(errors).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(join(EXPORTS, `${name}.zip`), { force: true });
+    }
+  } finally {
+    await request.post("/api/content", { data: { dir: "" } });
+  }
+});

@@ -10,7 +10,8 @@ import { assetUrl } from "./asset-source.js";
  *   - persistence of the current stage (localStorage "spineViewer.stage")
  *   - persistence of the background (localStorage "spineViewer.bg" + IndexedDB)
  *   - the audio catalog + per-sprite voice-line playback
- *   - the click/hold "on_click" behaviour (press → click animation + voice)
+ *   - the click/hold "on_click" behaviour (press → companion action at the
+ *     point, else click animation + voice + bubble)
  *
  * Both entry points use this class:
  *   - the editor (src/editor/main.js) drives the UI and subscribes to the events
@@ -41,7 +42,7 @@ import { assetUrl } from "./asset-source.js";
  *     getSpriteImageEdits, setSpriteImageEdits, _pngCharacter   still-PNG edits
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
- *     pressSprite, releaseSprite              click/hold behaviour
+ *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (companion actions first)
  *     setSpineDraftParts, playSpineAction, stopSpineAction   non-persisting Spine previews
  *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
@@ -276,7 +277,8 @@ export class SceneController {
     return null;
   }
 
-  /** Topmost sprite under a canvas-relative CSS-pixel point, or null. */
+  /** In: canvas-relative CSS-pixel point. Out: topmost sprite there, or null.
+   * Why: shared click/selection lookup for the editor and wallpapers. */
   spriteAtPoint(x, y) {
     const model = this.stageRenderer.hitTest(x, y);
     return model ? this.findSpriteByModel(model) : null;
@@ -729,8 +731,19 @@ export class SceneController {
     }
   }
 
-  /** Press a sprite: play its voice line and start the click (hold) animation. */
-  pressSprite(sprite) {
+  /** In: sprite; the pressed canvas CSS-px point (x, y). Out: none.
+   * Why: a click plays the sprite's companion action at that point (B-009) and
+   *   otherwise the legacy voice + bubble + hold animation. A click while a
+   *   companion action runs on the sprite is ignored (owner, 2026-12-15).
+   * Side effects: audio, bubble, animation tracks. */
+  pressSprite(sprite, x, y) {
+    if (!sprite) return;
+    if (sprite.model.spineActionActive) return;
+    const action = this._clickAction(sprite, x, y);
+    if (action) {
+      this.playSpineAction(sprite.id, action);
+      return;
+    }
     this.playSpriteAudio(sprite);
     this.showSpriteBubble(sprite);
     const name = sprite.clickAnimation;
@@ -738,6 +751,18 @@ export class SceneController {
       this.holdingSprite = sprite;
       sprite.model.startClickAnimation(name);
     }
+  }
+
+  /** In: sprite and the pressed canvas CSS-px point (non-finite = unknown).
+   * Out: the companion action a click there plays, or null for the legacy path.
+   * Why: only a resolved, non-looping action replaces today's click behaviour. */
+  _clickAction(sprite, x, y) {
+    const model = sprite.model;
+    if (!model.companion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const action = model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
+    // PROVISIONAL: depends on set-level loop decision (Step.loop is per step in v1).
+    if (!action || action.steps.some((step) => step.loop === true)) return null;
+    return action;
   }
 
   /** In: sprite id and draft hidden slot names. Out: true if installed on loaded Spine.

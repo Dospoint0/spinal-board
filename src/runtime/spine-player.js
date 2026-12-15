@@ -17,7 +17,7 @@
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
- *     playSpineAction / stopSpineAction   finite playback preview
+ *     playSpineAction / spineActionActive / stopSpineAction   finite action playback (preview and clicks)
  *     update / _applySpinePose / setAnimation / togglePause / restart / setLoop / setSpeed   playback controls
  *     startClickAnimation / stopClickAnimation   legacy hold-to-play controls
  *     layout / layoutPinned / _placeCamera   place the body on screen
@@ -27,6 +27,7 @@
  *     spineActionAtPoint   resolve a hitbox action, then the artwork default
  *     hitTest / _pointInSkeleton   tight test of a stage / world point against visible artwork
  *     slotsAtPoint / slotsInRect   visible slot names at a stage point / overlapping a stage rect, top first
+ *     slotBone     name of the bone a slot is attached to
  *     animationParts   bones and slots an animation keys and moves (see animation-parts.js)
  *     _outlinesVisible / _slotOutline / _outlineScratch   internal: shared visibility rule and reused outline buffer
  *     _disposeModel / dispose   discard asset state and invalidate pending loads
@@ -1148,6 +1149,12 @@ export class SpineModel {
     return run.promise;
   }
 
+  /** In: none. Out: true while an action's steps are running (not its endIdle).
+   * Why: a click during a running action is ignored (owner, 2026-12-15). */
+  get spineActionActive() {
+    return this._spineAction !== null;
+  }
+
   /** In: none. Out: true if a running action was cancelled.
    * Why: a manual playback change must stop the preview before changing the main track. */
   stopSpineAction() {
@@ -1305,6 +1312,14 @@ export class SpineModel {
     const hitbox = hitboxAtPoint(companion.hitboxes, (name) => this.skeleton.findBone(name), point);
     if (hitbox) return hitbox.action ?? null;
     return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
+  }
+
+  /** In: slot name. Out: name of the bone that slot is attached to, or null
+   * (not a loaded Spine model, or unknown slot).
+   * Why: callers working with part names can place things on the part's bone. */
+  slotBone(slotName) {
+    if (this.kind !== "spine" || !this.skeleton) return null;
+    return this.skeleton.findSlot(slotName)?.bone?.data?.name ?? null;
   }
 
   /**
