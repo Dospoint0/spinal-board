@@ -71,11 +71,30 @@ const frame = (page) => page.evaluate(() => {
 });
 
 /** In: page, locator, dx (px; negative = to the left), startAt ("left" | "right" | "centre").
- * Out: promise resolved after mouse up. Why: swipes must use the real pointer path. */
-async function drag(page, locator, dx, startAt = "centre") {
+ * Out: promise resolved after the touch pointer is released.
+ * Why: only touch swipes switch panels; Playwright's mouse cannot send touch pointers. */
+async function swipe(page, locator, dx, startAt = "centre") {
   const b = await locator.boundingBox();
   const x = startAt === "left" ? b.x + 10 : startAt === "right" ? b.x + b.width - 10 : b.x + b.width / 2;
   const y = b.y + Math.min(b.height / 2, 12);
+  await page.evaluate(({ x, y, dx }) => {
+    const target = document.elementFromPoint(x, y);
+    const at = (type, cx, cy) => target.dispatchEvent(new PointerEvent(type, {
+      bubbles: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: cx, clientY: cy,
+    }));
+    at("pointerdown", x, y);
+    at("pointermove", x + dx / 2, y + 2);
+    at("pointerup", x + dx, y + 2);
+    // The swipe re-renders the list: the click lands on whatever is under the release point now.
+    document.elementFromPoint(x + dx, y + 2)?.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: x + dx, clientY: y + 2 }));
+  }, { x, y, dx });
+}
+
+/** In: page, locator, dx (px). Out: promise resolved after mouse up.
+ * Why: checks that a mouse drag does not switch panels (touch only). */
+async function mouseDrag(page, locator, dx) {
+  const b = await locator.boundingBox();
+  const x = b.x + b.width - 10, y = b.y + Math.min(b.height / 2, 12);
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + dx / 2, y + 2);
@@ -138,47 +157,37 @@ test("indicators switch panels; each panel lists every layer and only its elemen
   expect(await frame(page)).toBeGreaterThan(500); // the Spine sprite animates: no exact count
 });
 
-test("the list swipes between panels; a swipe does not press the button it starts on", async ({ page }) => {
+test("touch swipes switch panels, mouse drags do not; a swipe does not press the button it starts on", async ({ page }) => {
   await bootEditor(page);
   const [spine, image] = await addImageSprite(page);
   const list = page.locator("#layers-list");
 
-  // Drag left = next panel, starting on an element's eye.
+  // A mouse drag never switches panels (touchscreens only, owner 2026-12-15).
+  await mouseDrag(page, list, -150);
+  await expect(tab(page, "All")).toHaveAttribute("aria-pressed", "true");
+
+  // Swipe left = next panel, starting on an element's eye; its click is swallowed.
   const eye = page.locator(`#layers-list .element-item[data-sprite-id="${spine}"] .element-eye`);
-  const b = await eye.boundingBox();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(b.x - 40, b.y + b.height / 2);
-  await page.mouse.move(b.x - 120, b.y + b.height / 2 + 2);
-  await page.mouse.up();
+  await swipe(page, eye, -120);
   await expect(tab(page, "Media")).toHaveAttribute("aria-pressed", "true");
   expect((await page.evaluate((id) => window.__spineViewer.elements.flags(id), spine)).hidden).toBe(false);
   expect(await listedSprites(page)).toEqual([image]);
 
-  await drag(page, list, -150, "right");
+  await swipe(page, list, -150, "right");
   await expect(tab(page, "Overlays")).toHaveAttribute("aria-pressed", "true");
-  await drag(page, list, -150, "right");
+  await swipe(page, list, -150, "right");
   await expect(tab(page, "Models")).toHaveAttribute("aria-pressed", "true");
-  await drag(page, list, -150, "right"); // no panel after Models
+  await swipe(page, list, -150, "right"); // no panel after Models
   await expect(tab(page, "Models")).toHaveAttribute("aria-pressed", "true");
-  // Drag right = previous panel; a short drag does nothing.
-  await drag(page, list, 150, "left");
+  // Swipe right = previous panel; a short swipe does nothing.
+  await swipe(page, list, 150, "left");
   await expect(tab(page, "Overlays")).toHaveAttribute("aria-pressed", "true");
-  await drag(page, list, 15, "left");
+  await swipe(page, list, 15, "left");
   await expect(tab(page, "Overlays")).toHaveAttribute("aria-pressed", "true");
-
-  // Touch pointers swipe too.
-  await page.evaluate(() => {
-    const list = document.querySelector("#layers-list"), r = list.getBoundingClientRect();
-    const y = r.top + 10, at = (type, x) => list.dispatchEvent(new PointerEvent(type, {
-      bubbles: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y,
-    }));
-    at("pointerdown", r.left + 20);
-    at("pointerup", r.left + 180);
-  });
+  await swipe(page, list, 150, "left");
   await expect(tab(page, "Media")).toHaveAttribute("aria-pressed", "true");
   expect(await viewOnly(page)).toEqual({ category: "media" });
-  await drag(page, list, 150, "left");
+  await swipe(page, list, 150, "left");
   await expect(tab(page, "All")).toHaveAttribute("aria-pressed", "true");
   expect(await viewOnly(page)).toBeNull();
 });
