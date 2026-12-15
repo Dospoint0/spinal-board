@@ -11,7 +11,7 @@
  *     docked layers list; aspect-ratio field inside the guides panel; read-outs follow
  *     the selection, layer, aspect, sprite count and edit mode; B-045 sound toggle (♪);
  *     B-067 top-bar overflow (no More at 1920 px; one row at 1280 px with Theme/Credits
- *     working from the menu and moving back when wide; Escape/outside click close it).
+ *     working from the menu and moving back when wide; Escape/outside click close it; Escape closes Credits first, then the menu).
  *
  * NOTES
  *   Wording in the read-outs is PLACEHOLDER (src/editor/status-strip/); the tests
@@ -280,7 +280,9 @@ test("B-067: at 1280 px the top bar is one row; overflowed controls work from th
   await expect(page.locator("#credits-dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#credits-dialog")).toBeHidden();
-  await expect(panel).toBeHidden(); // the same Escape closes the menu
+  await expect(panel).toBeVisible(); // Escape closes one thing at a time (owner 2026-12-15)
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
   await trigger.click();
   await theme.click(); // back to the first theme
   await expect(theme).toHaveText(before);

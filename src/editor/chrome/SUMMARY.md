@@ -22,6 +22,7 @@ How it works: `main.js` calls `createChrome(deps)` last, because it calls into m
 `src/runtime/` (`SceneController.relayout`), `../sfx.js` (`isSfxOn`, `setSfxOn`), localStorage keys `spinalBoard.uiTabs`, `spineViewer.panelCollapsed`, `spinalBoard.theme`, `spinalBoard.disclaimerSeen`.
 
 ## Gotchas
+- Escape closes one thing at a time (owner 2026-12-15): the Credits dialog's Escape listener (on `document`) stops propagation so `main.js` `onKeyDown` (on `window`) doesn't also close the More menu.
 - Listener order matters: `wireControls` adds the document click (popover closing) at its old spot after `layers.wireControls`; `wireStageResize` runs last in `wireEvents`; `initSiteControls` runs after `initSound` (the credits dialog adds a document keydown listener).
 - A popover's toggle button must stop its click's propagation, or the document click closes the popover it just opened.
 - B-045: the sound toggle's label is a fixed ♪ (U+266A) in the markup, which only Press Start 2P (`--font-head`) has, so `.sfx-toggle` uses that font; on/off is `aria-pressed` only, the name is `aria-label="Sound effects"`.

@@ -18,7 +18,7 @@ export const SHORTCUT_GROUPS = [
     title: "Editor",
     items: [
       { keys: "?", action: "Show or hide this list" },
-      { keys: "Esc", action: "Leave preview, close the picker or this list" },
+      { keys: "Esc", action: "Leave preview, close the picker or this list, close menu" },
       { keys: "F", action: "Preview on or off" },
       { keys: "E", action: "Edit mode on or off" },
       { keys: "A", action: "Add characters (open the picker)" },
