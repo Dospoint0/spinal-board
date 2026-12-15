@@ -5,6 +5,7 @@ How it works: the editor lazy-loads `exportBrowserWallpaper`, which gathers the 
 
 ## Public interface (other modules may call only these)
 - `exportBrowserWallpaper` (browser-export.js): ZIP Blob and download metadata, including `omittedCompanions: [{ path, reason }]`.
+- `storedZip(Map<string, Blob>) -> Promise<Blob>` (browser-export-zip.js): store-only ZIP with archive-path validation (used by the editor's edited-asset ZIP fallback).
 
 ## Files
 | File | Holds |

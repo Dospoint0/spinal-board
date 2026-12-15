@@ -9,10 +9,10 @@
  *     wireControls           connect the dialog and selected-asset button
  */
 
-/** In: the viewer factory, resolveTarget(spriteId), getActiveSprite(), dialog elements.
+/** In: the viewer factory, resolveTarget(spriteId), getActiveSprite(), saveAdapter, dialog elements.
  * Out: { openConfigurer, isOpen, wireControls }.
  * Why: a single viewer preserves drafts across openings without changing the editor scene. */
-export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, getActiveSprite, elements }) {
+export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, getActiveSprite, saveAdapter = null, elements }) {
   const { dialog, host, closeBtn, openBtn } = elements;
   let viewer = null;
   let opener = null;
@@ -26,7 +26,7 @@ export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, g
     if (!target) return;
     opener = trigger;
     dialog.showModal();
-    viewer ??= createAssetConfigurer({ host });
+    viewer ??= createAssetConfigurer({ host, saveAdapter });
     viewer.showCharacter(target.character, target.options);
   }
 

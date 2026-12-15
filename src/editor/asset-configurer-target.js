@@ -4,7 +4,7 @@
  * INDEX
  *   createConfigurerTarget       create a resolver for the editor session
  *     resolveConfigurerTarget    read the current character, variant and animation
- *     applyPngEdits              save edits to the originating sprite only
+ *     applyPngEdits / clearPngEdits   publish PNG edits or reset them after baking to file
  */
 
 /** In: the owning SceneController.
@@ -39,6 +39,7 @@ export function createConfigurerTarget(scene) {
         animation: sprite.model.currentAnimation,
         draftKey: JSON.stringify([assetKeys.get(character), variantId]),
         ...(imageEdits && { imageEdits, onImageEdits: (edits) => applyPngEdits(sprite, character, edits) }),
+        onFileSaved: () => clearPngEdits(sprite, character),
       },
     };
   }
@@ -51,6 +52,13 @@ export function createConfigurerTarget(scene) {
     if (!(await scene.setSpriteImageEdits(sprite.id, edits))) return false;
     scene.persistStage();
     return true;
+  }
+
+  /** In: captured sprite and source entry. Out: promise resolving after edits are cleared.
+   * Why: once PNG edits are baked into the source file, replaying them again would double-apply. */
+  async function clearPngEdits(sprite, character) {
+    if (sprites.get(sprite.id) !== sprite || charactersById.get(sprite.characterId) !== character) return;
+    if (await scene.setSpriteImageEdits(sprite.id, { v: 1, ops: [] })) scene.persistStage();
   }
 
   return resolveConfigurerTarget;

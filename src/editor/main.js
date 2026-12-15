@@ -44,6 +44,7 @@ import { createViewZoom } from "./view-zoom/view-zoom.js";
 import { createStageInteraction } from "./stage/stage.js";
 import { createConfigurerDialog } from "./asset-configurer-dialog.js";
 import { createConfigurerTarget } from "./asset-configurer-target.js";
+import { createAssetSaving } from "./asset-saving/asset-saving.js";
 import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
 import { createPanelModes } from "./panel-modes/panel-modes.js";
@@ -280,10 +281,17 @@ const stageInteraction = createStageInteraction({
   elements: { stageContent, stageCanvas, editToggleBtn: $("edit-btn") },
 });
 
+const assetSaving = createAssetSaving({
+  browserMode,
+  desktopBridge: window.spinalBoard,
+  getLocalLibrary: () => localLibrary,
+});
+
 const configurerDialog = createConfigurerDialog({
   createAssetConfigurer,
   resolveTarget: createConfigurerTarget(scene),
   getActiveSprite,
+  saveAdapter: assetSaving.adapter,
   elements: {
     dialog: $("asset-configurer-dialog"),
     host: $("asset-configurer-host"),
@@ -615,6 +623,7 @@ function wireEvents() {
   // Add character / Character open the picker; Reset / Reset edits.
   sprites.wireControls();
   libraryPicker.wireControls();
+  assetSaving.initialize();
   configurerDialog.wireControls();
   // Listen on window (not document) so synthetic keydown dispatches on
   // window also reach the handler (real input bubbles to both).

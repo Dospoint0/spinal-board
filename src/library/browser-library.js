@@ -110,7 +110,7 @@ export async function readFolderLibrary(record) {
     await Promise.all(pending);
   }
   await walk(record.handle, "");
-  return { name: record.name, entries };
+  return { name: record.name, handle: record.handle, entries };
 }
 
 /** Files for a saved record, whichever kind it is. */
@@ -222,5 +222,6 @@ export async function prepareBrowserLibrary(record) {
       if (variant.companion != null) variant.companion = mount(variant.companion);
     }
   }
-  return { ...result, root: record.name, assets: { get: (path) => entries.get(normalizeAssetPath(path)), paths: () => entries.keys() } };
+  return { ...result, root: record.name, handle: record.handle ?? null,
+    assets: { get: (path) => entries.get(normalizeAssetPath(path)), paths: () => entries.keys() } };
 }

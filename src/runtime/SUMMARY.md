@@ -31,6 +31,8 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
   - `imageSize() -> { width, height } | null`: pixel dimensions of the installed still image after replay, not its on-stage size.
 - `asset-source.js`: `assetUrl`, `setLocalAssetSource`, `normalizeAssetPath`; `audio.js`: `saveAudioUpload`, `deleteAudioUpload`, `listAudioUploads`
 - `png-replay.js`: `isPngAsset(url) -> boolean` checks the logical path before local URL resolution; shared by PNG replay and the configurer's tool routing.
+- `png-replay.js`: `resizeSmooth(image, w, h) -> Promise<ImageData>` is the browser's high-quality canvas resize hook used by PNG replay and file export.
+- `companion-encode.js`: `encodeCompanionBytes(draft) -> Uint8Array | null` validates and serialises a v1 companion for file writes.
 - `bubble-config.js` (no DOM; also used by `scripts/export-package.mjs`): `BUBBLE_SHAPES/THEMES/SIZES/FONTS`, `EXPORT_FONT_DIR`, `normaliseBubble`, `bubbleFontFiles`
 - `colour-match.js` (no DOM): `averageColour(rgba, w, h, rect?) -> { r, g, b } | null`, `matchLook(colour) -> { tint, grade }`; tunable `MATCH_*` constants.
 - `backdrop-adjust.js` (no DOM): `normaliseBackdropAdjust(raw) -> adjust|null`, `BACKDROP_ADJUST_DEFAULTS`; shape and ranges in its NOTES.
@@ -55,6 +57,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | `audio.js` | Voice-line catalog and uploaded audio storage |
 | `speech-bubble.js`, `bubble-config.js` | Speech-bubble drawing and its DOM-free settings |
 | `companion-format.js` / `companion-load.js` | Pure `.spinal.json` v1 decoder (untrusted input, frozen copy) / optional fetch + decode for a Spine load |
+| `companion-encode.js` | Validated v1 companion serialisation for saving |
 | `companion-hitboxes.js` / `spine-action.js` | Current-bone shape projection and lookup / finite Spine action preview on the animation clock |
 
 Depends on: `src/pixel-editing/` (normalise and apply PNG edit lists), `src/drawing/` (hitbox shapes, bone space and hit testing), vendored Spine runtimes (globals), optional Cubism runtime. Libraries: `gifuct-js` (GIF frame decoding for GIF sprites).

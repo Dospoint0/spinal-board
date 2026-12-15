@@ -13,12 +13,13 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 - At 1280 px wide the top bar wraps into two rows (design input needed: the owner-specified top bar is about 1,500 px wide at the current button sizes).
 - Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
 - B-009 playback: what an animation step's `loop` flag means if later steps or an ending idle are present, and whether repeated clicks restart or leave an ongoing action alone. Finite action authoring and explicit Play do not depend on this answer.
+- Regular-browser local server writes: the guarded writer currently serves Electron (paired with the browser folder-access/ZIP fallback for websites and regular browsers). Should a regular browser opened on the local server also get a separate explicit grant flow, or keep that writer Electron-only?
 
 All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). Deferred ideas live in `LONG_TERM_GOALS.md`.
 
 ## Ready
 
-Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-007), shared configurer (B-008/B-010), PNG scene edits (B-021), and Spine companion authoring/preview (B-009) verified; next is safe asset saving (B-022).
+Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-007), shared configurer (B-008/B-010), PNG authoring/scene edits (B-021), Spine companion authoring/preview (B-009), and safe file saving (B-022) verified. B-009 wallpaper click routing waits on the owner's loop/retrigger answer.
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
@@ -26,10 +27,10 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: authoring and preview verified; release round-trip awaits B-022 | Size: L
+Type: feature | Status: authoring, preview, and companion saving verified; wallpaper click routing awaits playback answer | Size: L
 Modules: `src/runtime/`, `src/viewer/`, `src/drawing/`, then the B-022 asset writer.
 What: Spine slot defaults, bone-local hitbox shapes and independent default/per-hitbox inline actions. A draft starts from the loaded companion and stays with the exact asset variant until the mount ends. The Play control previews finite steps without editing the owning scene. Author polygons and thick strokes (Alt smoothing); Play, drag-to-reorder, copy/paste and apply-to-all follow D5. Live2D authoring, reversing and trimming are deferred.
-Done when: authored sequences and toggles play on their intended trigger and round-trip with the asset companion; no skeleton rewrite. | Depends on: B-022 for round-trip, playback confirmation for loop/retrigger.
+Done when: authored sequences and toggles play on their intended trigger and round-trip with the asset companion; no skeleton rewrite. | Depends on: playback confirmation for loop/retrigger; B-022 is done.
 Checked 2026-12-15: standalone spineboy drawing/renaming, parts default, action edit/play/direct region click, copy/paste, apply-to-all, reorder and independent copies; embedded variant draft retention/isolation without scene writes; delayed companion settlement before editing. Full suite 237/237 including Electron and Pages.
 Placeholders: native forms, hitbox outlines, trigger picker and status wording. Loop playback semantics and repeated-click behavior await owner confirmation; wallpaper click routing and companion/file saving are not wired yet.
 
@@ -52,16 +53,6 @@ Done when: the build completes successfully and the installed editor opens and u
 Checked 2026-12-14: Windows x64 unpacked app was produced, but electron-builder failed when running its NSIS executable through Wine 11.23 (`ERR_ELECTRON_BUILDER_CANNOT_EXECUTE`), both on Wayland and under Xvfb after moving the download cache into the workspace. The installer is not verified.
 Needs: Windows runner access. | Depends on: none.
 
-### B-022: Save edited assets (companion file, folders, backups)
-From: owner answers 2026-12-14.
-Type: feature | Status: parked (writes); read path is B-030 | Size: L
-Modules: `scripts/` (file writes, backups), `src/library/` (find companion files), `src/runtime/` (read/apply), browser folder-access path, editor controls
-What: companion file `name.spinal.json` next to a skeleton holds sequences, part toggles, hitboxes and triggers (skeleton unchanged; Spine JSON rewrite later). Save to a separate remembered folder or in place with per-save undo until server shutdown. On the website, use folder access where supported and browser-private backups swept on next start; otherwise offer ZIP download.
-Done when: versioned data round-trips, the loader reads it, and both save destinations work without unintended overwrite or loss of undo history. Missing or unusable optional metadata must leave the base model loadable; companions must not add picker cards or variants.
-Needs: no read-path design. Writes require the trusted disk-writer boundary described below. | Depends on: B-020b (done).
-Next after the decision: pin the versioned decoder with tests, associate companions with the corresponding skeleton variant, and load optional metadata without changing the skeleton. Verify server, browser-folder and offline wallpaper read paths before adding writer routes.
-Writes remain parked: the unshipped server draft is in local Git stash `c0fc41a877e0770b29b5490db1faa91df6c38cc3` (not on `origin/test`; carries unrelated copy-plumbing changes too). Do not restore its routes directly: first enforce trusted editor authorization and user-granted destination, canonical path containment and exact dependencies, conflict-safe writes/undo, and private backup cleanup on shutdown. No companion write endpoints are enabled in the shipped branch.
-
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
 Type: design | Status: specified (now B-039) | Size: M
@@ -72,12 +63,24 @@ Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: 
 
 ## Done
 
+### B-022: Save edited assets (companion file, folders, backups)
+From: owner answers 2026-12-14.
+Type: feature | Status: done 2026-12-15 | Size: L
+Modules: `scripts/asset-save.mjs` + `scripts/serve.mjs`, `electron/`, `src/library/` (`spine-save-paths`, `atlas-page-names`, `content-hash`, `browser-save`), `src/runtime/companion-encode.js`, `src/editor/asset-saving/`, `src/viewer/` save controls.
+Done:
+- Companion v1 files are encoded through the validated decoder, written as `<stem>.spinal.json`, load back through the existing reader, and never become picker cards or variants. In-place Spine saves write only the companion and leave the skeleton, atlas and textures untouched.
+- Desktop writes need Electron's per-launch write token plus same-host Origin; separate folders need a native-picked grant remembered per user profile and changeable at any time. Exact Spine dependencies come from parsed atlas page headers and canonical containment checks; symlink components/targets are rejected.
+- SHA-256 baselines detect external changes (409, no partial write); conditional updates allow repeated saves only over this session's own bytes. Writes are atomic temp+rename with rollback; private backups in a 0700 mkdtemp directory (0600 files) support ordered per-save undo and are removed on undo/close/shutdown. The old B-022 stash was not restored or touched.
+- Browser static editor and standalone viewer use File System Access folder writes when available, with browser-private IndexedDB backups swept at start and best-effort on pagehide, or download a ZIP of the exact edited files when folder access is unavailable. In-place PNG file saves clear the baked scene edit list; separate-folder saves leave the source/list untouched.
+Checked: browser folder in-place/separate save+undo, copied-library and standalone ZIP fallback, token/Origin rejection, exact dependency copies, conflict detection, undo chains, symlink containment, backup modes/cleanup, and real Electron grant/in-place/undo UI tests; full suite 245/245 including Electron and the built Pages artifact.
+Placeholders: native save controls, destination labels, warning/status wording, and desktop dialog labels. Open question: whether a regular browser on the local server should also get a separate explicit writer grant (currently Electron-only).
+
 ### B-021: PNG image-editing toolset (scene edits)
 From: owner answer 2026-12-14.
 Type: feature | Status: scene editing done 2026-12-15 | Size: L
-Done: Crop → Resize (native smooth by default) → Rotate/Flip → Colour adjust → Colour key → Fill plus PNG reset in both configurer hosts. Embedded authoring appends to the originating sprite's replay list and saves it in the scene, without changing the source files, transforms, tint or sibling sprites. Standalone edits preview only. Over-budget operations leave the previous pixels and list intact. A live Character swap remembers distinct edits per source; only the current source's list is serialized.
+Done: Crop → Resize (native smooth by default) → Rotate/Flip → Colour adjust → Colour key → Fill plus PNG reset in both configurer hosts. Embedded authoring appends to the originating sprite's replay list and saves it in the scene, without changing the source files, transforms, tint or sibling sprites. Standalone edits preview only; saving edited PNGs to files uses the B-022 save controls and warning (placeholder wording). Over-budget operations leave the previous pixels and list intact. A live Character swap remembers distinct edits per source; only the current source's list is serialized.
 Checked: focused suite 39/39 (including Character swaps, over-budget rejection, same-source sibling isolation and reset); full suite 235/235 including Electron and the built Pages artifact.
-Placeholders: native forms, numeric crop/fill coordinates and edit feedback. Brush/eraser are deferred as agreed; save to file with warning still depends on B-022.
+Placeholders: native forms, numeric crop/fill coordinates, save warning/feedback. Brush/eraser are deferred as agreed; save to file is available through B-022.
 
 ### B-008/B-010: Shared asset configurer foundation
 From TODO (B-008): "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"

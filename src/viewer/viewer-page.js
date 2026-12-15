@@ -7,15 +7,25 @@
  */
 import { createAssetConfigurer } from "./asset-configurer.js";
 import { createAssetOpen } from "./asset-open.js";
+import { createStandaloneSaving } from "./standalone-save.js";
 
-const configurer = createAssetConfigurer({ host: document.getElementById("viewer") });
+let library = null;
+const saving = createStandaloneSaving({ getLibrary: () => library });
+const configurer = createAssetConfigurer({
+  host: document.getElementById("viewer"),
+  saveAdapter: saving.adapter,
+});
 createAssetOpen({
   bar: configurer.bar,
   dropTarget: configurer.element,
   // Every scan produces a new source entry: unrelated same-named files must not share drafts.
-  onOpened: (character) => configurer.showCharacter(character, { draftKey: character }),
+  onOpened: (character, opened) => {
+    library = opened;
+    configurer.showCharacter(character, { draftKey: character });
+  },
   onMessage: configurer.setMessage,
 });
+saving.initialize();
 
 window.__spinalViewer = {
   ready: true,

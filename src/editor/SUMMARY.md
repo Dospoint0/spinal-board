@@ -13,6 +13,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `main.js` | Composition root: boot order, factories, scene-event fan-out, `wireEvents`, `onKeyDown`, test hook |
 | `asset-configurer-dialog.js` | The shared viewer's editor host: modal lifecycle, both entry points, focus restore and preview unload |
 | `asset-configurer-target.js` | Resolve the source/variant, key file drafts, and publish PNG edits only to the originating sprite |
+| `asset-saving/` | Save destination adapter: trusted desktop server writer or browser folder/ZIP fallback |
 | `picker/` | Library picker, card previews, library bar, library switching, library boot steps |
 | `scenes/` | Named scenes, scene files, examples, scene list |
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |

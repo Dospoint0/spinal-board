@@ -14,6 +14,7 @@
 import { test, expect } from "playwright/test";
 import { mkdir, copyFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { execFileSync } from "node:child_process";
 import { serveStatic } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
@@ -319,6 +320,26 @@ test("standalone PNG tools edit the preview but never write the source or scene 
   await expect.poll(png).toEqual({ size: { width: 96, height: 96 }, edits: { v: 1, ops: [] } });
   expect(await storage()).toBe(before);
   expect(requests.every(([method]) => method === "GET")).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("standalone browser without folder access downloads edited assets as ZIP", async ({ page }, testInfo) => {
+  const { errors } = await openViewer(page);
+  await dropFiles(page, [{ name: "sample.png", path: resolve("tests/fixtures/media/sample.png"), type: "image/png" }]);
+  await waitLoaded(page, "image");
+  const form = page.locator('form[data-viewer-png-tool="crop"]');
+  await form.locator('[name="w"]').fill("24");
+  await form.locator('[name="h"]').fill("16");
+  await form.getByRole("button", { name: "Apply" }).click();
+  await expect(page.locator("[data-viewer-save-mode]")).toHaveValue("zip");
+  const downloading = page.waitForEvent("download");
+  await page.locator("[data-viewer-save-btn]").click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/-edited\.zip$/);
+  const zip = testInfo.outputPath("viewer-edited.zip");
+  await download.saveAs(zip);
+  const names = execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).split("\n");
+  expect(names).toContain("sample.png");
   expect(errors).toEqual([]);
 });
 
