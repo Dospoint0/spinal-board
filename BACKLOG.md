@@ -9,14 +9,17 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
-- Layers panels (B-057–B-060): entering a hidden category keeps it hidden and sets no "only" view; a layer's "only" replaces the category's while that panel is open; the current panel isn't saved (starts on All; after a scene load the category eye shows "visible"); no swipe animation or wrap-around.
-- Phase 3 interaction details (see the Phase 3 entry under Done): backdrop drag rule, auto-match and the lock, rotate-zone size.
-- Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
-- Configurer tools (B-047–B-051, simplest behaviour chosen): after a hitbox is drawn or cancelled, Draw hitboxes returns to the previous tool; a click outside the part box clears it and also picks; the box stays while panning/zooming and when switching tools; the first Escape clears the box, a second closes the editor's dialog; the animation-parts switch stays set across asset switches; touchpad pinch (Ctrl + wheel) doesn't zoom the preview; the tool buttons wrap in a narrow column (vertical layout would be a design choice).
 - The Overlays category has no sprite kinds yet (bubbles become elements in B-056); its flags are stored but affect nothing.
 - Click routing (B-009): a click on a hitbox whose action is empty plays nothing and skips the old click behaviour (voice, bubble).
 - Shortcut help (B-055): hidden together with the bottom strip (H), so "?" shows nothing then; Scenes and help popovers can be open together.
-- B-056 implementation plan (owner asked to confirm understanding before building).
+- B-065/B-066 choices: Loop is a checkbox before End idle; copy/paste and apply-to-all move steps only (each trigger keeps its Loop and End idle); a click interrupting a loop with no End idle returns to the scene animation; a refused reset reuses "Edit not applied"; standalone Reset drops the in-memory draft; right after an in-place save Reset stays enabled (harmless); a looping Play has no Stop.
+- B-067 behaviour: one Escape with Credits open from the menu closes both; the menu stays open after clicking a control in it; at narrow desktop widths Scenes itself moves into the menu (its popover opens over the menu); the Esc entry in the shortcut help doesn't mention the menu (user-facing text).
+
+### Design input needed: top bar overflow trigger and menu (B-067)
+Data available: the top-bar controls that don't fit, in the owner's order.
+Actions it must support: open/close the menu; use every moved control.
+States to cover: nothing overflowing (no trigger), some controls moved, most controls moved (≈700 px).
+Placeholder in place: yes ("More" button in the existing style, column of moved controls in the Scenes popover style; `src/editor/chrome/top-bar-overflow.js`).
 
 ### Answered 2026-12-15 (evening; DECISIONS 2026-12-15 "Loop flag format, …")
 B-009 loop flag: action-level `loop`, format v2, v1 dropped (B-065). Spine reset: pixel-styled "reset" button in the configurer menu (B-066). Top bar: overflow menu now, alternatives in LONG_TERM_GOALS (B-067). B-061 click priority and B-052 swap: keep current, alternatives tabled in LONG_TERM_GOALS. Local-server writer stays Electron-only (browser grant flow after all phases, LONG_TERM_GOALS). B-056 layout: configurer right side with collapsible menus; context-based right edit panel.
@@ -98,44 +101,14 @@ Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-00
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
-Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Next: B-063 PNG refresh after in-place save, B-062 live-page test hook, then B-056 bubbles as elements (Overlays panel). Waiting on the owner: B-009 loop flag location, Spine reset design input.
-
-### B-065: `.spinal.json` v2 — loop on the action (set), step loop removed
-From: owner decision 2026-12-15 (B-009 loop flag, Option A; "No need to continue supporting old version").
-Type: feature | Status: in-progress | Size: M
-Modules: `src/runtime/` (`companion-format.js` decoder/encoder, `scene.js` `_clickAction` and set playback), `src/viewer/` (action editor loop control), `scripts/` if it reads companions, bundled/fixture companions, tests.
-What: format version 2: Action = `{ loop, steps, endIdle }`; Step has no `loop`. v1 files are rejected with an issue code. A looping set repeats all steps and never reaches `endIdle`; clicks on a sprite whose running action is a looping set are not ignored (DECISIONS 2026-12-15). Removes the PROVISIONAL loop fallback in `_clickAction`.
-Done when: companion-format and click-actions specs cover v2 decode/encode, v1 rejection, looping set repeat and click-through; authored loop round-trips through save; full suite passes.
-Needs: nothing.
-
-### B-066: Reset a sprite's Spine edits from the configurer
-From: owner design input 2026-12-15 ("just a thematic (pixelized) "reset" button in the asset config (spine viewer) menu").
-Type: feature | Status: in-progress | Size: S
-Modules: `src/viewer/` (Spine configurer controls; path `onSpineEdits(null)`).
-Done when: the button drops the sprite's Spine edits so it uses the file again; covers no edits (disabled), edits present, reset refused; test added.
-Needs: nothing.
-
-### B-067: Top bar overflow menu at narrow widths
-From: owner design input 2026-12-15 ("overflow menu for now").
-Type: feature | Status: in-progress | Size: S
-Modules: `src/editor/chrome/`, `index.html`/`editor.html`, `style.css`.
-What: when the top bar doesn't fit on one row, buttons that don't fit move into an overflow menu instead of wrapping.
-Done when: at 1280 px the top bar is one row and every control stays reachable; editor-layout spec updated.
-Needs: nothing (exact overflow order/trigger look use existing pixel styles; details reported to the owner).
+Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Evening 2026-12-15: B-062, B-065, B-066, B-067, B-068 done; backdrop drag rule and touch-only swipe applied. Next: B-063 PNG refresh (in progress), then B-056 (plan confirmed). Waiting on the owner: remaining confirmations, B-067 trigger/menu design.
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
-Type: feature | Status: needs-clarification (owner to confirm the implementation plan, 2026-12-15) | Size: L
+Type: feature | Status: ready (plan confirmed 2026-12-15, DECISIONS; starts after B-065 frees src/runtime/ and src/viewer/) | Size: L
 Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
 Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
-
-### B-062: Test hook for the live wallpaper page
-From: found by agent (B-009).
-Type: improvement | Status: ready | Size: S
-Modules: `src/wallpaper/wallpaper.js` (`exposeReadyProbe` is only called by the export entry)
-Done when: a test clicks a companion hitbox on `wallpaper.html` and sees the action.
-Needs: nothing.
 
 ## In progress
 
@@ -149,13 +122,13 @@ Needs: nothing.
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: wallpaper click routing done 2026-12-15 for non-looping actions; looping sets wait on the set-level loop decision | Size: L
+Type: feature | Status: click routing done 2026-12-15, looping sets done with B-065 (format v2) | Size: L
 Modules: `src/runtime/`, `src/viewer/`, `src/drawing/`, then the B-022 asset writer.
 What: Spine slot defaults, bone-local hitbox shapes and independent default/per-hitbox inline actions. A draft starts from the loaded companion and stays with the exact asset variant until the mount ends. The Play control previews finite steps without editing the owning scene. Author polygons and thick strokes (Alt smoothing); Play, drag-to-reorder, copy/paste and apply-to-all follow D5. Live2D authoring, reversing and trimming are deferred.
 Done when: authored sequences and toggles play on their intended trigger and round-trip with the asset companion; no skeleton rewrite. | Depends on: playback confirmation for loop/retrigger; B-022 is done.
 Checked 2026-12-15: standalone spineboy drawing/renaming, parts default, action edit/play/direct region click, copy/paste, apply-to-all, reorder and independent copies; embedded variant draft retention/isolation without scene writes; delayed companion settlement before editing. Full suite 237/237 including Electron and Pages.
 Checked 2026-12-15 (routing): new click-actions spec (hitbox action, default action, second click ignored, endIdle after, no-companion and looping fall back, Edit mode never presses, offline export); full suite 264/264. `pressSprite(sprite, x, y)` now takes the click point from both callers.
-Placeholders: native forms, hitbox outlines, trigger picker and status wording. PROVISIONAL: `scene.js` `_clickAction` loop fallback.
+Placeholders: native forms, hitbox outlines, trigger picker and status wording. (PROVISIONAL loop fallback removed in B-065.)
 
 ## Parked
 
@@ -191,6 +164,48 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-065: `.spinal.json` v2 — loop on the action (set), step loop removed
+From: owner decision 2026-12-15 (B-009 loop flag, Option A; "No need to continue supporting old version").
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/runtime/` (`companion-format.js` decoder/encoder, `scene.js` `_clickAction` and set playback), `src/viewer/` (action editor loop control), `scripts/` if it reads companions, bundled/fixture companions, tests.
+What: format version 2: Action = `{ loop, steps, endIdle }`; Step has no `loop`. v1 files are rejected with an issue code. A looping set repeats all steps and never reaches `endIdle`; clicks on a sprite whose running action is a looping set are not ignored (DECISIONS 2026-12-15). Removes the PROVISIONAL loop fallback in `_clickAction`.
+Done when: companion-format and click-actions specs cover v2 decode/encode, v1 rejection, looping set repeat and click-through; authored loop round-trips through save; full suite passes.
+Needs: nothing.
+Checked 2026-12-15: companion-format (v2 decode/encode, v1 + step loop rejected, round trip), click-actions (loop repeats; click during a loop starts the hitbox action), viewer (Loop checkbox), asset-saving (saved file has action loop); full suite 284/284 (4 skipped). Note: scenes with v1-shaped Spine edits load without them (v1 dropped).
+
+### B-066: Reset a sprite's Spine edits from the configurer
+From: owner design input 2026-12-15 ("just a thematic (pixelized) "reset" button in the asset config (spine viewer) menu").
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/` (Spine configurer controls; path `onSpineEdits(null)`).
+Done when: the button drops the sprite's Spine edits so it uses the file again; covers no edits (disabled), edits present, reset refused; test added.
+Needs: nothing.
+Checked 2026-12-15: asset-configurer spec (disabled, refused, accepted). Button uses the global pixel button style.
+
+### B-067: Top bar overflow menu at narrow widths
+From: owner design input 2026-12-15 ("overflow menu for now").
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/editor/chrome/`, `index.html`/`editor.html`, `style.css`.
+What: when the top bar doesn't fit on one row, buttons that don't fit move into an overflow menu instead of wrapping.
+Done when: at 1280 px the top bar is one row and every control stays reachable; editor-layout spec updated.
+Needs: nothing (exact overflow order/trigger look use existing pixel styles; details reported to the owner).
+Checked 2026-12-15: editor-layout spec (no trigger at 1920; one row at 1280 with Theme, ♪, Credits in the menu and working; Escape/outside/trigger close); disclaimer spec moved to 1920 px. Placeholders: trigger and menu layout (design input above).
+
+### B-062: Test hook for the live wallpaper page
+From: found by agent (B-009).
+Type: improvement | Status: done 2026-12-15 | Size: S
+Modules: `src/wallpaper/wallpaper.js` (`exposeReadyProbe` is only called by the export entry)
+Done when: a test clicks a companion hitbox on `wallpaper.html` and sees the action.
+Needs: nothing.
+
+Checked 2026-12-15: live entry calls `exposeReadyProbe`; new click-actions test clicks a hitbox on `wallpaper.html`; full suite 282/282 (4 skipped).
+
+### B-068: Tests opened file-manager windows (Thunar)
+From: owner, 2026-12-15 ("what is opening all these thunar instances?", "a lot of thunar no such file or dir error pop-ups").
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `scripts/serve.mjs`, `playwright.config.mjs`
+What: every server export calls `/api/export/open` → `xdg-open`; test runs (three in parallel) opened Thunar windows, some for folders the tests had already deleted.
+Done when: test runs never open the file manager. Checked: `LWPG_NO_FILE_MANAGER=1` set by the Playwright config (inherited by Electron specs) skips the open; later full runs launched no `xdg-open`.
 
 ### B-064: Undo of an in-place save restores the sprite
 From: found by agent (B-063).

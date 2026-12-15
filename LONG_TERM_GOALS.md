@@ -13,7 +13,7 @@ What: tint, brightness, RGB channels, size, position and rotation for video back
 
 ## Constant on-screen size for handles at any zoom
 From: owner, 2026-12-14 (handles currently scale with the view zoom).
-What: selection-box handles, guide dots and labels keep the same on-screen size at every zoom level.
+What: selection-box handles, the rotate zone outside the corners (owner 2026-12-15: same rule as the handles), guide dots and labels keep the same on-screen size at every zoom level.
 
 ## Effects and blend modes left for later
 From: owner, 2026-12-14.
@@ -55,3 +55,7 @@ Current: edits are kept per character (swap away starts clean; swap back restore
 ## Explicit write grant for regular browsers on the local server
 From: owner, 2026-12-15 ("not until all current phases are complete").
 What: let a regular browser opened on `pnpm run serve` write files in place after an explicit grant; today the guarded writer is Electron-only.
+
+## Tabled: should the sprite lock block auto-match and tint?
+From: owner, 2026-12-15 (current behaviour correct, table for later).
+Current: auto-match colour and tint ignore the lock (it blocks move, scale, rotate, auto-size). Alternative: the lock also blocks auto-match (and possibly tint).
