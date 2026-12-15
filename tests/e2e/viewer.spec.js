@@ -232,6 +232,27 @@ test("standalone zoom and rotation operate on the preview without saving a scene
   expect(errors).toEqual([]);
 });
 
+test("standalone PNG tools edit the preview but never write the source or scene storage", async ({ page }) => {
+  const { errors, requests } = await openViewer(page);
+  const storage = () => page.evaluate(() => JSON.stringify(localStorage));
+  const before = await storage();
+  const file = { name: "sample.png", path: resolve("tests/fixtures/media/sample.png"), type: "image/png" };
+  await dropFiles(page, [file]);
+  await waitLoaded(page, "image");
+  const edit = { op: "crop", x: 0, y: 0, w: 30, h: 20 };
+  const form = page.locator('form[data-viewer-png-tool="crop"]');
+  await form.locator('[name="w"]').fill("30");
+  await form.locator('[name="h"]').fill("20");
+  await form.getByRole("button", { name: "Apply" }).click();
+  const png = () => page.evaluate(() => window.__spinalViewer.inspect().png);
+  await expect.poll(png).toEqual({ size: { width: 30, height: 20 }, edits: { v: 1, ops: [edit] } });
+  await dropFiles(page, [file]);
+  await expect.poll(png).toEqual({ size: { width: 96, height: 96 }, edits: { v: 1, ops: [] } });
+  expect(await storage()).toBe(before);
+  expect(requests.every(([method]) => method === "GET")).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test("background switches between a colour and transparent", async ({ page }) => {
   await openViewer(page);
   const stage = page.locator("[data-viewer-stage]");

@@ -3,10 +3,15 @@
  *
  * INDEX (by concern)
  *   loadImageElement / loadVideoElement   decode media or reject with typed errors
+ *   disposeTexture   internal: release a texture without blocking teardown
  *   SpineModel   load and render one Spine, Live2D or media sprite
  *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
  *                  load paths; still images may replay saved PNG edits before upload
+ *     imageSize / applyPngEdits   still-image pixel size and transactional PNG authoring
+ *     _imageLoadedStatus  internal: loaded still-image status with pixel dimensions
  *     _initStillImage   internal: initialise image texture and bounds, falling back to decoded source
+ *     _initFromImageLike / _buildImageBody   internal: install / build a single-region media body
+ *     _computeBounds / _setupGeometry   internal: setup-pose bounds and bone positions
  *     _setStatus   internal: forward one status object to onStatus
  *     _loadTextures   internal: load Spine atlas page textures
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
@@ -99,6 +104,16 @@ function loadImageElement(url) {
     img.onerror = () => reject(new RuntimeLoadError({ errorCode: "imageLoadFailed", url }));
     img.src = assetUrl(url);
   });
+}
+
+/** In: optional GL texture. Out: none; releases the texture if available.
+ * Why: a driver teardown failure must not disrupt an already installed body. */
+function disposeTexture(texture) {
+  try {
+    texture?.dispose?.();
+  } catch (err) {
+    console.warn("texture dispose failed:", err);
+  }
 }
 
 /**
@@ -203,6 +218,7 @@ export class SpineModel {
     this.live2d = null;
     /** GLTexture for kind "image"/"video" (video frames refreshed every frame). */
     this.texture = null;
+    this._pngSource = null; // logical URL and decoded original, retained for live replay
     this._clickActive = false;
     /** When true the stage keeps updating this model but neither draws nor
      *  hit-tests it. Survives reloads (owned by the scene, not the asset). */
@@ -355,7 +371,7 @@ export class SpineModel {
   /**
    * In:   logical image URL and optional normalised PNG edit list.
    * Out:  Promise resolved once loaded as kind "image" (or superseded); status
-   *       objects: loading/preparing/loaded (kind "image", loaded has url) or typed error.
+   *       objects: loading/preparing/loaded (kind "image", loaded has url and pixel size) or typed error.
    * Why:  edited pixels use the same skeleton as the original, so fit, mirror,
    *       hit-testing, tint, opacity and layers work unchanged. Edits replay
    *       (async) before the old model goes, so a superseded load changes nothing.
@@ -381,7 +397,8 @@ export class SpineModel {
       this.runtimeName = "4.1.56";
       this.kind = "image";
       this._initStillImage(img, edited);
-      this._setStatus({ code: "loaded", kind: "image", url });
+      if (isPngAsset(url)) this._pngSource = { url, original: img };
+      this._setStatus(this._imageLoadedStatus(url));
       this.onAnimationsChanged?.(this.animationNames, null);
       this.loadId++;
     } catch (err) {
@@ -396,6 +413,61 @@ export class SpineModel {
         throw err;
       }
     }
+  }
+
+  /** In: none.
+   * Out: a fresh { width, height } in rendered still-image pixels, or null.
+   * Why: PNG edit coordinates follow replayed pixels, not the fitted stage box. */
+  imageSize() {
+    if (this.kind !== "image" || !this.skeleton) return null;
+    const { width, height } = this.skeleton.data;
+    return { width, height };
+  }
+
+  /** In: the logical URL of the current still image.
+   * Out: the loaded status with the dimensions of its installed texture.
+   * Why: regular load and authoring must report the same pixel coordinates. */
+  _imageLoadedStatus(url) {
+    return { code: "loaded", kind: "image", url, ...this.imageSize() };
+  }
+
+  /** In: logical URL, normalised edits, { allowFallback, isCurrent, commit } from the scene.
+   * Out: Promise<boolean>; false leaves the installed image untouched.
+   * Why: prepare a replacement from the original without changing transforms or
+   *   disturbing the GL texture on failure. Commit the scene list before notifying listeners. */
+  async applyPngEdits(url, edits, { allowFallback, isCurrent, commit }) {
+    if (this.kind !== "image" || this._pngSource?.url !== url || !this.gl) return false;
+    const { original } = this._pngSource;
+    const token = ++this._loadToken;
+    const edited = await (edits.ops.length
+      ? replayPngEdits(original, edits, this.gl, { strictLatest: !allowFallback })
+      : null);
+    let body;
+    let usesEdited = false;
+    try {
+      if (token !== this._loadToken || !isCurrent()) return false;
+      if (edited) {
+        try {
+          body = this._buildImageBody(edited, edited.width, edited.height, true);
+          usesEdited = true;
+        } catch {
+          if (!allowFallback) return false;
+        }
+      } else if (edits.ops.length && !allowFallback) {
+        return false;
+      }
+      if (!body) body = this._buildImageBody(original, original.naturalWidth, original.naturalHeight, true);
+    } catch {
+      return false;
+    } finally {
+      if (edited && !usesEdited) edited.width = 0;
+    }
+    const previous = this.texture;
+    Object.assign(this, body);
+    disposeTexture(previous);
+    commit();
+    this._setStatus(this._imageLoadedStatus(url));
+    return true;
   }
 
   /**
@@ -601,13 +673,28 @@ export class SpineModel {
     this._uploadTexturePremultiplied(this.texture, original);
   }
 
-  /**
-   * Build a minimal single-region skeleton around an image-like source
-   * (<img> or <video>): one root bone, one slot, one region attachment.
-   * The atlas/skin JSON is generated from the source's dimensions.
-   */
+  /** In: image-like source and pixel dimensions.
+   * Out: none; installs a single-region media body and resets playback.
+   * Why: all media load paths use the same geometry, camera and state setup. */
   _initFromImageLike(source, w, h) {
+    Object.assign(this, this._buildImageBody(source, w, h));
+    this.animationNames = [];
+    this.currentAnimation = null;
+    this.playing = false;
+    this.paused = false;
+    this.camera = new this.runtime.OrthoCamera(1, 1);
+  }
+
+  /** In: image-like source, pixel dimensions, optional checked premultiplied upload.
+   * Out: a single-region media body not yet installed on the model.
+   * Why: live PNG edits must be able to fail texture allocation without disposing the old body. */
+  _buildImageBody(source, w, h, checkedUpload = false) {
     const runtime = this.runtime;
+    const gl = this.gl;
+    if (checkedUpload) {
+      const max = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if (gl.isContextLost() || !w || !h || w > max || h > max) throw new Error("image-texture-unavailable");
+    }
     w = Math.max(1, Math.round(w));
     h = Math.max(1, Math.round(h));
     const atlasText = [
@@ -630,32 +717,34 @@ export class SpineModel {
       "",
     ].join("\n");
     const atlas = new runtime.TextureAtlas(atlasText);
-    const texture = new runtime.GLTexture(this.gl, source);
-    atlas.pages[0].setTexture(texture);
-    const loader = new runtime.AtlasAttachmentLoader(atlas);
-    const data = new runtime.SkeletonJson(loader).readSkeletonData(
-      JSON.stringify({
-        skeleton: { hash: "", spine: "4.1.0", width: w, height: h },
-        bones: [{ name: "root" }],
-        slots: [{ name: "img", bone: "root", attachment: "img" }],
-        // 4.1's SkeletonJson expects skins as an ARRAY of skin objects.
-        skins: [
-          { name: "default", attachments: { img: { img: { width: w, height: h, type: "region" } } } },
-        ],
-      })
-    );
-    this.atlas = atlas;
-    this.texture = texture;
-    this.skeleton = new runtime.Skeleton(data);
-    this.stateData = new runtime.AnimationStateData(data);
-    this.state = new runtime.AnimationState(this.stateData);
-    this.state.timeScale = this.speed;
-    this.animationNames = [];
-    this.currentAnimation = null;
-    this.playing = false;
-    this.paused = false;
-    this.camera = new runtime.OrthoCamera(1, 1);
-    this._computeBounds();
+    const texture = new runtime.GLTexture(gl, source);
+    try {
+      atlas.pages[0].setTexture(texture);
+      const loader = new runtime.AtlasAttachmentLoader(atlas);
+      const data = new runtime.SkeletonJson(loader).readSkeletonData(
+        JSON.stringify({
+          skeleton: { hash: "", spine: "4.1.0", width: w, height: h },
+          bones: [{ name: "root" }],
+          slots: [{ name: "img", bone: "root", attachment: "img" }],
+          // 4.1's SkeletonJson expects skins as an ARRAY of skin objects.
+          skins: [
+            { name: "default", attachments: { img: { img: { width: w, height: h, type: "region" } } } },
+          ],
+        })
+      );
+      const skeleton = new runtime.Skeleton(data);
+      const stateData = new runtime.AnimationStateData(data);
+      const state = new runtime.AnimationState(stateData);
+      state.timeScale = this.speed;
+      if (checkedUpload) {
+        this._uploadTexturePremultiplied(texture, source);
+        if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) throw new Error("image-texture-upload-failed");
+      }
+      return { atlas, texture, skeleton, stateData, state, ...this._setupGeometry(skeleton) };
+    } catch (err) {
+      disposeTexture(texture);
+      throw err;
+    }
   }
 
   /**
@@ -706,17 +795,26 @@ export class SpineModel {
     );
   }
 
+  /** In: none. Out: refreshes setup-pose bounds and bone locations.
+   * Why: camera fit and bone overlays depend on the newly loaded skeleton. */
   _computeBounds() {
-    const s = this.skeleton;
+    Object.assign(this, this._setupGeometry(this.skeleton));
+  }
+
+  /** In: skeleton. Out: its setup-pose bounds and bone locations.
+   * Why: geometry must be available before a replacement body is installed. */
+  _setupGeometry(s) {
     s.setToSetupPose();
     s.updateWorldTransform(this._physics("reset"));
     const offset = new this.runtime.Vector2();
     const size = new this.runtime.Vector2();
     s.getBounds(offset, size);
-    this.bounds = { x: offset.x, y: offset.y, w: size.x, h: size.y };
     // Setup-pose bone positions: speech bubbles that follow a bone move by
     // how far it is from here.
-    this.setupBones = new Map(s.bones.map((b) => [b.data.name, { x: b.worldX, y: b.worldY }]));
+    return {
+      bounds: { x: offset.x, y: offset.y, w: size.x, h: size.y },
+      setupBones: new Map(s.bones.map((b) => [b.data.name, { x: b.worldX, y: b.worldY }])),
+    };
   }
 
   /** Bone names of a Spine skeleton (none for media sprites). */
@@ -1188,6 +1286,7 @@ export class SpineModel {
    */
   _disposeModel() {
     this._companion = null;
+    this._pngSource = null;
     this._hiddenSlots = [];
     this._hiddenStash = [];
     if (this.videoEl) {
@@ -1219,13 +1318,7 @@ export class SpineModel {
     this.kind = "spine";
     if (this.atlas) {
       for (const page of this.atlas.pages) {
-        if (page.texture && typeof page.texture.dispose === "function") {
-          try {
-            page.texture.dispose();
-          } catch (err) {
-            console.warn("texture dispose failed:", err);
-          }
-        }
+        disposeTexture(page.texture);
       }
       this.atlas = null;
     }

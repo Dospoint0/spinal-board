@@ -6,6 +6,7 @@
  *   savedSprites      read sprite snapshots from the current scene file
  *   drawnSizes        read the drawn pixel size of each loaded sprite
  *   pickCharacter     swap the active sprite through the Character button
+ *   applyPngTool      submit native tool inputs in the shared configurer
  *   Editor tests: per-sprite replay on import/reload, invalid lists/non-PNG,
  *                 unavailable canvas replay, edits bound to the character
  *                 across Character swaps (B-028)
@@ -97,6 +98,73 @@ test("B-021: scene import and reload replay PNG edits independently from source"
   }
 });
 
+/** In: configurer dialog, D4 tool identifier and values by form field name.
+ * Out: resolves after submitting the tool.
+ * Why: author edit-list entries using the same controls as a person. */
+async function applyPngTool(dialog, id, fields) {
+  const form = dialog.locator(`form[data-viewer-png-tool="${id}"]`);
+  for (const [name, value] of Object.entries(fields)) await form.locator(`[name="${name}"]`).fill(String(value));
+  await form.getByRole("button", { name: "Apply", exact: true }).click();
+}
+
+test("B-021: configurer tools replay in edit order, persist to only their sprite, and reject an oversized result", async ({ page }) => {
+  await bootEditor(page);
+  const first = { characterId: PNG, x: 0.23, y: 0.4, rotation: 19, scale: 0.8, fw: 0.18, fh: 0.21, tint: "#647898", opacity: 0.65 };
+  const sceneId = await importSceneSprites(page, "Author PNG", [first, { characterId: PNG, x: 0.7 }]);
+  await expect.poll(() => drawnSizes(page)).toEqual([SOURCE_SIZE, SOURCE_SIZE]);
+  const rows = page.locator("#layers-list .element-item");
+  const dialog = page.locator("#asset-configurer-dialog");
+  const status = dialog.locator("[data-viewer-png-status]");
+  const crop = dialog.locator('form[data-viewer-png-tool="crop"]');
+  const readOps = async () => (await savedSprites(page))[0].imageEdits?.ops ?? [];
+  const readColour = () => page.evaluate(() => {
+    const { r, g, b, a } = window.__spineViewer.players[0].skeleton.color;
+    return [r, g, b, a];
+  });
+  const originalColour = await readColour();
+  expect(originalColour[3]).toBeCloseTo(0.65);
+
+  await rows.nth(1).locator(".element-name").click();
+  const sibling = await page.evaluate(() => window.__spineViewer.activeId);
+  await rows.first().locator(".element-edit").click();
+  await expect(crop.locator('[name="w"]')).toHaveValue("96");
+  await applyPngTool(dialog, "crop", { x: 4, y: 8, w: 48, h: 24 });
+  await expect(crop.locator('[name="w"]')).toHaveValue("48");
+  await expect(dialog.locator('form[data-viewer-png-tool="resize"] select')).toHaveValue("smooth");
+  await applyPngTool(dialog, "resize", { w: 32, h: 16 });
+  await dialog.locator('[data-viewer-png-action="rotate-right"]').click();
+  await dialog.locator('[data-viewer-png-action="flip-horizontal"]').click();
+  await applyPngTool(dialog, "colour-adjust", { brightness: "0.3", hue: "-0.2" });
+  await applyPngTool(dialog, "colour-key", { tolerance: "0.1", softness: "0.2" });
+  await applyPngTool(dialog, "fill", { x: 1, y: 2, a: 128 });
+  await expect.poll(async () => (await readOps()).map((op) => op.op))
+    .toEqual(["crop", "resize", "rotate", "flip", "adjust", "colourKey", "fill"]);
+  const ops = await readOps();
+  await expect.poll(() => drawnSizes(page)).toEqual([[16, 32], SOURCE_SIZE]);
+  expect(await readColour()).toEqual(originalColour);
+
+  await applyPngTool(dialog, "resize", { w: 4096, h: 4096 });
+  await expect(status).toHaveText("Edit not applied");
+  expect(await readOps()).toEqual(ops);
+  await expect(crop.locator('[name="w"]')).toHaveValue("16");
+  await page.locator("#asset-configurer-close").click();
+  expect(await page.evaluate(() => window.__spineViewer.activeId)).toBe(sibling);
+  let sprites = await savedSprites(page);
+  expect(sprites[0]).toMatchObject(first);
+  expect(sprites[1]).not.toHaveProperty("imageEdits");
+
+  await page.reload();
+  await page.waitForFunction((id) => window.__spineViewer?.scenes.current() === id, sceneId);
+  await expect.poll(() => drawnSizes(page)).toEqual([[16, 32], SOURCE_SIZE]);
+  await rows.first().locator(".element-edit").click();
+  await expect(crop.locator('[name="w"]')).toHaveValue("16");
+  await dialog.locator("[data-viewer-png-reset]").click();
+  await expect.poll(() => drawnSizes(page)).toEqual([SOURCE_SIZE, SOURCE_SIZE]);
+  sprites = await savedSprites(page);
+  expect(sprites[0]).toMatchObject(first);
+  expect(sprites[0]).not.toHaveProperty("imageEdits");
+});
+
 /** In: editor page with one JPEG added to the fixture manifest.
  * Out: assertions that unsupported edit inputs do not affect playback or saves.
  * Why: a JPEG uses the same image adapter as a PNG but must not accept PNG edits. */
@@ -161,8 +229,17 @@ test("B-028: Character swap neither replays nor saves PNG edits on another PNG; 
   expect((await savedSprites(page))[0].characterId).toBe(swapped);
   expect(await renderedPixels(page)).toBeGreaterThan(500);
 
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  await applyPngTool(dialog, "crop", { w: 22, h: 50 });
+  await expect.poll(() => drawnSizes(page)).toEqual([[22, 50]]);
+  await page.locator("#asset-configurer-close").click();
+
   expect(await pickCharacter(page, "sample", (id) => id === PNG)).toBe(PNG);
   await expect.poll(() => drawnSizes(page), { message: "original replays its edits again" }).toEqual([[48, 24]]);
   await expect.poll(() => savedSprites(page), { message: "original saved with its edits" })
     .toEqual([expect.objectContaining({ characterId: PNG, imageEdits })]);
+  expect(await pickCharacter(page, "img01", (id) => id === swapped)).toBe(swapped);
+  await expect.poll(() => drawnSizes(page), { message: "replacement still has its separate crop" }).toEqual([[22, 50]]);
 });

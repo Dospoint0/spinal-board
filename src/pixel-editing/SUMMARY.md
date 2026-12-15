@@ -4,7 +4,7 @@ Not responsible for: UI, pointer input, image decoding, scene storage, asset wri
 How it works: `normaliseEdits` keeps valid operations in order. `applyEdits` replays them against a source buffer and resolves to a new image plus skipped operations. The module is DOM-free: the browser runtime supplies the smooth resize hook; all other operations run here.
 
 ## Public interface (other modules may call only these)
-- `normaliseEdits(raw) -> { v: 1, ops }`; `RESIZE_METHODS`: `nearest`, `smooth`.
+- `normaliseEdits(raw) -> { v: 1, ops }`; `RESIZE_METHODS`: `nearest`, `smooth`; `MAX_SIDE`: schema dimension limit (browser replay is more restrictive).
 - `applyEdits(image, edits, { resizeSmooth }?) -> Promise<{ image, skipped }>`; the optional `resizeSmooth(image, w, h)` resolves to a same-format image of exactly `w × h` and must not mutate the input. Bad images reject with `TypeError`.
 - `image` is `{ width, height, data }` with straight-alpha RGBA bytes; `ImageData` works as input. Skipped entries carry `index`, `op`, and `reason`; `smooth` without a hook is skipped as `no-resizer`.
 

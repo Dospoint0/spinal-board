@@ -17,7 +17,7 @@ All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). De
 
 ## Ready
 
-Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage element rows (B-007) and the shared asset configurer (B-008/B-010) are integrated; next is PNG tool authoring (B-021).
+Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage element rows (B-007), shared asset configurer (B-008/B-010), and PNG scene-edit authoring (B-021) verified; next is Spine action authoring (B-009).
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
@@ -54,15 +54,6 @@ Needs: nothing for the read path (B-030; inline steps decided 2026-12-14). Write
 Next after the decision: pin the versioned decoder with tests, associate companions with the corresponding skeleton variant, and load optional metadata without changing the skeleton. Verify server, browser-folder and offline wallpaper read paths before adding writer routes.
 Writes remain parked: the unshipped server draft is in local Git stash `c0fc41a877e0770b29b5490db1faa91df6c38cc3` (not on `origin/test`; carries unrelated copy-plumbing changes too). Do not restore its routes directly: first enforce trusted editor authorization and user-granted destination, canonical path containment and exact dependencies, conflict-safe writes/undo, and private backup cleanup on shutdown. No companion write endpoints are enabled in the shipped branch.
 
-### B-021: PNG image-editing toolset
-From: owner answer 2026-12-14.
-Type: feature | Status: ready after shared configurer | Size: L
-Modules: `src/pixel-editing/` (B-021a), `src/runtime/` (per-sprite replay), asset configurer UI
-What: crop (required), existing colour/flip tools reused, plus resize, rotate, colour adjust, eraser, brush, fill and colour key. Edits are per-sprite replayable scene settings by default, with an option (with warning) to save to file.
-Next: each accepted tool operation appends to the existing versioned list in D4 order of controls (execution remains in edit order). Embedded previews start with that sprite's list and apply only to that sprite; standalone previews do not write scene state. Keep original bytes, scene transforms and sibling instances unchanged; handle invalid or out-of-budget edits without corrupting the saved list.
-Done so far: B-021a (pure edit-list core) and B-021b (scene storage and replay in the editor and wallpapers). Smooth resize is B-029. Remaining: authoring controls, saving to file; brush/eraser skipped for now (owner 2026-12-14).
-Needs: nothing for the D4 tool order and existing replay operations. Use marked placeholders for unspecified controls. | Depends on: B-022 for saving to file
-
 ### B-006: Define guide and quick-edit sections
 From TODO: "perhaps following a restructuring and redesign of the app, we can focus on creating separate sections, akin to photo editing apps like gimp and photoshop. THere needs to be a section gor guides, perspective guides, etc. A section for quick edits to selected elements."
 Type: design | Status: specified (now B-039) | Size: M
@@ -80,6 +71,13 @@ Done when: an authored sequence/part toggle saves into the asset and plays back 
 Needs: nothing (D5 answered 2026-12-14: steps as a vertical list with drag handles; copy/paste/apply-to-all via right-click menu and Ctrl+C/V; Play button per action) | Depends on: B-022, asset configurer (B-008)
 
 ## Done
+
+### B-021: PNG image-editing toolset (scene edits)
+From: owner answer 2026-12-14.
+Type: feature | Status: scene editing done 2026-12-15 | Size: L
+Done: Crop → Resize (native smooth by default) → Rotate/Flip → Colour adjust → Colour key → Fill plus PNG reset in both configurer hosts. Embedded authoring appends to the originating sprite's replay list and saves it in the scene, without changing the source files, transforms, tint or sibling sprites. Standalone edits preview only. Over-budget operations leave the previous pixels and list intact. A live Character swap remembers distinct edits per source; only the current source's list is serialized.
+Checked: focused suite 39/39 (including Character swaps, over-budget rejection, same-source sibling isolation and reset); full suite 235/235 including Electron and the built Pages artifact.
+Placeholders: native forms, numeric crop/fill coordinates and edit feedback. Brush/eraser are deferred as agreed; save to file with warning still depends on B-022.
 
 ### B-008/B-010: Shared asset configurer foundation
 From TODO (B-008): "The main viewport serves multiple purposes, akin to blender. Primarily, it allows users to view the spine models, zooming rotating without affecting the model in the scene. But being able to colour it, crop, etc assigning hit markers for specific actions (chat bubbles/animations)"

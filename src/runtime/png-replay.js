@@ -111,13 +111,13 @@ export async function resizeSmooth(image, w, h) {
   }
 }
 
-/** In: decoded original image, normalised edit list and the stage GL context.
+/** In: decoded original image, normalised edits, stage GL, optional { strictLatest }.
  * Out: Promise of an edited canvas sized for the result, or of null to keep the
- *   original image (never rejects).
+ *   current pixels (never rejects); strictLatest rejects a skipped last op.
  * Why: replay once from straight-alpha pixels without replacing the asset or breaking
  *   a load; async because applyEdits awaits the smooth-resize hook.
  * Side effects: allocates and reads a temporary canvas only for a runnable list. */
-export async function replayPngEdits(source, edits, gl) {
+export async function replayPngEdits(source, edits, gl, { strictLatest = false } = {}) {
   const { naturalWidth: w, naturalHeight: h } = source;
   let canvas;
   let keepCanvas = false;
@@ -131,10 +131,12 @@ export async function replayPngEdits(source, edits, gl) {
     if (!ctx) return null;
     ctx.drawImage(source, 0, 0, w, h);
     const input = ctx.getImageData(0, 0, w, h);
+    if (strictLatest && ctx.isContextLost?.()) return null;
     // Drop the readback surface while the core allocates its own buffers.
     canvas.width = 0;
     const { image, skipped } = await applyEdits(input, edits, { resizeSmooth });
     if (skipped.length === edits.ops.length) return null;
+    if (strictLatest && skipped.at(-1)?.index === edits.ops.length - 1) return null;
     if (image.width > Math.min(MAX_SIDE, maxTextureSize)
       || image.height > Math.min(MAX_SIDE, maxTextureSize)
       || image.width * image.height > MAX_PIXELS) return null;

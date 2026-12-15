@@ -10,13 +10,15 @@
 import { isPngAsset } from "../runtime/png-replay.js";
 import { createAnimationSelect } from "./animation-select.js";
 import { createColourDraft } from "./colour-draft.js";
+import { createPngAuthoring } from "./png-authoring.js";
 
 /** In: tools host element and isolated preview scene.
- * Out: { prepareColour, show, clear } for the asset lifecycle.
+ * Out: { prepareColour, show, clear, inspectPng } for the asset lifecycle.
  * Why: override neither shared preview behavior nor the approved D4 section order by host. */
 export function createPreviewTools({ tools, scene }) {
   const animation = createAnimationSelect({ scene });
   const colour = createColourDraft({ scene });
+  const image = createPngAuthoring({ scene });
   const animations = toolSection("animations", "Animations", animation.element);
   const spine = [
     animations,
@@ -26,22 +28,21 @@ export function createPreviewTools({ tools, scene }) {
     toolSection("colour", "Colour", colour.element),
   ];
   const png = [
-    toolSection("crop", "Crop"),
-    toolSection("resize", "Resize"),
-    toolSection("rotate-flip", "Rotate/Flip"),
-    toolSection("colour-adjust", "Colour adjust"),
-    toolSection("colour-key", "Colour key"),
-    toolSection("fill", "Fill"),
-  ];
+    ["crop", "Crop"], ["resize", "Resize"], ["rotate-flip", "Rotate/Flip"],
+    ["colour-adjust", "Colour adjust"], ["colour-key", "Colour key"], ["fill", "Fill"],
+  ].map(([id, name]) => toolSection(id, name, image.controls[id]));
 
-  /** In: preview sprite kind and logical asset URL (before Blob resolution).
+  /** In: preview sprite, logical asset URL (before Blob resolution), optional PNG commit callback.
    * Out: none; attaches the corresponding sections in D4 order.
    * Why: PNG tools must not appear on other still image formats or animated media. */
-  function show(kind, url) {
+  function show(sprite, url, onImageEdits) {
+    const kind = sprite?.kind;
     if (kind === "spine") tools.replaceChildren(...spine);
     else if (kind === "live2d") tools.replaceChildren(animations);
-    else if (kind === "image" && isPngAsset(url)) tools.replaceChildren(...png);
-    else tools.replaceChildren();
+    else if (kind === "image" && isPngAsset(url)) {
+      tools.replaceChildren(...png, image.resetButton, image.status);
+      image.show(sprite, onImageEdits);
+    } else tools.replaceChildren();
   }
 
   /** In: none.
@@ -51,9 +52,10 @@ export function createPreviewTools({ tools, scene }) {
     tools.replaceChildren();
     animation.reset();
     colour.clear();
+    image.clear();
   }
 
-  return { prepareColour: colour.prepare, show, clear };
+  return { prepareColour: colour.prepare, show, clear, inspectPng: image.inspect };
 }
 
 /** In: stable tool ID, approved tool name, optional control element.

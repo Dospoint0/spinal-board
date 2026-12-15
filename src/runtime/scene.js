@@ -32,11 +32,13 @@ import { assetUrl } from "./asset-source.js";
  *   partNameList, withPartName    internal: clean / edit saved part-name lists
  *   savedMirrorX                  internal: saved <-> live layout x of a mirrored sprite
  *   normaliseSpriteImageEdits     internal: keep nonempty, valid edits in a detached copy
+ *   validateImageEditUpdate       internal: accept only a complete v1 update (or explicit reset)
  *   SceneController               the scene runtime (sections below)
  *     on / off / emit                         events
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
  *       spriteAtPoint                         sprite access
  *     addSprite, removeSprite, activateSprite, loadSprite   manage sprites and relay load statuses
+ *     getSpriteImageEdits, setSpriteImageEdits, _pngCharacter   still-PNG edits
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
  *     pressSprite, releaseSprite              click/hold behaviour
@@ -141,14 +143,23 @@ function normaliseSpriteImageEdits(raw) {
   return edits.ops.length ? edits : undefined;
 }
 
+/** In: raw live edit-list update.
+ * Out: a detached v1 list, or null if normalization drops any supplied operation.
+ * Why: unlike forgiving scene import, a malformed live update must not replace good edits. */
+function validateImageEditUpdate(raw) {
+  if (Array.isArray(raw) || raw?.v !== 1 || !Array.isArray(raw.ops)) return null;
+  const edits = normaliseEdits(raw);
+  return edits.ops.length === raw.ops.length ? edits : null;
+}
+
 const STAGE_KEY = "spineViewer.stage";
 const BG_KEY = "spineViewer.bg";
 const BG_DB = "spine-viewer-bg";
 const BG_DB_STORE = "images";
 const BG_DB_KEY = "current";
 
-// An in-place character swap keeps the sprite record, but its pixels use a different source.
-const imageEditsOwners = new WeakMap();
+// A sprite can swap characters in place; each list belongs to its own original source.
+const imageEditsBySprite = new WeakMap();
 
 export class SceneController {
   /**
@@ -302,7 +313,6 @@ export class SceneController {
       model,
       characterId,
       kind,
-      ...(imageEdits ? { imageEdits } : {}),
       variant:
         kind === "spine"
           ? settings && character.variants[settings.variant]
@@ -380,7 +390,7 @@ export class SceneController {
       status: null,
       settings,
     };
-    if (imageEdits) imageEditsOwners.set(sprite, characterId);
+    if (imageEdits) imageEditsBySprite.set(sprite, new Map([[characterId, imageEdits]]));
     // Edit layout (position is a fraction of the canvas). Every sprite ends
     // up with an explicit x/y/fw/fh (the stage freezes a default centred fit
     // into fractions the first time it is laid out); sprites never auto
@@ -504,7 +514,7 @@ export class SceneController {
     const kind = classifyCharacter(character);
     if (kind !== "spine") {
       if (!character?.url) return;
-      const imageEdits = imageEditsOwners.get(sprite) === sprite.characterId ? sprite.imageEdits : undefined;
+      const imageEdits = imageEditsBySprite.get(sprite)?.get(sprite.characterId);
       try {
         await loadSpriteMedia(sprite.model, kind, character.url, imageEdits);
         this.stageRenderer.resize();
@@ -525,6 +535,53 @@ export class SceneController {
     } catch {
       // player.load already surfaced the error via onStatus.
     }
+  }
+
+  /** In: sprite record, possibly absent.
+   * Out: its current still-PNG library character, or null.
+   * Why: the sprite record is reused on swaps; trust the logical asset instead of the old model. */
+  _pngCharacter(sprite) {
+    const character = sprite && this.charactersById.get(sprite.characterId);
+    return classifyCharacter(character) === "image" && isPngAsset(character.url) ? character : null;
+  }
+
+  /** In: scene sprite id.
+   * Out: a detached normalised v1 list (possibly empty) for the current PNG, else null.
+   * Why: authoring appends to the saved source-specific history without mutating it. */
+  getSpriteImageEdits(id) {
+    const sprite = this.sprites.get(id);
+    if (!this._pngCharacter(sprite)) return null;
+    return normaliseEdits(imageEditsBySprite.get(sprite)?.get(sprite.characterId));
+  }
+
+  /** In: sprite id, v1 edit list, optional { allowFallback } only for restoring imported edits.
+   * Out: Promise<boolean>; true commits pixels and history; false changes neither.
+   * Why: authoring must replay from the original rather than accumulate pixel changes.
+   * Side effects: relayouts and emits loaded on success; the caller handles persistence. */
+  async setSpriteImageEdits(id, raw, { allowFallback = false } = {}) {
+    const sprite = this.sprites.get(id);
+    const character = this._pngCharacter(sprite);
+    if (!character) return false;
+    const { characterId, model, status } = sprite;
+    const { url } = character;
+    if (status?.code !== "loaded" || status.kind !== "image" || status.url !== url) return false;
+    const edits = validateImageEditUpdate(raw);
+    if (!edits) return false;
+    return model.applyPngEdits(url, edits, {
+      allowFallback: allowFallback === true,
+      isCurrent: () => this.sprites.get(id) === sprite && sprite.model === model
+        && sprite.characterId === characterId && this._pngCharacter(sprite) === character
+        && character.url === url && sprite.status === status,
+      commit: () => {
+        let editsByCharacter = imageEditsBySprite.get(sprite);
+        if (!editsByCharacter) imageEditsBySprite.set(sprite, editsByCharacter = new Map());
+        if (edits.ops.length) editsByCharacter.set(characterId, edits);
+        else editsByCharacter.delete(characterId);
+        this.applySpriteColor(sprite);
+        this._applySpriteFlags(sprite);
+        this.relayout();
+      },
+    });
   }
 
   /* ------------------------------------------------------------------ *
@@ -1101,8 +1158,8 @@ export class SceneController {
    *       sprite's x is written in the saved form (see savedMirrorX).
    */
   serializeSprite(s) {
-    const imageEdits = imageEditsOwners.get(s) === s.characterId
-      ? normaliseSpriteImageEdits(s.imageEdits)
+    const imageEdits = this._pngCharacter(s)
+      ? normaliseSpriteImageEdits(imageEditsBySprite.get(s)?.get(s.characterId))
       : undefined;
     return {
       characterId: s.characterId,

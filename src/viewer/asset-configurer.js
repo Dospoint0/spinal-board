@@ -20,8 +20,8 @@ import { createPreviewTransform } from "./preview-transform.js";
  * In:   { host } — the element to render into (its content is kept; the
  *       configurer appends one root element that fills the host).
  * Out:  { element, bar, tools, showCharacter, setMessage, inspect, drawnPixels, dispose }.
- * Why:  both hosts must preview the same tools without editing the owning scene.
- * Side effects / errors: creates a read-only SceneController (persist: false,
+ * Why:  both hosts share an isolated preview and can opt in to scene edits explicitly.
+ * Side effects / errors: creates a non-persisting SceneController (persist: false,
  *       audioNoDb: true) so it never writes the editor's saved stage or audio.
  */
 export function createAssetConfigurer({ host }) {
@@ -66,6 +66,7 @@ export function createAssetConfigurer({ host }) {
     // PLACEHOLDER: not designed (right-hand tool area).
     const toolsEl = document.createElement("aside");
     toolsEl.dataset.viewerTools = "";
+    toolsEl.style.cssText = "overflow:auto;max-width:48%";
     row.append(stageEl, toolsEl);
     rootEl.append(barEl, row);
     // PLACEHOLDER: not designed (status line).
@@ -84,13 +85,14 @@ export function createAssetConfigurer({ host }) {
   }
 
   /**
-   * In:   library entry or null, optional variant ID, initial animation name and draft key.
+   * In:   library entry or null; optional variant ID, animation, draft key,
+   *       initial PNG edit list and onImageEdits(list) -> Promise<boolean>.
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
-   * Why:  both hosts open the source asset without copying any owning sprite edits.
+   * Why:  show file pixels and explicit image edits without copying scene transforms.
    */
-  function showCharacter(character, { variantId, animation, draftKey } = {}) {
-    scene.resetStage();
+  function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits } = {}) {
     previewTools.clear();
+    scene.resetStage();
     transform.reset();
     status.value = "";
     const variant = character ? previewVariant(character, variantId) : null;
@@ -101,8 +103,8 @@ export function createAssetConfigurer({ host }) {
       return null;
     }
     const tint = character.variants ? previewTools.prepareColour(character, variant, draftKey) : undefined;
-    const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint } });
-    previewTools.show(sprite?.kind, character.url);
+    const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
+    previewTools.show(sprite, character.url, onImageEdits);
     transform.enable(sprite != null);
     return sprite;
   }
@@ -118,7 +120,7 @@ export function createAssetConfigurer({ host }) {
 
   /**
    * In:   none.
-   * Out:  preview identity, load/playback state, transforms, colour and background.
+   * Out:  preview identity, load/playback state, transforms, colour, background and PNG state.
    * Why:  tests and diagnostics read state without reaching into the runtime.
    */
   function inspect() {
@@ -134,6 +136,7 @@ export function createAssetConfigurer({ host }) {
       zoom: (model?.layoutConfig.scale ?? 1) * 100,
       rotation: model?.rotation ?? 0,
       colour: sprite?.kind === "spine" ? sprite.tint : null,
+      png: previewTools.inspectPng(),
       background: background.value(),
     };
   }

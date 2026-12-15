@@ -19,9 +19,9 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/zoom.spec.js` | View-only stage zoom: field, Fit, Ctrl keys, Ctrl+wheel around the pointer, preview, scene reset, unchanged scene file, drag and overlay alignment at 50%/200% |
 | `e2e/bubbles.spec.js` | Speech bubbles in the editor and offline wallpaper, including layout size and placement-drag distance at 200% stage zoom |
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
-| `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js`, `e2e/png-resize.spec.js` | DOM-free edit-list tests (including resize hook); PNG replay across scene import, reload, fallback and Character swaps; native resize alpha edges, legacy methods, work budget and offline server export |
+| `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js`, `e2e/png-resize.spec.js` | DOM-free edit-list tests; real PNG tool submissions, reset and over-budget rejection; replay across import, reload and Character swaps; native resize edges and offline export |
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |
-| `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: file/folder open and drop, playback, tool order, preview transforms, background and no scene writes |
+| `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: file/folder open and drop, playback, tool order, PNG editing, preview transforms, background and no scene writes |
 | `e2e/asset-configurer.spec.js` | Embedded exact-variant preview, asset draft retention and isolation, tool order and unchanged scene state |
 | `e2e/rotation.spec.js` | Sprite rotation pixels and hit-testing, mirror composition, lock/reset, saved scenes and offline export |
 | `e2e/scene-look.spec.js` | Per-sprite Scene look effects in the runtime: colour grade, depth haze and contact shadow maths/pixels, perspective-fed haze depth, save/reload/reset, offline export |
