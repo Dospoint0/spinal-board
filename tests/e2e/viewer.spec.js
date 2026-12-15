@@ -239,9 +239,11 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("steps").focus();
   await action("steps").press("Control+v");
   await expect(action("animation")).toHaveValue("jump");
+  // Owner 2026-12-15: paste carries the action's Loop and End idle with its steps.
+  await expect(action("end-idle")).toHaveValue("idle");
   await action("animation").selectOption("walk");
   const { defaultAction, hitboxes } = (await inspection()).draft;
-  expect(defaultAction).toMatchObject({ endIdle: null, steps: [{ name: "walk" }] });
+  expect(defaultAction).toMatchObject({ loop: false, endIdle: "idle", steps: [{ name: "walk" }] });
   expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "jump" }] });
   await action("drag").click({ button: "right" });
   await action("apply-all").click();
@@ -251,14 +253,10 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("drag").nth(1).press("ArrowUp");
   expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
 
-  // B-065: loop belongs to the action (set), stays with its trigger, and a looping Play gives way.
+  // B-065: loop belongs to the action (set), and a looping Play gives way to a stage click.
   await action("loop").check();
-  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: null });
+  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: "idle" });
   expect((await inspection()).draft.hitboxes[0].action.loop).toBe(false);
-  await action("drag").first().click({ button: "right" });
-  await action("apply-all").click();
-  expect((await inspection()).draft.defaultAction.loop).toBe(true);
-  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: false, endIdle: "idle" });
   const status = page.locator("[data-viewer-spine-status]");
   await action("play").click();
   await expect(status).toHaveText("Playing");
@@ -267,6 +265,12 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   const looping = await outline.boundingBox();
   await page.mouse.click(looping.x + looping.width / 2, looping.y + looping.height / 2);
   await expect(status).toHaveText("Played");
+  // Owner 2026-12-15: apply to all copies Loop and End idle with the steps.
+  await action("trigger").selectOption("");
+  await action("drag").first().click({ button: "right" });
+  await action("apply-all").click();
+  expect((await inspection()).draft.defaultAction.loop).toBe(true);
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: true, endIdle: "idle" });
   expect(errors).toEqual([]);
 });
 
