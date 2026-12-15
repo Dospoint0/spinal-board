@@ -1,7 +1,7 @@
 # src/editor/panel-modes/
-Responsible for: which parts of the right panel show (B-039, owner D2): the appearance panel in asset or background mode, the Asset/Background switch, and the "Select an item to begin editing" message.
+Responsible for: the context-based right panel (B-039, owner D2; B-056): which panel part shows for the selection context (nothing → background + "Select an item to begin editing"; sprite → asset settings; background → background panel; bubble → PLANNED), and the Asset/Background switch.
 Not responsible for: the contents of each part (asset settings: `../inspector/`; background and volume controls: `../scene-settings/`; layers: `../layers/`), panel collapse and tabs (`../chrome/`), markup and styles (owner).
-How it works: `main.js` calls `createPanelModes(deps)` after the export controls and calls `sync()` on `activeChanged` and at boot. With no selection the background panel and the empty message show and the switch hides. A newly selected asset opens in asset mode; the switch moves between asset and background while it stays selected. Nothing here imports `main.js`.
+How it works: `main.js` calls `createPanelModes(deps)` after the export controls and calls `sync()` on `activeChanged` and at boot. `currentContext()` maps the selection (and the switch) to a key of `PANEL_CONTEXTS`; each entry names the panel to show, whether the empty message and the switch show. A newly selected asset opens in the sprite context; the switch moves between sprite and background while it stays selected. Nothing here imports `main.js`.
 
 ## Public interface (only `main.js` calls these)
 - `createPanelModes(deps)` in `panel-modes.js` -> `{ sync, setBackgroundMode, isBackgroundShown, wireControls }` (`isBackgroundShown` is handed late-bound to `../scene-settings/` for the backdrop drag)
@@ -10,14 +10,15 @@ How it works: `main.js` calls `createPanelModes(deps)` after the export controls
 ## Files
 | File | Holds |
 |---|---|
-| `panel-modes.js` | `createPanelModes`: mode state, `sync`, the switch buttons |
+| `panel-modes.js` | `PANEL_CONTEXTS` table, `createPanelModes`: context, `sync`, the switch buttons |
 
 ## Depends on
 `#appearance-mode`, `#mode-asset`, `#mode-background`, `#background-panel`, `#panel-empty`, `#panel-content` (both editor pages). No scene data, no storage.
 
 ## Gotchas
+- Adding a context: one `PANEL_CONTEXTS` line, its element in `panels`, and the branch in `currentContext()` that reaches it. `bubble` is registered (`panel: null`, PROVISIONAL) but unreachable until bubble selection exists.
 - This module is the only writer of the `hidden` class on `#panel-empty`, `#panel-content` and `#background-panel`; the inspector only refreshes values.
-- The mode is not saved; it resets to asset on every selection change.
+- The context is not saved; the switch resets to the sprite context on every selection change. Only the Background switch unlocks the backdrop drag (owner 2026-12-15); with nothing selected the background panel shows but the backdrop stays locked (`../scene-settings/` checks the selection too).
 - PLACEHOLDER: not designed: the switch (`#appearance-mode`, labels "Asset" / "Background").
 
 ## Tests

@@ -19,7 +19,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
 | `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with category panels (All/Media/Overlays/Models: indicators, swipe, category eye/lock; B-057), layer collapse/eye/lock (B-058–B-060) and element rows under each layer (type icon, select, eye, lock, edit; B-007) |
-| `panel-modes/` | Which right-panel parts show: appearance panel in asset or background mode, the empty message (B-039) |
+| `panel-modes/` | Context-based right panel: selection context (none / sprite / background; bubble planned) -> panel shown, the Asset/Background switch, the empty message (B-039, B-056) |
 | `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
 | `shortcut-help/` | Keyboard-shortcut list (data) and its "?" popover at the bottom strip's right end (B-055) |
 | `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
