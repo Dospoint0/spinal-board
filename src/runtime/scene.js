@@ -43,6 +43,7 @@ import { assetUrl } from "./asset-source.js";
  *     addSprite, removeSprite, activateSprite, loadSprite   manage sprites and relay load statuses
  *     getSpriteImageEdits, setSpriteImageEdits, _pngCharacter   still-PNG edits
  *     getSpriteSpineEdits, setSpriteSpineEdits, _applySpineEdits   per-sprite Spine edits (B-052)
+ *     replaceFileCompanion   loaded sprites of a variant act on a just-saved file (B-063)
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playSnippet            voice audio
  *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (companion actions first)
@@ -640,6 +641,27 @@ export class SceneController {
   _applySpineEdits(sprite) {
     sprite.model.setCompanionOverride(this.getSpriteSpineEdits(sprite.id));
   }
+
+  /**
+   * In:   character id, variant id, companion v1 object now in that variant's file, or null (no file).
+   * Out:  number of loaded sprites updated; 0 for an invalid companion.
+   * Why:  B-063: after an in-place save every sprite of that asset variant must act on
+   *       the new file at once, not on the companion fetched before the save.
+   * Side effects: emits settingsApplied per updated sprite; nothing is persisted (files own it).
+   */
+  replaceFileCompanion(characterId, variantId, companion) {
+    const next = companion === null ? null : normaliseSpineEdits(companion);
+    if ((companion !== null && !next) || classifyCharacter(this.charactersById.get(characterId)) !== "spine") return 0;
+    let count = 0;
+    for (const sprite of this.sprites.values()) {
+      if (sprite.characterId !== characterId || sprite.variant !== variantId) continue;
+      sprite.model.replaceFileCompanion(next);
+      this.emit("settingsApplied", sprite);
+      count++;
+    }
+    return count;
+  }
+
 
   /** In: sprite id, v1 edit list, optional { allowFallback } only for restoring imported edits.
    * Out: Promise<boolean>; true commits pixels and history; false changes neither.

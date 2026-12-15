@@ -56,7 +56,7 @@ async function heroPayload() {
   })));
 }
 
-test("static editor saves a Spine companion in place with folder access and undoes it", async ({ browserName }, testInfo) => {
+test("static editor saves a Spine companion in place with folder access, clears the sprite's Spine edits (B-052) and undoes it", async ({ browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "File System Access API is Chromium-only");
   const context = await chromium.launchPersistentContext(testInfo.outputPath("profile"), { viewport: { width: 1280, height: 800 } });
   try {
@@ -90,6 +90,17 @@ test("static editor saves a Spine companion in place with folder access and undo
   const part = dialog.locator("[data-viewer-spine-part]").first();
   const slot = await part.getAttribute("data-viewer-spine-part");
   await part.uncheck();
+  // B-052: the edit is kept on the scene sprite first; the tint is not part of the file.
+  const spriteEdits = () => page.evaluate(() => {
+    const v = window.__spineViewer, s = v.sprites()[0];
+    return { hidden: v.scene.getSpriteSpineEdits(s.id)?.parts?.hidden ?? null, tint: v.scene.sprites.get(s.id).tint };
+  });
+  await dialog.locator("[data-viewer-colour]").evaluate((node) => {
+    node.value = "#25a649";
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await expect.poll(spriteEdits).toEqual({ hidden: [slot], tint: "#25a649" });
   const mode = dialog.locator("[data-viewer-save-mode]");
   expect(await mode.locator("option").evaluateAll((options) => options.map((option) => option.value)))
     .toEqual(["inplace", "separate", "zip"]);
@@ -98,9 +109,20 @@ test("static editor saves a Spine companion in place with folder access and undo
   await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Saved");
   const saved = JSON.parse(await readOpfsText(page, "hero40", "hero40_00.spinal.json"));
   expect(saved.parts.hidden).toContain(slot);
+  // Baked into the file: the sprite's Spine edits are cleared (onFileSaved); its tint stays.
+  await expect.poll(spriteEdits).toEqual({ hidden: null, tint: "#25a649" });
+  // B-063: the stage sprite now acts on the saved file, so the part stays hidden.
+  const stageCompanion = () => page.evaluate(() => {
+    const model = window.__spineViewer.players[0];
+    return { file: model.companion?.parts.hidden ?? null, effective: model.effectiveCompanion?.parts.hidden ?? null };
+  });
+  expect(await stageCompanion()).toEqual({ file: [slot], effective: [slot] });
   await dialog.locator("[data-viewer-undo]").click();
   await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Undone");
   expect(await readOpfsText(page, "hero40", "hero40_00.spinal.json")).toBeNull();
+  // B-064: undo restores the sprite's pre-save edits and the pre-save (absent) file companion.
+  await expect.poll(spriteEdits).toEqual({ hidden: [slot], tint: "#25a649" });
+  expect(await stageCompanion()).toEqual({ file: null, effective: [slot] });
   } finally {
     await context.close();
   }

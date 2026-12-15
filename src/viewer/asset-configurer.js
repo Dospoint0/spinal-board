@@ -105,12 +105,13 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    * In:   library entry or null; optional variant ID, animation, draft key,
    *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, Spine companion edits
    *       (spineEdits) and onSpineEdits(companion|null) -> Promise<boolean>, colour ("#rrggbb"|null)
-   *       and onColour(hex) -> Promise<boolean>, and onFileSaved() (after an in-place save).
+   *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save) and
+   *       onFileUndone() (after an in-place save of this asset is undone).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
    * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
   function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
-    spineEdits, onSpineEdits, colour, onColour, onFileSaved } = {}) {
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone } = {}) {
     previewTools.clear();
     pointerTools.reset(false);
     scene.resetStage();
@@ -135,7 +136,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
       { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
-    active = { sprite, character, variant, draft, variantEntry, onFileSaved };
+    active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone };
     saveControls?.assetChanged();
     return sprite;
   }
@@ -232,11 +233,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
   }
 
   /** In: hash returned from undo for the active draft; Out: whether it updated a baseline.
-   * Why: undo restores previous bytes and must reset conflict detection to those bytes. */
+   * Why: undo restores previous bytes and must reset conflict detection to those bytes;
+   *   the host's onFileUndone() then puts back the sprite's pre-save edits (B-064).
+   * Side effects: calls the shown asset's onFileUndone() without awaiting it. */
   function setActiveBaseline(hash) {
     if (!active?.draft) return false;
     const field = active.sprite?.kind === "spine" ? "companion" : "png";
     setBaseline(active.draft, field, hash);
+    void active.onFileUndone?.();
     return true;
   }
 

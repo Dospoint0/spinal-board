@@ -1,18 +1,35 @@
 /**
- * asset-configurer-target.js: resolve the source asset behind a scene sprite.
+ * asset-configurer-target.js: resolve the source asset behind a scene sprite and
+ * keep the configurer's edits on that one sprite (B-052).
  *
  * INDEX
  *   createConfigurerTarget       create a resolver for the editor session
- *     resolveConfigurerTarget    read the current character, variant and animation
- *     applyPngEdits / clearPngEdits   publish PNG edits or reset them after baking to file
+ *     resolveConfigurerTarget    read the current character, variant, animation and the sprite's edits
+ *     isSameTarget               internal: whether a captured sprite still shows the captured asset
+ *     applyPngEdits              publish PNG edits to the originating sprite
+ *     applySpineEdits            publish a Spine companion edit to the originating sprite
+ *     applyColour                set the originating sprite's tint
+ *     clearFileEdits             drop the sprite's PNG / Spine edits once baked into the source file
+ *     restoreFileEdits           undo of an in-place save: give the sprite its pre-save edits back
+ *     savedStates                internal: per-sprite stack of pre-save states
+ *
+ * NOTES
+ *   Owner decision 2026-12-15: configurer edits are kept per sprite in the scene by default;
+ *   saving to the file or a ZIP stays optional. The draftKey stays per asset + variant, so
+ *   the source-file save baseline is shared by every sprite of that asset; the sprite's
+ *   own values (seeded through the callbacks) replace the retained draft on every open.
  */
 
-/** In: the owning SceneController.
+const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
+
+/** In: the owning SceneController; onSpriteChanged(sprite) (optional; called after a tint
+ *   change, which the runtime does not announce).
  * Out: resolveConfigurerTarget(spriteId).
  * Why: the preview gets only asset data; writes can only target the captured sprite. */
-export function createConfigurerTarget(scene) {
+export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {}) {
   const { sprites, charactersById } = scene;
   const assetKeys = new WeakMap();
+  const saveHistory = new WeakMap(); // sprite -> pre-save states, newest last (B-064)
   let nextAssetKey = 0;
 
   /** In: a scene sprite ID.
@@ -39,26 +56,94 @@ export function createConfigurerTarget(scene) {
         animation: sprite.model.currentAnimation,
         draftKey: JSON.stringify([assetKeys.get(character), variantId]),
         ...(imageEdits && { imageEdits, onImageEdits: (edits) => applyPngEdits(sprite, character, edits) }),
-        onFileSaved: () => clearPngEdits(sprite, character),
+        spineEdits: scene.getSpriteSpineEdits(spriteId) ?? null,
+        onSpineEdits: (companion) => applySpineEdits(sprite, character, companion),
+        colour: sprite.tint ?? null,
+        onColour: (hex) => applyColour(sprite, character, hex),
+        onFileSaved: () => clearFileEdits(sprite, character),
+        onFileUndone: () => restoreFileEdits(sprite, character),
       },
     };
+  }
+
+  /** In: captured sprite and source catalogue entry.
+   * Out: true while the sprite is still on the stage and still shows that entry.
+   * Why: never write to a new asset or to a sprite that replaced the captured one. */
+  function isSameTarget(sprite, character) {
+    return sprites.get(sprite.id) === sprite && charactersById.get(sprite.characterId) === character;
   }
 
   /** In: captured sprite, source catalogue entry and validated edit list.
    * Out: promise of true only when the same target accepted the edit.
    * Why: never write to a new asset or the active sibling in the scene. */
   async function applyPngEdits(sprite, character, edits) {
-    if (sprites.get(sprite.id) !== sprite || charactersById.get(sprite.characterId) !== character) return false;
+    if (!isSameTarget(sprite, character)) return false;
     if (!(await scene.setSpriteImageEdits(sprite.id, edits))) return false;
     scene.persistStage();
     return true;
   }
 
+  /** In: captured sprite, source entry, companion (v1) or null to clear.
+   * Out: promise of true only when the same target accepted the edit.
+   * Why: Spine edits live on the originating sprite (B-052); the runtime validates,
+   *   persists and announces the change (settingsApplied), so the stage updates at once. */
+  async function applySpineEdits(sprite, character, companion) {
+    if (!isSameTarget(sprite, character)) return false;
+    return !!(await scene.setSpriteSpineEdits(sprite.id, companion));
+  }
+
+  /** In: captured sprite, source entry, "#rrggbb" colour.
+   * Out: promise of true when the tint was set on the same target.
+   * Why: same public path as the inspector's tint field (sprite.tint, applySpriteColor,
+   *   persistStage); the inspector is refreshed through onSpriteChanged. */
+  async function applyColour(sprite, character, hex) {
+    if (!isSameTarget(sprite, character) || typeof hex !== "string" || !HEX_COLOUR.test(hex)) return false;
+    sprite.tint = hex.toLowerCase();
+    scene.applySpriteColor(sprite);
+    scene.persistStage();
+    onSpriteChanged(sprite);
+    return true;
+  }
+
   /** In: captured sprite and source entry. Out: promise resolving after edits are cleared.
-   * Why: once PNG edits are baked into the source file, replaying them again would double-apply. */
-  async function clearPngEdits(sprite, character) {
-    if (sprites.get(sprite.id) !== sprite || charactersById.get(sprite.characterId) !== character) return;
-    if (await scene.setSpriteImageEdits(sprite.id, { v: 1, ops: [] })) scene.persistStage();
+   * Why: once PNG or Spine edits are baked into the source file, replaying them would
+   *   double-apply (PNG) or shadow later file changes (Spine). Tint is not in the file and stays. */
+  async function clearFileEdits(sprite, character) {
+    if (!isSameTarget(sprite, character)) return;
+    const imageEdits = scene.getSpriteImageEdits(sprite.id);
+    const spineEdits = scene.getSpriteSpineEdits(sprite.id);
+    savedStates(sprite).push({ imageEdits, spineEdits, fileCompanion: sprite.model.companion ?? null });
+    if (imageEdits?.ops.length && (await scene.setSpriteImageEdits(sprite.id, { v: 1, ops: [] }))) {
+      scene.persistStage();
+    }
+    if (spineEdits) {
+      // B-063: the file now holds these edits; loaded sprites of this variant switch to it.
+      scene.replaceFileCompanion(sprite.characterId, sprite.variant, spineEdits);
+      scene.setSpriteSpineEdits(sprite.id, null);
+    }
+  }
+
+  /** In: captured sprite and source entry. Out: promise resolving after the pre-save state is back.
+   * Why: B-064: undoing an in-place save restores the old file, so the sprite gets its edits back
+   *   and loaded sprites of the variant act on the old companion again. */
+  async function restoreFileEdits(sprite, character) {
+    const previous = savedStates(sprite).pop();
+    if (!previous || !isSameTarget(sprite, character)) return;
+    if (previous.spineEdits) {
+      scene.replaceFileCompanion(sprite.characterId, sprite.variant, previous.fileCompanion);
+      scene.setSpriteSpineEdits(sprite.id, previous.spineEdits);
+    }
+    if (previous.imageEdits?.ops.length && (await scene.setSpriteImageEdits(sprite.id, previous.imageEdits))) {
+      scene.persistStage();
+    }
+  }
+
+  /** In: scene sprite. Out: its stack of pre-save states (created on first use).
+   * Why: undo steps back one in-place save at a time, matching the save history. */
+  function savedStates(sprite) {
+    let stack = saveHistory.get(sprite);
+    if (!stack) saveHistory.set(sprite, stack = []);
+    return stack;
   }
 
   return resolveConfigurerTarget;

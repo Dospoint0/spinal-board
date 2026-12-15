@@ -21,8 +21,9 @@
  * NOTES
  *   The maths is in src/guides/ (auto-size.js, depth-order.js); this file
  *   reads sprite boxes from the runtime and writes their layoutConfig.
- *   B-007 lock rule: a `sprite.locked` sprite is never resized or moved here,
- *   but still takes part in depth ordering.
+ *   B-007 lock rule: a locked sprite (`scene.isSpriteLocked`: its own, its layer's
+ *   or its category's lock) is never resized or moved here, but still takes part
+ *   in depth ordering.
  */
 import { clampCharScale, CHAR_SCALE_MAX } from "../../../guides/perspective.js";
 import { poseLabel } from "./height-text.js";
@@ -64,7 +65,7 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
    *   the box centre, so mirroring (about that centre, B-025) leaves it valid.
    * Side effects / errors: writes sprite.groundAnchor, perspInvalid, layoutConfig; may set settings.relK. */
   function applyAuto(sprite) {
-    if (!state.settings.enabled || scene.perspective !== state.settings || sprite.locked) return false;
+    if (!state.settings.enabled || scene.perspective !== state.settings || scene.isSpriteLocked(sprite)) return false;
     const settings = state.settings;
     if (!isAutoFor(sprite)) {
       sprite.perspInvalid = false;
@@ -134,7 +135,7 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
    * Why: dragging / nudging an auto-sized sprite moves its feet, then it is
    *   sized for that spot; a locked sprite keeps its anchor and layout (B-007). */
   function placeFeet(sprite, x, y) {
-    if (!isAutoFor(sprite) || sprite.locked) return;
+    if (!isAutoFor(sprite) || scene.isSpriteLocked(sprite)) return;
     sprite.groundAnchor = { ...canvasToUv(x, y, frame()), key: backdropKey() };
     applyAll({ only: sprite, persist: false });
   }
@@ -242,7 +243,7 @@ export function createAutoSizing({ scene, state, model, renderScale, getActiveSp
    * Why: controls change character scale only while auto-sizing owns it;
    *   a locked sprite shows its actual value instead (B-007). */
   function setCharScale(sprite, v, { persist = true } = {}) {
-    if (sprite.locked) {
+    if (scene.isSpriteLocked(sprite)) {
       syncScaleControl();
       return;
     }

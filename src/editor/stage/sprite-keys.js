@@ -19,7 +19,8 @@ export function createSpriteKeys(ctx, parts) {
    *   picker closed) and matched no global shortcut.
    * Out: no return value; deletes, nudges (Shift: 10 px) or resizes the active sprite.
    * Why: stage keys act on the active sprite and obey perspective sizing when active.
-   *   A locked sprite takes no nudge or resize (the key is still consumed); Delete still acts. */
+   *   A locked sprite (scene.isSpriteLocked: own, layer or category lock) takes no nudge or
+   *   resize (the key is still consumed); Delete still acts. */
   function handleSpriteKey(ev) {
     const sprite = getActiveSprite();
     if (ev.key === "Delete" || ev.key === "Backspace") {
@@ -29,7 +30,7 @@ export function createSpriteKeys(ctx, parts) {
     }
     if (!sprite) return;
     const isResizeKey = ev.key === "+" || ev.key === "=" || ev.key === "-" || ev.key === "_";
-    if (sprite.locked && (ev.key.startsWith("Arrow") || isResizeKey)) {
+    if (scene.isSpriteLocked(sprite) && (ev.key.startsWith("Arrow") || isResizeKey)) {
       ev.preventDefault(); // same default handling as an unlocked sprite, minus the edit
       return;
     }

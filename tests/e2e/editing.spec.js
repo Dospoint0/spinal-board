@@ -1,6 +1,7 @@
 /**
  * Editing, backgrounds and persistence (Playwright migration, Phase 4):
- * edit-mode drag/resize/mirror, colour math, reset-edits, saved layout in the
+ * edit-mode drag/resize/mirror, group (layer) locks blocking stage edits,
+ * colour math, reset-edits, saved layout in the
  * scene record, background colour/image/video, guides, preview, keyboard
  * delete, thumbnails, and legacy-save migration.
  */
@@ -64,6 +65,57 @@ test("edit mode: drag, resize, mirror, opacity/tint and reset-edits", async ({ p
   expect(after.scale).toBe(1);
   expect(Math.abs(after.a - 1)).toBeLessThan(0.01);
   expect(after.r).toBe(1);
+});
+
+test("group locks: a sprite on a locked layer cannot be dragged, nudged or scaled; unlocking the layer restores it", async ({ page }) => {
+  await bootEditor(page);
+  await page.click("#edit-btn");
+  await expect(page.locator(".edit-overlay")).toHaveCount(1);
+  /** In: none. Out: the active sprite's layout fractions and scale. Why: any blocked edit shows up here. */
+  const layout = () => page.evaluate(() => {
+    const { x, y, fw, fh, scale } = window.__spineViewer.player.layoutConfig;
+    return { x, y, fw, fh, scale };
+  });
+  /** In: dx, dy in page px. Out: none; a pointer drag from the sprite centre (as in the edit-mode test). */
+  const drag = (dx, dy) => page.evaluate(([dx, dy]) => {
+    const c = window.__spineViewer.activeCanvas;
+    const r = c.getBoundingClientRect();
+    const p = window.__spineViewer.activeCenter;
+    const sx = r.left + p.x, sy = r.top + p.y;
+    c.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, isPrimary: true, button: 0, buttons: 1, clientX: sx, clientY: sy }));
+    window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: sx + dx, clientY: sy + dy }));
+    window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, button: 0, buttons: 0, clientX: sx + dx, clientY: sy + dy }));
+  }, [dx, dy]);
+  const setScale = (value) => page.locator("#scale-range").evaluate((el, v) => {
+    el.value = v;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
+  const setLayerLocked = (locked) => page.evaluate((locked) => {
+    const v = window.__spineViewer;
+    return v.scene.setLayerLocked(v.sprites()[0].layer, locked);
+  }, locked);
+
+  expect(await setLayerLocked(true)).toBe(true);
+  // Only the layer is locked: the sprite's own flag stays off, the effective lock is on.
+  expect(await page.evaluate(() => {
+    const v = window.__spineViewer, s = v.sprites()[0];
+    return { own: v.elements.flags(s.id).locked, effective: v.scene.isSpriteLocked(s) };
+  })).toEqual({ own: false, effective: true });
+  const locked = await layout();
+  await drag(90, 30);
+  await page.locator("#edit-btn").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("+");
+  await setScale("2");
+  await page.waitForTimeout(150);
+  expect(await layout()).toEqual(locked);
+
+  expect(await setLayerLocked(false)).toBe(true);
+  await drag(90, 30);
+  await expect.poll(async () => (await layout()).x).toBeGreaterThan((locked.x ?? 0.5) + 0.01);
+  await setScale("2");
+  await expect.poll(async () => (await layout()).scale).toBe(2);
 });
 
 test("backgrounds: colour, image file, video; guides; preview; delete key", async ({ page }) => {

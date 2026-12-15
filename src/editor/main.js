@@ -290,7 +290,10 @@ const assetSaving = createAssetSaving({
 
 const configurerDialog = createConfigurerDialog({
   createAssetConfigurer,
-  resolveTarget: createConfigurerTarget(scene),
+  // A configurer tint (B-052) has no scene event; refresh the inspector if it shows that sprite.
+  resolveTarget: createConfigurerTarget(scene, {
+    onSpriteChanged: (sprite) => { if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive(); },
+  }),
   getActiveSprite,
   saveAdapter: assetSaving.adapter,
   elements: {

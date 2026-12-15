@@ -12,13 +12,13 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 |---|---|
 | `main.js` | Composition root: boot order, factories, scene-event fan-out, `wireEvents`, `onKeyDown`, test hook |
 | `asset-configurer-dialog.js` | The shared viewer's editor host: modal lifecycle, both entry points, focus restore and preview unload |
-| `asset-configurer-target.js` | Resolve the source/variant, key file drafts, and publish PNG edits only to the originating sprite |
+| `asset-configurer-target.js` | Resolve the source/variant, key file drafts, and keep PNG edits, Spine edits and tint on the originating sprite only (B-052) |
 | `asset-saving/` | Save destination adapter: trusted desktop server writer or browser folder/ZIP fallback |
 | `picker/` | Library picker, card previews, library bar, library switching, library boot steps |
 | `scenes/` | Named scenes, scene files, examples, scene list |
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming, speech bubbles |
-| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with element rows under each layer (select, eye, lock, edit; B-007) |
+| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with category panels (All/Media/Overlays/Models: indicators, swipe, category eye/lock; B-057), layer collapse/eye/lock (B-058–B-060) and element rows under each layer (type icon, select, eye, lock, edit; B-007) |
 | `panel-modes/` | Which right-panel parts show: appearance panel in asset or background mode, the empty message (B-039) |
 | `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
 | `shortcut-help/` | Keyboard-shortcut list (data) and its "?" popover at the bottom strip's right end (B-055) |
@@ -36,7 +36,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Depends on
 `src/viewer/` (`createAssetConfigurer` and its `showCharacter` method for the embedded preview).
-`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`; and the status objects (the `status` event and `sprite.status`), worded by `status-text.js` (B-018, B-023; native error messages pass through unchanged).
+`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `isSpriteLocked` (group locks), `get/setSpriteSpineEdits` (B-052), `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`; and the status objects (the `status` event and `sprite.status`), worded by `status-text.js` (B-018, B-023; native error messages pass through unchanged).
 
 ## Libraries used
 - `wavesurfer.js`: audio trimming (`inspector/audio-snippet-editor.js`).
@@ -53,7 +53,8 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - Sub-modules export a `createX(deps)` factory and never import `main.js` or each other; they get getters or `shared` get/set accessors for state `main.js` owns, and other sub-modules' factory results. When two need each other, the one created first gets late-bound wrappers (`() => other.fn()`). Library boot steps run before any factory and are plain exported functions.
 - Keep `wireEvents` and the boot sequence in their order: it is the listener order on `window`/`document`.
 - B-008/B-010: row Edit and Quick edit's Configure asset share one viewer in a `PLACEHOLDER: not designed` dialog. The scene stays mounted and inert; close unloads only the preview. The preview uses the current catalogue entry (including browser-library paths), never the scene sprite's transforms, flags or selection.
-- The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`.
+- B-052 (owner 2026-12-15): configurer edits (PNG edits, Spine `spineEdits`, tint) go to the originating sprite only, through `setSpriteImageEdits` / `setSpriteSpineEdits` / the inspector's tint path; siblings of the same asset are untouched. The draft key stays per asset + variant (shared save baseline); each open seeds the sprite's own values. An in-place file save clears that sprite's PNG/Spine edits, never its tint.
+- The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`. Lock checks outside `layers/` use `scene.isSpriteLocked(sprite)` (own, layer or category lock), never `sprite.locked`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, editor-layout, shortcut-help, scenes, layers, layers-elements, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
+`tests/e2e/` (editing, editor-controls, editor-layout, shortcut-help, scenes, layers, layers-elements, layers-panels, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)

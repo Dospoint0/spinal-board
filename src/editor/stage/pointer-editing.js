@@ -29,7 +29,7 @@ export function createPointerEditing(ctx, parts) {
    * Why: called from stage.js's wireControls at the old spot in wireEvents; keeps the
    *   original listener order (drag end before sprite release). In edit mode a press in
    *   a corner zone of the active sprite rotates it (before any selection); a locked
-   *   sprite (sprite.locked) is selected but no drag starts. Every position and drag
+   *   sprite (scene.isSpriteLocked: own, layer or category lock) is selected but no drag starts. Every position and drag
    *   distance is in stage px (clientToStage), whatever the view zoom. */
   function wirePointerEditing() {
     const { canvasSize, pinSprite, updateEditOverlays, updateRotateCursor, startRotate, continueRotate } = parts;
@@ -50,7 +50,7 @@ export function createPointerEditing(ctx, parts) {
 
       if (state.editMode) {
         // A locked sprite is selected (above) but never dragged or pinned.
-        if (sprite.locked) return;
+        if (scene.isSpriteLocked(sprite)) return;
         // Drag the sprite. Pin it first so it keeps its size (and gains an
         // explicit position) rather than shrinking when sprites are added.
         pinSprite(sprite);

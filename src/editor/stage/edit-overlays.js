@@ -45,7 +45,7 @@ export function createEditOverlays(ctx, parts) {
     handle.addEventListener("pointerdown", (ev) => {
       ev.stopPropagation();
       ev.preventDefault();
-      if (sprite.locked) return; // locked: the handle starts no resize
+      if (scene.isSpriteLocked(sprite)) return; // locked (own or group): the handle starts no resize
       const { w, h } = parts.canvasSize();
       const r = sprite.model.modelRect(w, h);
       if (!r) return;

@@ -16,6 +16,7 @@
  *     _loadTextures   internal: load Spine atlas page textures
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
  *     effectiveCompanion / setCompanionOverride / _applyCompanionParts
+ *     replaceFileCompanion   swap in the companion just saved to the file (B-063)
  *                  scene per-sprite edits (B-052) replacing the file companion; its default mask
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
@@ -289,6 +290,18 @@ export class SpineModel {
    */
   setCompanionOverride(companion) {
     this._companionOverride = companion ?? null;
+    if (!this._hasSpineDraftParts) this._applyCompanionParts();
+  }
+
+  /**
+   * In:   companion (a decoded, frozen v1 companion) or null.
+   * Out:  none.
+   * Why:  after an in-place save the file on disk changed; already loaded models
+   *       must act on the saved companion without reloading the skeleton (B-063).
+   */
+  replaceFileCompanion(companion) {
+    if (this.kind !== "spine" || !this.skeleton) return;
+    this._companion = companion ?? null;
     if (!this._hasSpineDraftParts) this._applyCompanionParts();
   }
 
