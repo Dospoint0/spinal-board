@@ -1,52 +1,43 @@
 # src/viewer/
-Responsible for: the shared standalone and embedded single-asset preview, Spine asset drafts, and replayable PNG edit tools.
+Responsible for: the shared standalone and embedded single-asset preview, Spine asset drafts, replayable PNG edit tools, and view-only preview navigation and part finding.
 Not responsible for: editing scenes, writing files, authorizing destinations, or owning the editor's embedding lifecycle.
-How it works: both hosts mount `createAssetConfigurer`; standalone adds file/folder/drop controls and prepares URLs through the browser library scanner. An isolated, non-persisting `SceneController` previews the requested variant. The configurer keeps Spine colour, slot defaults, hitboxes and action drafts in memory while mounted.
+How it works: both hosts mount `createAssetConfigurer`; standalone adds file/folder/drop controls. An isolated, non-persisting `SceneController` previews the requested variant. A tools field left of the stage picks one pointer tool (Interact default); the configurer keeps colour, slot defaults, hitboxes and action drafts in memory while mounted.
 
 ## Public interface (other modules may call only these)
-- `createAssetConfigurer({ host, saveAdapter? })` mounts a preview with `element`, `bar`, `tools`, `showCharacter(character|null, { variantId, animation, draftKey, imageEdits, onImageEdits } = {})`, `setMessage(text)`, `inspect()`, `drawnPixels()`, `getSaveData()`, `markSaved(id, hash)`, `setActiveBaseline(hash)` and `dispose()`. The host supplies a library entry whose URLs already resolve; a save adapter with at least one mode adds the placeholder save controls.
-- `showCharacter` uses the default variant when none is specified; a missing explicit variant does not fall back. An initial animation plays if present on that variant. Passing null unloads the preview but keeps drafts; disposing the mount ends their lifetime.
-- `draftKey` is an optional host key stable by asset and variant; the default uses library ID and exact variant. Standalone uses the fresh entry object from each successful open so same-named files from distinct opens do not share drafts.
-- An embedded PNG starts with the sprite's `imageEdits`. Each accepted operation and PNG reset call `onImageEdits(list) -> Promise<boolean>` after isolated replay. Without the callback, no scene is written.
-- `viewer-page.js` is the standalone entry. Browser diagnostics: `window.__spinalViewer` (`ready`, `inspect`, `drawnPixels`).
+- `createAssetConfigurer({ host, saveAdapter? })` -> `element`, `bar`, `tools`, `showCharacter(character|null, { variantId, animation, draftKey, imageEdits, onImageEdits, onFileSaved } = {})`, `setMessage`, `inspect()`, `drawnPixels()`, `getSaveData()`, `markSaved(id, hash)`, `setActiveBaseline(hash)`, `dispose()`. The host supplies a library entry with resolved URLs; a save adapter with modes adds the save controls.
+- `showCharacter`: default variant unless one is given (a missing explicit one does not fall back); null unloads but keeps drafts. `draftKey` defaults to library ID + exact variant. An embedded PNG starts from `imageEdits`; accepted edits call `onImageEdits(list) -> Promise<boolean>`.
+- `viewer-page.js` is the standalone entry; `window.__spinalViewer` = `{ ready, inspect, drawnPixels }`.
 
 ## Files
 | File | Holds |
 |---|---|
-| `viewer-page.js` | Mount the standalone page and connect its open controls |
-| `asset-configurer.js` | Single-asset lifecycle, exact variant selection, stage layout and status bridge |
-| `asset-open.js` | File/folder buttons and drag/drop using browser library files |
-| `animation-select.js` | Preview and switch the active animation |
-| `background-toggle.js` | Preview against transparency or a plain colour |
-| `preview-transform.js` | Zoom and rotate the preview without storing transforms |
-| `preview-tools.js` | Show only the active asset's tools in D4 order |
-| `asset-drafts.js`, `spine-draft-data.js`, `asset-baseline.js` | Mount-lifetime draft identity; validated companion edits; source SHA-256 baselines |
-| `colour-draft.js` | Preview Spine tint and retain it in memory by draft key |
-| `spine-authoring.js`, `spine-part-controls.js` | Coordinate live companion drafts; native Spine slot defaults |
-| `name-filter.js` | Placeholder search field and case-insensitive name match for the slot list and bone select |
-| `hitbox-controls.js`, `hitbox-overlay.js`, `hitbox-gesture.js` | Hitbox forms, bone-following SVG and pointer capture, bone-local saved shapes |
-| `action-steps-editor.js`, `action-step-row.js` | Inline action steps, reorder, clipboard/apply-to-all, ending idle and Play |
-| `png-authoring.js` | PNG edit-list preview, validation and optional host commit |
-| `png-tool-controls.js` | Native crop, resize, rotate/flip, colour adjust, colour key, fill and reset forms |
-| `png-export.js` | Bake an edited PNG preview into standalone PNG bytes for saving |
-| `save-controls.js` | Placeholder destination/save/undo controls bound to a host save adapter |
-| `standalone-save.js` | Standalone browser folder/ZIP save adapter |
+| `viewer-page.js`, `asset-open.js` | Standalone page mount; file/folder buttons and drop via browser library files |
+| `asset-configurer.js` | Single-asset lifecycle, exact variant selection, layout and status bridge |
+| `pointer-tools.js` | Tools field: Draw hitboxes, Select parts, Pan, Interact (exactly one active) |
+| `preview-transform.js`, `preview-navigation.js` | Zoom/rotate inputs and pan/pointer-anchored zoom maths; Pan drag and wheel gestures |
+| `preview-tools.js`, `animation-select.js`, `background-toggle.js` | Per-asset tool sections in D4 order; animation select; background |
+| `asset-drafts.js`, `spine-draft-data.js`, `asset-baseline.js` | Draft identity; validated companion edits; source SHA-256 baselines |
+| `colour-draft.js` | Spine tint preview kept by draft key |
+| `spine-authoring.js`, `spine-part-controls.js`, `name-filter.js` | Companion draft coordination and tool switching; slot list; text filter |
+| `part-finder.js`, `part-selection.js` | Combined box/animation/text part filters and picking; the click/box gesture |
+| `hitbox-controls.js`, `hitbox-overlay.js`, `hitbox-gesture.js` | Hitbox forms, bone-following SVG and capture, bone-local shapes |
+| `action-steps-editor.js`, `action-step-row.js` | Inline action steps, reorder, clipboard/apply-to-all, Play |
+| `png-authoring.js`, `png-tool-controls.js`, `png-export.js` | PNG edit lists, native forms, baked export |
+| `save-controls.js`, `standalone-save.js` | Save/undo controls for a host adapter; standalone folder/ZIP adapter |
 
 ## Depends on
-`src/runtime/` (preview, companion validation, PNG replay/classification, local asset URLs), `src/pixel-editing/` (edit-list format), `src/drawing/` (hitbox shapes and bone transforms), `src/library/` (browser selection, scanning, hashing and save writers), and `src/export/` (`storedZip` for the standalone ZIP fallback).
+`src/runtime/` (preview, part queries `slotsAtPoint`/`slotsInRect`/`animationParts`/`slotBone`, companion validation, PNG replay, asset URLs), `src/pixel-editing/`, `src/drawing/`, `src/library/`, `src/export/` (`storedZip`).
 
 ## Gotchas
-- The open controls are standalone-only: they own the document's local asset source and revoke its Blob URLs on replacement or disposal. Embedded hosts must reuse the editor's asset source.
-- A Spine asset needs its skeleton, atlas and textures selected together. A folder with several entries currently opens the first scanner result; there is no asset chooser within a folder yet.
-- `inspect()` reports `variantId`, `zoom` (percent), `rotation` (runtime-normalised degrees) and `colour` (Spine tint only). Zoom and rotation reset on asset switch or unload; they never become drafts.
-- PNG coordinates are image pixels after the previous operation, not preview-canvas pixels. `inspect().png` reports `{ size, edits }`; original PNGs are never changed by these tools.
-- `inspect().spine` reports the current validated companion and distinct draft (null until edited). Fresh drafts wait for a declared companion to settle. V1 files omit absent `defaultAction`, even though the decoded draft represents it as null.
-- Native hitbox drawing uses stage pixels, saved as bone-local polygons or strokes; hold Alt during freehand drawing for smoothing. Play or clicking a drafted region auditions the finite action in the isolated preview.
-- Action commands use a manual popover: Chromium can light-dismiss an automatic one on the same right-button release that opened it. Field editing retains its native context menu.
-- `getSaveData()` returns only explicit drafts to save: a Spine companion draft or non-empty PNG edit list, with the source file's SHA-256 baseline. `markSaved`/`setActiveBaseline` update that baseline after a host write or undo. Save UI appears only when the host provides a save adapter.
-- In-place PNG file saves clear the baked edit list in the originating scene sprite and preview; separate-folder saves leave the source and its per-sprite list untouched.
-- The slot and bone filters only hide entries: hidden slots keep their checkbox draft, and the chosen bone stays listed (and chosen) even when it does not match. Test hooks: `data-viewer-spine-parts-filter`, `data-viewer-bone-filter`.
-- PLACEHOLDER: not designed: page layout, native inputs and menus, outlines, PNG numeric crop/fill, slot/bone filter fields, and status wording. File saves and the final action click/retrigger behavior are separate from draft authoring.
+- Open controls are standalone-only (they own the local asset source and its Blob URLs). A Spine asset needs skeleton, atlas and textures together; a multi-asset folder opens the first scanner result.
+- `inspect()`: `zoom` (%), `rotation`, `centre` ({x, y} canvas fractions), `tool`, `colour`, `png` `{ size, edits }`, `spine` (validated companion, draft or null, selected trigger). Zoom, pan and the tool reset on asset switch/unload; they are never drafts.
+- Tools: only Interact auditions (click a drafted region); Draw hitboxes arms the form (the Draw button selects it) and returns to the previous tool after a shape or cancel; Pan drags; wheel zooms with any tool. A selection box takes the first Escape (document capture) so an embedding dialog stays open.
+- Filters only hide entries: hidden slots keep their draft, the chosen bone stays listed. Box ∩ animation switch (`moved` slots/bones) ∩ text. Hooks: `data-viewer-spine-parts-filter`, `data-viewer-bone-filter`, `data-viewer-animation-parts`, `data-viewer-part-box`, `data-viewer-pointer-tool`; a picked row has `aria-current="true"`.
+- PNG coordinates are image pixels after the previous op; originals never change. Hitboxes are drawn in stage px and saved bone-local; Alt smooths freehand.
+- Action menus are manual popovers (Chromium light-dismisses auto ones on the opening right-button release).
+- Fresh Spine drafts wait for a declared companion to settle; v1 files omit an absent `defaultAction`. Standalone uses each open's fresh entry as `draftKey`, so same-named files never share drafts.
+- `getSaveData()` returns only explicit drafts plus the source SHA-256 baseline; `markSaved`/`setActiveBaseline` move that baseline after a write or undo. In-place PNG saves clear the originating sprite's edit list; separate-folder saves don't.
+- PLACEHOLDER: not designed: layout, tools field, native inputs and menus, outlines (hitboxes, selection box), PNG numeric forms, filters and switch, status wording.
 
 ## Tests
-`tests/e2e/viewer.spec.js`. Set `LWPG_VIEWER_STATIC_ROOT` to the directory printed by `node scripts/build-pages.mjs` to exercise the actual Pages artifact.
+`tests/e2e/viewer.spec.js`, `tests/e2e/asset-configurer.spec.js`. Set `LWPG_VIEWER_STATIC_ROOT` to the `node scripts/build-pages.mjs` output to test the Pages artifact.

@@ -9,11 +9,12 @@
  */
 
 /**
- * In:   { scene (isolated preview SceneController) }.
+ * In:   { scene (isolated preview SceneController), onChange() (optional) }.
  * Out:  { element, reset }.
  * Why:  preview playback uses the model's own animation list and controls.
+ * Side effects / errors: calls onChange after the playing animation is listed, restored or switched.
  */
-export function createAnimationSelect({ scene }) {
+export function createAnimationSelect({ scene, onChange = () => {} }) {
   // PLACEHOLDER: not designed (browser-default label and select).
   const label = document.createElement("label");
   label.append("Animation ");
@@ -29,9 +30,13 @@ export function createAnimationSelect({ scene }) {
     // Initial playback settings are restored after the animation list event.
     if (sprite === scene.getActiveSprite() && sprite.model.currentAnimation != null) {
       select.value = sprite.model.currentAnimation;
+      onChange();
     }
   });
-  select.addEventListener("change", () => scene.getActivePlayer()?.setAnimation(select.value));
+  select.addEventListener("change", () => {
+    scene.getActivePlayer()?.setAnimation(select.value);
+    onChange();
+  });
 
   /**
    * In:   names (animation names), current (the playing name or null).
@@ -42,6 +47,7 @@ export function createAnimationSelect({ scene }) {
     select.replaceChildren(...names.map((name) => new Option(name, name)));
     if (current != null && names.includes(current)) select.value = current;
     label.hidden = !names.length;
+    onChange();
   }
 
   /**

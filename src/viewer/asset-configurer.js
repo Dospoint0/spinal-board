@@ -3,7 +3,7 @@
  *
  * INDEX
  *   createAssetConfigurer   render into a host element and return its controls
- *     buildLayout           PLACEHOLDER DOM: bar, stage with canvas, tool area
+ *     buildLayout           PLACEHOLDER DOM: bar, tools field, stage with canvas, tool area
  *     statusText            PLACEHOLDER words for a runtime load status
  *     showCharacter         preview one exact library variant or clear the stage
  *     setMessage            show a message from the host
@@ -17,6 +17,8 @@ import { isPngAsset } from "../runtime/png-replay.js";
 import { createAssetDrafts } from "./asset-drafts.js";
 import { baselineHash, prepareBaseline, setBaseline } from "./asset-baseline.js";
 import { createBackgroundToggle } from "./background-toggle.js";
+import { createPointerTools } from "./pointer-tools.js";
+import { createPreviewNavigation } from "./preview-navigation.js";
 import { createPreviewTools } from "./preview-tools.js";
 import { createPreviewTransform } from "./preview-transform.js";
 import { exportEditedPng } from "./png-export.js";
@@ -32,13 +34,15 @@ import { createSaveControls } from "./save-controls.js";
  *       audioNoDb: true) so it never writes the editor's saved stage or audio.
  */
 export function createAssetConfigurer({ host, saveAdapter = null }) {
+  const pointerTools = createPointerTools({ onChange: (next, previous) => previewTools.toolChanged(next, previous) });
   const { root, bar, stage, canvas, tools, status } = buildLayout();
   host.appendChild(root);
 
   const scene = new SceneController(canvas, stage, [], { persist: false, audioNoDb: true });
   const getDraft = createAssetDrafts();
-  const previewTools = createPreviewTools({ tools, scene, stage, canvas });
-  const transform = createPreviewTransform({ bar, scene });
+  const previewTools = createPreviewTools({ tools, scene, stage, canvas, pointerTools });
+  const transform = createPreviewTransform({ bar, scene, canvas });
+  createPreviewNavigation({ canvas, isPanning: () => pointerTools.current() === "pan", transform });
   const background = createBackgroundToggle({ bar, scene });
   let missingVariant = false;
   let active = null;
@@ -55,12 +59,13 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /**
    * In:   none.
-   * Out:  the root, bar, stage, canvas, tool area and status elements.
+   * Out:  the root, bar, stage, canvas, tool area and status elements; the tools field is placed
+   *       left of the stage.
    * Why:  the standalone plumbing uses placeholder controls; inline styles give the
    *       canvas a size (the runtime sizes WebGL from the canvas's CSS box).
    */
   function buildLayout() {
-    // PLACEHOLDER: not designed (layout only: bar on top, stage left, tools right).
+    // PLACEHOLDER: not designed (layout only: bar on top, tools field left (owner), stage, tools right).
     const rootEl = document.createElement("div");
     rootEl.dataset.viewer = "";
     rootEl.style.cssText = "display:flex;flex-direction:column;height:100%";
@@ -79,7 +84,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const toolsEl = document.createElement("aside");
     toolsEl.dataset.viewerTools = "";
     toolsEl.style.cssText = "overflow:auto;max-width:48%";
-    row.append(stageEl, toolsEl);
+    row.append(pointerTools.element, stageEl, toolsEl);
     rootEl.append(barEl, row);
     // PLACEHOLDER: not designed (status line).
     const statusEl = document.createElement("output");
@@ -104,6 +109,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    */
   function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits, onFileSaved } = {}) {
     previewTools.clear();
+    pointerTools.reset(false);
     scene.resetStage();
     transform.reset();
     status.value = "";
@@ -123,6 +129,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const tint = character.variants ? previewTools.prepareColour(draft) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
     previewTools.show(sprite, character.url, draft, onImageEdits, !!companionUrl);
+    pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
     active = { sprite, character, variant, draft, variantEntry, onFileSaved };
     saveControls?.assetChanged();
@@ -140,7 +147,8 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /**
    * In:   none.
-   * Out:  preview identity, load/playback state, transforms, colour, background and PNG state.
+   * Out:  preview identity, load/playback state, transforms (zoom, rotation, view centre),
+   *       pointer tool, colour, background and PNG state.
    * Why:  tests and diagnostics read state without reaching into the runtime.
    */
   function inspect() {
@@ -155,6 +163,8 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
       animation: model?.currentAnimation ?? null,
       zoom: (model?.layoutConfig.scale ?? 1) * 100,
       rotation: model?.rotation ?? 0,
+      centre: transform.centre(),
+      tool: pointerTools.current(),
       colour: sprite?.kind === "spine" ? sprite.tint : null,
       png: previewTools.inspectPng(),
       spine: previewTools.inspectSpine(),

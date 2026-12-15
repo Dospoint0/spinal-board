@@ -13,14 +13,14 @@ import { createColourDraft } from "./colour-draft.js";
 import { createPngAuthoring } from "./png-authoring.js";
 import { createSpineAuthoring } from "./spine-authoring.js";
 
-/** In: tools host element and isolated preview scene, stage and canvas.
- * Out: { prepareColour, show, clear, inspectPng, inspectSpine } for the asset lifecycle.
+/** In: tools host element, isolated preview scene, stage, canvas and pointer tools { current, select }.
+ * Out: { prepareColour, show, clear, inspectPng, inspectSpine, toolChanged } for the asset lifecycle.
  * Why: override neither shared preview behavior nor the approved D4 section order by host. */
-export function createPreviewTools({ tools, scene, stage, canvas }) {
-  const animation = createAnimationSelect({ scene });
+export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }) {
+  const animation = createAnimationSelect({ scene, onChange: () => authoring.animationChanged() });
   const colour = createColourDraft({ scene });
   const image = createPngAuthoring({ scene });
-  const authoring = createSpineAuthoring({ scene, stage, canvas });
+  const authoring = createSpineAuthoring({ scene, stage, canvas, pointerTools });
   const animations = toolSection("animations", "Animations", animation.element);
   const spine = [
     animations,
@@ -60,7 +60,8 @@ export function createPreviewTools({ tools, scene, stage, canvas }) {
     authoring.clear();
   }
 
-  return { prepareColour: colour.prepare, show, clear, inspectPng: image.inspect, inspectSpine: authoring.inspect };
+  return { prepareColour: colour.prepare, show, clear, inspectPng: image.inspect, inspectSpine: authoring.inspect,
+    toolChanged: authoring.toolChanged };
 }
 
 /** In: stable tool ID, approved tool name, optional control element.

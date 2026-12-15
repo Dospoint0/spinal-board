@@ -7,9 +7,12 @@
  *     selectHitbox         switch the edited trigger, including default
  *     togglePart           update one default slot visibility
  *     beginDraw / cancelDraw / commitShape   own the drawing lifecycle
+ *     endDraw / leaveDrawTool                stop drawing; return from the Draw hitboxes tool
+ *     toolChanged                            arm or stop drawing when the pointer tool changes
+ *     animationChanged                       re-apply the animation parts filter
  *     removeHitbox / renameHitbox            edit the selected trigger
  *     setAction / applyToAll / play          edit or play the chosen action
- *     previewClick                           play a hitbox/default action in the preview
+ *     previewClick                           Interact tool: play a hitbox/default action in the preview
  *     ready / refresh / syncParts / inspect reflect the current draft in the preview
  *     update               apply one companion edit and refresh the tools
  *   targetAction           read the selected or default action from a companion
@@ -17,21 +20,28 @@
 import { createActionStepsEditor } from "./action-steps-editor.js";
 import { createHitboxControls } from "./hitbox-controls.js";
 import { createHitboxOverlay, stagePoint } from "./hitbox-overlay.js";
+import { createPartFinder } from "./part-finder.js";
 import { createSpineDraftData } from "./spine-draft-data.js";
 import { createSpinePartControls } from "./spine-part-controls.js";
 
-/** In: isolated preview scene, stage and canvas.
+/** In: isolated preview scene, stage, canvas and the pointer tools { current, select }.
  * Out: one set of reusable Spine draft tools and their lifecycle functions.
  * Why: both hosts edit only the loaded asset variant's draft, not a scene or source file. */
-export function createSpineAuthoring({ scene, stage, canvas }) {
+export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   let active = null;
   let hitboxSeq = 0;
+  let returnTool = null;
   const overlay = createHitboxOverlay({ stage, canvas, onShape: commitShape,
     project: (bone) => active?.sprite.model.boneStageTransform(bone, canvas.clientWidth, canvas.clientHeight) });
   canvas.addEventListener("pointerdown", previewClick);
   const parts = createSpinePartControls({ onToggle: togglePart });
   const hitboxes = createHitboxControls({ onSelect: selectHitbox, onDraw: beginDraw, onCancel: cancelDraw,
     onRemove: removeHitbox, onRename: renameHitbox });
+  const finder = createPartFinder({ stage, canvas, parts, hitboxes, model: () => (ready() ? active.sprite.model : null),
+    isSelecting: () => pointerTools.current() === "select" });
+  // PLACEHOLDER: not designed (Parts section content: list, then the animation switch).
+  const partsPanel = document.createElement("div");
+  partsPanel.append(parts.element, finder.element);
   const actions = createActionStepsEditor({ onChange: setAction, onPlay: play, onApplyToAll: applyToAll });
   // PLACEHOLDER: not designed (native trigger picker and action feedback).
   const actionPanel = document.createElement("div");
@@ -49,6 +59,7 @@ export function createSpineAuthoring({ scene, stage, canvas }) {
     if (active?.sprite !== sprite) return;
     if (status.code === "loaded") syncParts();
     refresh();
+    finder.refresh();
   });
 
   /** In: preview sprite, shared draft record and whether its source lists a companion.
@@ -68,6 +79,7 @@ export function createSpineAuthoring({ scene, stage, canvas }) {
     actions.closeMenu();
     overlay.cancel();
     overlay.show([]);
+    finder.reset();
     feedback.value = "";
   }
 
@@ -91,22 +103,52 @@ export function createSpineAuthoring({ scene, stage, canvas }) {
     }, { parts: true, outlines: false });
   }
 
-  /** In: draw tool { name, kind, bone, width }. Out: arms the preview canvas for one shape.
+  /** In: draw tool { name, kind, bone, width }. Out: arms the preview canvas for one shape and
+   *   makes Draw hitboxes the active pointer tool.
    * Why: coordinates must be captured in the same viewport as the animated bone. */
   function beginDraw(tool) {
     if (!ready()) return;
     active.drawing = true;
     overlay.begin(tool);
     refresh({ outlines: false });
+    if (pointerTools.current() !== "hitboxes") pointerTools.select("hitboxes");
   }
 
-  /** In: none. Out: cancels input without editing the companion.
+  /** In: none. Out: cancels input without editing the companion, then leaves the Draw hitboxes tool.
    * Why: incomplete drawing gestures should never create draft records. */
   function cancelDraw() {
+    endDraw();
+    leaveDrawTool();
+  }
+
+  /** In: none. Out: disarms drawing without changing the pointer tool.
+   * Why: switching tools mid-drawing must not recurse into another tool change. */
+  function endDraw() {
     if (!active) return;
     active.drawing = false;
     overlay.cancel();
     refresh({ outlines: false });
+  }
+
+  /** In: none. Out: returns from Draw hitboxes to the tool active before it (Interact by default).
+   * Why: after a shape (or a cancel) clicks should audition or pick again, while the form keeps its values. */
+  function leaveDrawTool() {
+    if (pointerTools.current() === "hitboxes") pointerTools.select(returnTool ?? "interact");
+  }
+
+  /** In: next and previous pointer tool IDs. Out: arms drawing with the form, or stops it.
+   * Why: choosing Draw hitboxes draws with the form's current bone, shape and name, if valid. */
+  function toolChanged(next, previous) {
+    if (previous === "hitboxes" && active?.drawing) endDraw();
+    if (next !== "hitboxes") return;
+    returnTool = previous;
+    if (active && !active.drawing) hitboxes.requestDraw();
+  }
+
+  /** In: none. Out: none; refreshes the animation-parts filter.
+   * Why: the "used by the selected animation" lists follow the animation select. */
+  function animationChanged() {
+    finder.refresh();
   }
 
   /** In: completed drawing tool and saved polygon/stroke, or null.
@@ -115,16 +157,16 @@ export function createSpineAuthoring({ scene, stage, canvas }) {
   function commitShape(tool, shape) {
     if (!active?.drawing) return;
     active.drawing = false;
-    if (!shape) {
-      refresh({ outlines: false });
-      return;
+    if (!shape) refresh({ outlines: false });
+    else {
+      const ids = new Set(active.file.read().hitboxes.map(({ id }) => id));
+      let id;
+      do id = `hitbox-${++hitboxSeq}`; while (ids.has(id));
+      active.selectedId = id;
+      update((file) => file.hitboxes.push({ id, name: tool.name, bone: tool.bone, shape,
+        action: { steps: [], endIdle: null } }));
     }
-    const ids = new Set(active.file.read().hitboxes.map(({ id }) => id));
-    let id;
-    do id = `hitbox-${++hitboxSeq}`; while (ids.has(id));
-    active.selectedId = id;
-    update((file) => file.hitboxes.push({ id, name: tool.name, bone: tool.bone, shape,
-      action: { steps: [], endIdle: null } }));
+    leaveDrawTool();
   }
 
   /** In: hitbox id. Out: removes that trigger, leaving the default action usable.
@@ -177,11 +219,12 @@ export function createSpineAuthoring({ scene, stage, canvas }) {
     if (active === session) feedback.value = finished ? "Played" : "Action not played";
   }
 
-  /** In: primary pointerdown on the preview canvas outside a drawing gesture.
+  /** In: primary pointerdown on the preview canvas while the Interact tool is active.
    * Out: auditions the hitbox or default action found at that point, if any.
    * Why: a user can check the authored region directly without changing the editor's trigger selection. */
   function previewClick(event) {
-    if (!ready() || active.drawing || event.button !== 0 || event.defaultPrevented) return;
+    if (pointerTools.current() !== "interact" || !ready() || active.drawing || event.button !== 0
+      || event.defaultPrevented) return;
     const [x, y] = stagePoint(canvas, event);
     const action = active.sprite.model.spineActionAtPoint(x, y, canvas.clientWidth, canvas.clientHeight, active.file.read());
     if (action) void play(action);
@@ -239,7 +282,8 @@ export function createSpineAuthoring({ scene, stage, canvas }) {
     return active && { companion: active.file.read(), draft: active.draft.companion ?? null, selectedId: active.selectedId };
   }
 
-  return { parts: parts.element, hitboxes: hitboxes.element, actions: actionPanel, show, clear, inspect };
+  return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, show, clear, inspect,
+    toolChanged, animationChanged };
 }
 
 /** In: companion and selected hitbox id, or null for the default.

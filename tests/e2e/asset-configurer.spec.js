@@ -1,4 +1,4 @@
-/** Embedded asset configurer: preview-only transforms and file draft identity. */
+/** Embedded asset configurer: preview-only transforms, file draft identity and pointer tools. */
 import { test, expect } from "playwright/test";
 import { bootEditor, importSceneSprites } from "./helpers.js";
 
@@ -124,5 +124,52 @@ test("embedded Spine part and action drafts survive returning to the scene, with
   await expect(part).not.toBeChecked();
   await expect(steps).toHaveCount(1);
   await close.click();
+  expect(await scene()).toBe(before);
+});
+
+test("embedded pointer tools: Interact by default, part picking, wheel zoom and a box that takes the first Escape", async ({ page }) => {
+  await bootEditor(page);
+  await importSceneSprites(page, "Pointer tools", [{ characterId: "hero40", variant: "normal" }]);
+  await page.waitForFunction(() => window.__spineViewer.players.length === 1 && !!window.__spineViewer.players[0].skeleton);
+  const dialog = page.locator("#asset-configurer-dialog");
+  const tool = (id) => dialog.locator(`[data-viewer-pointer-tool="${id}"]`);
+  const scene = () => page.evaluate(async () => JSON.stringify((await window.__spineViewer.scenes.fileObject()).state));
+  const before = await scene();
+  await page.locator("#layers-list .element-edit").first().click();
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText(/^loaded/);
+  await expect(tool("interact")).toHaveAttribute("aria-pressed", "true");
+  const canvas = await dialog.locator("[data-viewer-stage] canvas").boundingBox();
+  const cx = canvas.x + canvas.width / 2;
+  const cy = canvas.y + canvas.height / 2;
+
+  await tool("select").click();
+  await page.mouse.click(cx, cy);
+  await expect(dialog.locator('[data-viewer-spine-parts] li[aria-current="true"]')).toHaveCount(1);
+  const zoom = dialog.locator("[data-viewer-zoom]");
+  const initialZoom = Number(await zoom.inputValue());
+  await page.mouse.move(cx, cy);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(async () => Number(await zoom.inputValue())).toBeGreaterThan(initialZoom);
+
+  const parts = dialog.locator("[data-viewer-spine-part]");
+  const all = await parts.count();
+  await page.mouse.move(cx - 10, cy - 10);
+  await page.mouse.down();
+  await page.mouse.move(cx, cy);
+  await page.mouse.move(cx + 10, cy + 10);
+  await page.mouse.up();
+  await expect(dialog.locator("[data-viewer-part-box]")).toBeVisible();
+  expect(await dialog.locator("[data-viewer-spine-part]:visible").count()).toBeLessThan(all);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("[data-viewer-part-box]")).toBeHidden();
+  await expect(dialog.locator("[data-viewer-spine-part]:visible")).toHaveCount(all);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await page.locator("#layers-list .element-edit").first().click();
+  await expect(tool("interact")).toHaveAttribute("aria-pressed", "true");
+  await expect(zoom).toHaveValue(String(initialZoom));
+  await page.locator("#asset-configurer-close").click();
   expect(await scene()).toBe(before);
 });
