@@ -10,8 +10,6 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 - The Overlays category has no sprite kinds yet (bubbles become elements in B-056); its flags are stored but affect nothing.
-- Click routing (B-009): a click on a hitbox whose action is empty plays nothing and skips the old click behaviour (voice, bubble).
-- Shortcut help (B-055): hidden together with the bottom strip (H), so "?" shows nothing then; Scenes and help popovers can be open together.
 - B-065/B-066 choices: Loop is a checkbox before End idle; copy/paste and apply-to-all move steps only (each trigger keeps its Loop and End idle); a click interrupting a loop with no End idle returns to the scene animation; a refused reset reuses "Edit not applied"; standalone Reset drops the in-memory draft; right after an in-place save Reset stays enabled (harmless); a looping Play has no Stop.
 - B-067 behaviour: one Escape with Credits open from the menu closes both; the menu stays open after clicking a control in it; at narrow desktop widths Scenes itself moves into the menu (its popover opens over the menu); the Esc entry in the shortcut help doesn't mention the menu (user-facing text).
 
@@ -102,6 +100,14 @@ Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-00
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
 Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Evening 2026-12-15: B-062, B-065, B-066, B-067, B-068 done; backdrop drag rule and touch-only swipe applied. Next: B-063 PNG refresh (in progress), then B-056 (plan confirmed). Waiting on the owner: remaining confirmations, B-067 trigger/menu design.
+
+### B-069: Voice line, speech bubble and hold stay part of clicks (with companion actions)
+From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be part of the new workflow as well, I never gave instructions to remove those functionalities."; chose "Both").
+Type: bug/feature | Status: in-progress (default part) | Size: M
+Modules: `src/runtime/` (`pressSprite`/`_clickAction`), later `src/runtime/companion-format.js` + `src/viewer/` (action-level override/add)
+What: (a) sprite-level voice + bubble play on every click even when a companion action runs; hold as before; (b) a hitbox with an empty action falls through to the default action; (c) later: an action can override or add its own voice/bubble (format detail to ask the owner, e.g. per-action `voice`/`bubble` fields: inherit / none / own).
+Done when: click-actions spec covers (a) and (b); (c) specified by the owner and round-trips in `.spinal.json`.
+Needs: (c) format detail from the owner. Depends on: B-063 (same agent/module), B-056 (bubble settings move).
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."

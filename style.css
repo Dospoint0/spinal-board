@@ -2641,6 +2641,20 @@ body.hide-bottom #bottom-bar > :not(#status) {
   display: none;
 }
 
+/* B-055 (owner 2026-12-15): "?" still opens the shortcut help while the strip is
+   hidden; the popover shows on its own at the strip's bottom-right spot and the
+   strip (and its "?" button) stay hidden. */
+body.hide-bottom #bottom-bar > #shortcut-help-wrap:has(> #shortcut-help-panel:not(.hidden)) {
+  display: block;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+}
+
+body.hide-bottom #shortcut-help-btn {
+  display: none;
+}
+
 /* Status toast: compact layouts, or whenever the bottom bar is hidden. */
 body[data-layout="portrait"] #status,
 body[data-layout="landscape"] #status,

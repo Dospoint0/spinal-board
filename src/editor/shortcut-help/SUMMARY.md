@@ -19,7 +19,7 @@ How it works: `main.js` calls `createShortcutHelp(deps)`; the factory renders `S
 ## Gotchas
 - PLACEHOLDER: not designed: the "?" button label, the list markup (native `<section>`/`<h3>`/`<dl>`/`<kbd>`), the grouping and all wording.
 - The list is not generated from the handlers: when a shortcut is added or changed, update `shortcuts.js` too (the files are named in its header).
-- While the bottom bar is hidden (H or its tab) the button and popover are hidden with it, so "?" opens nothing visible.
+- While the bottom bar is hidden (H or its tab) the button stays hidden, but "?" still opens the popover on its own at the bottom-right (owner 2026-12-15; `style.css` `body.hide-bottom #shortcut-help-wrap:has(...)`).
 
 ## Tests
-`tests/e2e/shortcut-help.spec.js` ("?", typing guard, Escape, outside click, button, strip size); `editor-layout.spec.js` (button at the strip's right end, no extra height).
+`tests/e2e/shortcut-help.spec.js` ("?", typing guard, Escape, outside click, button, strip size, "?" with the strip hidden); `editor-layout.spec.js` (button at the strip's right end, no extra height).

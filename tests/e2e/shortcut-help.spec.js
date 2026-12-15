@@ -4,7 +4,8 @@
  * INDEX
  *   Tests: "?" opens and closes it and it lists the editor shortcuts; "?" typed in a
  *     field does not open it; Escape and an outside click close it; the "?" button
- *     toggles it; the strip does not grow.
+ *     toggles it; the strip does not grow; with the strip hidden (H) "?" still
+ *     opens it on its own.
  *
  * NOTES
  *   Markup and wording are PLACEHOLDER (src/editor/shortcut-help/); the tests check
@@ -75,4 +76,26 @@ test("? typed into a field does not open the help; the ? button toggles it", asy
   await expect(panel).toBeVisible();
   await btn.click();
   await expect(panel).toBeHidden();
+});
+
+test("with the bottom strip hidden (H), ? still opens the help on its own", async ({ page }) => {
+  await bootEditor(page);
+  const panel = page.locator("#shortcut-help-panel");
+  await page.keyboard.press("h");
+  await expect(page.locator("body")).toHaveClass(/hide-bottom/);
+  await expect(page.locator("#zoom-input")).toBeHidden();
+  await page.keyboard.press("?");
+  await expect(panel).toBeVisible();
+  await expect(page.locator("#shortcut-help-btn")).toBeHidden(); // the strip stays hidden
+  await expect(page.locator("#zoom-input")).toBeHidden();
+  const box = await panel.boundingBox();
+  const vp = page.viewportSize();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+  await page.keyboard.press("?");
+  await expect(panel).toBeHidden();
+  await page.keyboard.press("h");
+  await expect(page.locator("#shortcut-help-btn")).toBeVisible();
 });
