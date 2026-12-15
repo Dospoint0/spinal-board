@@ -24,7 +24,7 @@ const CACHE = join(ROOT, ".fixtures", "cache", "4.1");
 
 /** File companion: head hitbox -> jump, no default parts. */
 const FILE = {
-  spinal: 1,
+  spinal: 2,
   hitboxes: [{
     id: "h1", name: "Head", bone: "head",
     shape: { type: "polygon", points: [-150, -150, 150, -150, 150, 150, -150, 150] },
@@ -33,7 +33,7 @@ const FILE = {
 };
 /** Scene edit: hides the gun and puts a wide hitbox (reaching past the artwork) on the head -> run. */
 const EDIT = {
-  spinal: 1,
+  spinal: 2,
   parts: { hidden: ["gun"] },
   defaultAction: null,
   hitboxes: [{
@@ -169,7 +169,7 @@ test("spineEdits replace the file companion for one sprite and survive save/relo
     // Setter: invalid edits are refused; null clears back to the file companion.
     const result = await page.evaluate(() => {
       const s = window.__spineViewer.scene, [a] = window.editProbe.byX().map((m) => s.findSpriteByModel(m).id);
-      const flags = [s.setSpriteSpineEdits(a, { spinal: 2 }), s.setSpriteSpineEdits(a, { spinal: 1, hitboxes: [{ id: "" }] })];
+      const flags = [s.setSpriteSpineEdits(a, { spinal: 1 }), s.setSpriteSpineEdits(a, { spinal: 2, hitboxes: [{ id: "" }] })];
       let emitted = 0;
       const off = s.on("settingsApplied", () => emitted++);
       flags.push(s.setSpriteSpineEdits(a, null), s.getSpriteSpineEdits(a));

@@ -10,6 +10,7 @@
  *     animationChanged                       re-apply the animation parts filter
  *     removeHitbox / renameHitbox            edit the selected trigger
  *     setAction / applyToAll / play          edit or play the chosen action
+ *     resetEdits                             Reset: drop the draft (a sprite's Spine edits) for the file (B-066)
  *     previewClick                           Interact tool: play a hitbox/default action in the preview
  *     ready / refresh / syncParts / inspect reflect the current draft in the preview
  *     update               apply one companion edit and refresh the tools
@@ -56,6 +57,13 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   const feedback = document.createElement("output");
   feedback.dataset.viewerSpineStatus = "";
   actionPanel.append(label, actions.element, feedback);
+  // Mirrors the PNG tools' reset button (png-tool-controls.js); refusals use the feedback output.
+  const resetButton = document.createElement("button");
+  resetButton.type = "button";
+  resetButton.textContent = "Reset";
+  resetButton.dataset.viewerSpineReset = "";
+  resetButton.disabled = true;
+  resetButton.addEventListener("click", resetEdits);
 
   scene.on("status", (sprite, status) => {
     if (active?.sprite !== sprite) return;
@@ -71,7 +79,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
    *   host's per-sprite edits replace the retained draft on open, so sprites never share drafts. */
   function show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits } = {}) {
     if (onSpineEdits || spineEdits !== undefined) seedSpineDraft(draft, spineEdits);
-    const session = { sprite, draft, hasCompanion, selectedId: null, drawing: false, playing: false };
+    const session = { sprite, draft, hasCompanion, selectedId: null, drawing: false, playing: null, resetting: false };
     session.file = createSpineDraftData(draft, () => sprite.model.companion,
       { onSpineEdits: onSpineEdits ?? null, onRevert: () => reverted(session) });
     active = session;
@@ -97,6 +105,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     overlay.show([]);
     finder.reset();
     feedback.value = "";
+    resetButton.disabled = true;
   }
 
   /** In: hitbox id or empty string for default. Out: switches the action target.
@@ -153,26 +162,51 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     }, { outlines: false, rows: false });
   }
 
-  /** In: ordered source steps. Out: copies steps to all triggers, preserving each ending idle.
+  /** In: ordered source steps. Out: copies steps to all triggers, preserving each loop and ending idle.
    * Why: apply-to-all copies data, never introduces shared step references. */
   function applyToAll(steps) {
     update((file) => {
-      file.defaultAction = { steps: structuredClone(steps), endIdle: file.defaultAction?.endIdle ?? null };
+      file.defaultAction = { loop: file.defaultAction?.loop ?? false, steps: structuredClone(steps),
+        endIdle: file.defaultAction?.endIdle ?? null };
       for (const hitbox of file.hitboxes) hitbox.action.steps = structuredClone(steps);
     }, { outlines: false });
   }
 
   /** In: explicit clicked action or, by default, the selected trigger's action.
    * Out: runs the chosen action only on the preview model.
-   * Why: Play auditions the draft before it is written to an asset. */
+   * Why: Play auditions the draft before it is written to an asset. Like a stage click, a
+   *   running finite action blocks a new Play, but a running looping set gives way (B-065). */
   async function play(action = active && targetAction(active.file.read(), active.selectedId)) {
     const session = active;
-    if (!ready() || !action || session.playing) return;
-    session.playing = true;
+    if (!ready() || !action || (session.playing && !session.playing.loop)) return;
+    const run = { loop: action.loop === true };
+    session.playing = run;
     feedback.value = "Playing";
     const finished = await scene.playSpineAction(session.sprite.id, action);
-    session.playing = false;
+    if (session.playing !== run) return; // a later Play replaced this looping set
+    session.playing = null;
     if (active === session) feedback.value = finished ? "Played" : "Action not played";
+  }
+
+  /** In: Reset button click. Out: drops the draft once the host (if any) accepts `onSpineEdits(null)`,
+   *   then shows the file companion's parts, hitboxes and actions; a refusal keeps the draft.
+   * Why: B-066: a sprite's Spine edits can be dropped so the stage uses the file again.
+   * Side effects: host callback; preview slot mask; feedback "Edit not applied" on refusal. */
+  async function resetEdits() {
+    const session = active;
+    if (!ready() || session.drawing || session.resetting || !session.draft.companion) return;
+    session.resetting = true;
+    feedback.value = "";
+    resetButton.disabled = true;
+    const done = await session.file.reset();
+    session.resetting = false;
+    if (active !== session) return;
+    if (done) {
+      const file = session.file.read();
+      if (!file.hitboxes.some(({ id }) => id === session.selectedId)) session.selectedId = null;
+      if (ready()) scene.setSpineDraftParts(session.sprite.id, file.parts.hidden);
+    } else feedback.value = "Edit not applied";
+    refresh();
   }
 
   /** In: primary pointerdown on the preview canvas while the Interact tool is active.
@@ -213,6 +247,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     triggers.disabled = !enabled || drawing;
     if (rows) actions.show({ action: targetAction(file, selectedId), animations: enabled ? sprite.model.animationNames : [],
       parts: slots, enabled: enabled && !drawing });
+    resetButton.disabled = !enabled || drawing || active.resetting || !active.draft.companion;
   }
 
   /** In: none. Out: applies the current draft's default hidden parts to the preview.
@@ -238,7 +273,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     return active && { companion: active.file.read(), draft: active.draft.companion ?? null, selectedId: active.selectedId };
   }
 
-  return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, show, clear, inspect,
+  return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, resetButton, show, clear, inspect,
     toolChanged: drawing.toolChanged, animationChanged };
 }
 

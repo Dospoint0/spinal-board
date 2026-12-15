@@ -1,20 +1,22 @@
 /**
- * Unit tests (Node) for the `.spinal.json` v1 decoder in
- * src/runtime/companion-format.js: a valid file, unknown versions, malformed
+ * Unit tests (Node) for the `.spinal.json` v2 decoder in
+ * src/runtime/companion-format.js and the encoder in companion-encode.js: a valid
+ * file, rejected v1 and unknown versions, action-level loop (B-065), malformed
  * parts/steps/hitboxes, size limits, untrusted keys and no input aliasing.
  */
 import { test, expect } from "playwright/test";
 import { decodeCompanion, readCompanionBytes, COMPANION_LIMITS, COMPANION_VERSION } from "../../src/runtime/companion-format.js";
 import { MAX_VERTICES } from "../../src/drawing/shapes.js";
+import { encodeCompanionBytes } from "../../src/runtime/companion-encode.js";
 
 const square = { type: "polygon", points: [0, 0, 10, 0, 10, 10, 0, 10] };
 const stroke = { type: "stroke", points: [0, 0, 5, 5], width: 2 };
 
-/** A complete, valid v1 companion with every feature once. */
+/** A complete, valid v2 companion with every feature once. */
 const valid = () => structuredClone({
-  spinal: 1,
+  spinal: 2,
   parts: { hidden: ["hat", "cape"] },
-  defaultAction: { steps: [{ type: "animation", name: "wave" }], endIdle: "idle" },
+  defaultAction: { loop: true, steps: [{ type: "animation", name: "wave" }], endIdle: "idle" },
   hitboxes: [
     {
       id: "h1",
@@ -23,7 +25,7 @@ const valid = () => structuredClone({
       shape: square,
       action: {
         steps: [
-          { type: "animation", name: "laugh", loop: false, repeat: 2, speed: 1.5 },
+          { type: "animation", name: "laugh", repeat: 2, speed: 1.5 },
           { type: "parts", show: ["hat"], hide: ["cape"] },
           { type: "bubble" },
         ],
@@ -39,22 +41,22 @@ test("companion file bytes distinguish usable JSON from malformed, unsupported a
   expect(readCompanionBytes(bytes.buffer)).toEqual({ ...decodeCompanion(valid()), reason: null });
   expect(readCompanionBytes(Buffer.from("{bad JSON"))).toEqual({ companion: null, issues: [], reason: "companionNotJson" });
   // JSON syntax would still parse if this invalid UTF-8 byte were replaced rather than rejected.
-  const invalidUtf8 = Buffer.concat([Buffer.from('{"spinal":1,"note":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+  const invalidUtf8 = Buffer.concat([Buffer.from('{"spinal":2,"note":"'), Buffer.from([0xff]), Buffer.from('"}')]);
   expect(readCompanionBytes(invalidUtf8).reason).toBe("companionNotJson");
-  expect(readCompanionBytes(Buffer.from('{"spinal":2}'))).toEqual({
+  expect(readCompanionBytes(Buffer.from('{"spinal":1}'))).toEqual({
     companion: null, issues: [{ path: "spinal", code: "unsupportedVersion" }], reason: "companionUnsupported",
   });
   expect(readCompanionBytes(new Uint8Array(COMPANION_LIMITS.maxBytes + 1)).reason).toBe("companionTooLarge");
 });
 
 test("a valid file decodes to the normalised form with defaults and no issues", () => {
-  expect(COMPANION_VERSION).toBe(1);
+  expect(COMPANION_VERSION).toBe(2);
   const { companion, issues } = decodeCompanion(valid());
   expect(issues).toEqual([]);
   expect(companion).toEqual({
-    spinal: 1,
+    spinal: 2,
     parts: { hidden: ["hat", "cape"] },
-    defaultAction: { steps: [{ type: "animation", name: "wave", loop: false, repeat: 1, speed: 1 }], endIdle: "idle" },
+    defaultAction: { loop: true, steps: [{ type: "animation", name: "wave", repeat: 1, speed: 1 }], endIdle: "idle" },
     hitboxes: [
       {
         id: "h1",
@@ -62,26 +64,29 @@ test("a valid file decodes to the normalised form with defaults and no issues", 
         bone: "head",
         shape: square,
         action: {
+          loop: false,
           steps: [
-            { type: "animation", name: "laugh", loop: false, repeat: 2, speed: 1.5 },
+            { type: "animation", name: "laugh", repeat: 2, speed: 1.5 },
             { type: "parts", show: ["hat"], hide: ["cape"] },
             { type: "bubble" },
           ],
           endIdle: "idle2",
         },
       },
-      { id: "h2", name: "", bone: "hand", shape: stroke, action: { steps: [], endIdle: null } },
+      { id: "h2", name: "", bone: "hand", shape: stroke, action: { loop: false, steps: [], endIdle: null } },
     ],
   });
   // Optional sections may be absent.
-  expect(decodeCompanion({ spinal: 1 })).toEqual({
-    companion: { spinal: 1, parts: { hidden: [] }, defaultAction: null, hitboxes: [] },
+  expect(decodeCompanion({ spinal: 2 })).toEqual({
+    companion: { spinal: 2, parts: { hidden: [] }, defaultAction: null, hitboxes: [] },
     issues: [],
   });
 });
 
-test("unknown or missing versions and non-objects give null", () => {
-  for (const raw of [{}, { spinal: 2 }, { spinal: "1" }, { spinal: 0 }, { spinal: 1.5 }, { hitboxes: [] }]) {
+test("v1, unknown or missing versions and non-objects give null", () => {
+  // v1 (loop on each step) is no longer read (owner, 2026-12-15, B-065).
+  const v1 = { spinal: 1, defaultAction: { steps: [{ type: "animation", name: "a", loop: true }] } };
+  for (const raw of [v1, {}, { spinal: 1 }, { spinal: 3 }, { spinal: "2" }, { spinal: 0 }, { spinal: 2.5 }, { hitboxes: [] }]) {
     expect(decodeCompanion(raw)).toEqual({ companion: null, issues: [{ path: "spinal", code: "unsupportedVersion" }] });
   }
   for (const raw of [null, undefined, 1, "x", true, [], [{ spinal: 1 }]]) {
@@ -90,7 +95,7 @@ test("unknown or missing versions and non-objects give null", () => {
 });
 
 test("malformed parts: bad names are dropped one by one, duplicates merged", () => {
-  const { companion, issues } = decodeCompanion({ spinal: 1, parts: { hidden: ["a", "", 5, "a", null, "b", "x".repeat(129)] } });
+  const { companion, issues } = decodeCompanion({ spinal: 2, parts: { hidden: ["a", "", 5, "a", null, "b", "x".repeat(129)] } });
   expect(companion.parts.hidden).toEqual(["a", "b"]);
   expect(issues).toEqual([
     { path: "parts.hidden[1]", code: "invalidName" },
@@ -98,8 +103,8 @@ test("malformed parts: bad names are dropped one by one, duplicates merged", () 
     { path: "parts.hidden[4]", code: "invalidName" },
     { path: "parts.hidden[6]", code: "invalidName" },
   ]);
-  expect(decodeCompanion({ spinal: 1, parts: ["a"] }).issues).toEqual([{ path: "parts", code: "notObject" }]);
-  expect(decodeCompanion({ spinal: 1, parts: { hidden: "a" } })).toMatchObject({
+  expect(decodeCompanion({ spinal: 2, parts: ["a"] }).issues).toEqual([{ path: "parts", code: "notObject" }]);
+  expect(decodeCompanion({ spinal: 2, parts: { hidden: "a" } })).toMatchObject({
     companion: { parts: { hidden: [] } },
     issues: [{ path: "parts.hidden", code: "notArray" }],
   });
@@ -109,7 +114,7 @@ test("malformed steps are dropped and reported; the rest of the action stays", (
   const steps = [
     { type: "animation", name: "ok" },
     { type: "animation" },
-    { type: "animation", name: "a", loop: "yes" },
+    { type: "animation", name: "a", loop: false },
     { type: "animation", name: "a", repeat: 0 },
     { type: "animation", name: "a", repeat: 1.5 },
     { type: "animation", name: "a", speed: 0 },
@@ -122,10 +127,11 @@ test("malformed steps are dropped and reported; the rest of the action stays", (
     { type: "parts", hide: ["cape", 3] },
     { type: "bubble", extra: { deep: true } },
   ];
-  const { companion, issues } = decodeCompanion({ spinal: 1, defaultAction: { steps, endIdle: 7 } });
+  const { companion, issues } = decodeCompanion({ spinal: 2, defaultAction: { loop: "yes", steps, endIdle: 7 } });
   expect(companion.defaultAction).toEqual({
+    loop: false,
     steps: [
-      { type: "animation", name: "ok", loop: false, repeat: 1, speed: 1 },
+      { type: "animation", name: "ok", repeat: 1, speed: 1 },
       { type: "parts", show: [], hide: ["cape"] },
       { type: "bubble" },
     ],
@@ -133,8 +139,9 @@ test("malformed steps are dropped and reported; the rest of the action stays", (
   });
   const p = "defaultAction.steps";
   expect(issues).toEqual([
+    { path: "defaultAction.loop", code: "invalidLoop" },
     { path: `${p}[1].name`, code: "invalidName" },
-    { path: `${p}[2].loop`, code: "invalidLoop" },
+    { path: `${p}[2].loop`, code: "stepLoop" },
     { path: `${p}[3].repeat`, code: "invalidRepeat" },
     { path: `${p}[4].repeat`, code: "invalidRepeat" },
     { path: `${p}[5].speed`, code: "invalidSpeed" },
@@ -150,11 +157,11 @@ test("malformed steps are dropped and reported; the rest of the action stays", (
     { path: `${p}[12].hide[1]`, code: "invalidName" },
     { path: "defaultAction.endIdle", code: "invalidName" },
   ]);
-  expect(decodeCompanion({ spinal: 1, defaultAction: [] })).toMatchObject({
+  expect(decodeCompanion({ spinal: 2, defaultAction: [] })).toMatchObject({
     companion: { defaultAction: null },
     issues: [{ path: "defaultAction", code: "notObject" }],
   });
-  expect(decodeCompanion({ spinal: 1, defaultAction: { steps: {} } }).issues).toEqual([
+  expect(decodeCompanion({ spinal: 2, defaultAction: { steps: {} } }).issues).toEqual([
     { path: "defaultAction.steps", code: "notArray" },
   ]);
 });
@@ -177,9 +184,9 @@ test("malformed hitboxes are dropped and reported; valid ones survive", () => {
     ok("a"),
     { ...ok("b"), action: { steps: [{ type: "nope" }] } },
   ];
-  const { companion, issues } = decodeCompanion({ spinal: 1, hitboxes });
+  const { companion, issues } = decodeCompanion({ spinal: 2, hitboxes });
   expect(companion.hitboxes.map((h) => h.id)).toEqual(["a", "b"]);
-  expect(companion.hitboxes[1].action).toEqual({ steps: [], endIdle: null });
+  expect(companion.hitboxes[1].action).toEqual({ loop: false, steps: [], endIdle: null });
   expect(issues).toEqual([
     { path: "hitboxes[1]", code: "notObject" },
     { path: "hitboxes[2].id", code: "invalidId" },
@@ -195,46 +202,46 @@ test("malformed hitboxes are dropped and reported; valid ones survive", () => {
     { path: "hitboxes[12].id", code: "duplicateId" },
     { path: "hitboxes[13].action.steps[0].type", code: "unknownStepType" },
   ]);
-  expect(decodeCompanion({ spinal: 1, hitboxes: { h1: ok("h1") } }).issues).toEqual([{ path: "hitboxes", code: "notArray" }]);
+  expect(decodeCompanion({ spinal: 2, hitboxes: { h1: ok("h1") } }).issues).toEqual([{ path: "hitboxes", code: "notArray" }]);
 });
 
 test("size limits cap lists, shapes, names, repeats, speeds and issues", () => {
   const box = (i) => ({ id: `h${i}`, bone: "b", shape: square });
-  const many = decodeCompanion({ spinal: 1, hitboxes: Array.from({ length: COMPANION_LIMITS.maxHitboxes + 5 }, (_, i) => box(i)) });
+  const many = decodeCompanion({ spinal: 2, hitboxes: Array.from({ length: COMPANION_LIMITS.maxHitboxes + 5 }, (_, i) => box(i)) });
   expect(many.companion.hitboxes).toHaveLength(COMPANION_LIMITS.maxHitboxes);
   expect(many.issues).toEqual([{ path: "hitboxes", code: "tooMany" }]);
 
   const step = { type: "bubble" };
-  const steps = decodeCompanion({ spinal: 1, defaultAction: { steps: Array(COMPANION_LIMITS.maxSteps + 1).fill(step) } });
+  const steps = decodeCompanion({ spinal: 2, defaultAction: { steps: Array(COMPANION_LIMITS.maxSteps + 1).fill(step) } });
   expect(steps.companion.defaultAction.steps).toHaveLength(COMPANION_LIMITS.maxSteps);
   expect(steps.issues).toEqual([{ path: "defaultAction.steps", code: "tooMany" }]);
 
   const names = Array.from({ length: COMPANION_LIMITS.maxPartNames + 1 }, (_, i) => `s${i}`);
-  const parts = decodeCompanion({ spinal: 1, parts: { hidden: names } });
+  const parts = decodeCompanion({ spinal: 2, parts: { hidden: names } });
   expect(parts.companion.parts.hidden).toEqual(names.slice(0, COMPANION_LIMITS.maxPartNames));
   expect(parts.issues).toEqual([{ path: "parts.hidden", code: "tooMany" }]);
 
   // A shape over the vertex budget is rejected before any cleaning work.
   const big = Array.from({ length: MAX_VERTICES * 2 + 2 }, (_, i) => (i % 2 ? Math.sin(i) : Math.cos(i)) * i);
-  const shapes = decodeCompanion({ spinal: 1, hitboxes: [{ id: "big", bone: "b", shape: { type: "stroke", points: big, width: 1 } }] });
+  const shapes = decodeCompanion({ spinal: 2, hitboxes: [{ id: "big", bone: "b", shape: { type: "stroke", points: big, width: 1 } }] });
   expect(shapes.companion.hitboxes).toEqual([]);
   expect(shapes.issues).toEqual([{ path: "hitboxes[0].shape", code: "shapeTooLarge" }]);
 
   const atLimit = { type: "animation", name: "n".repeat(COMPANION_LIMITS.maxNameLength), repeat: COMPANION_LIMITS.maxRepeat, speed: COMPANION_LIMITS.maxSpeed };
   const over = [{ ...atLimit, name: "n".repeat(COMPANION_LIMITS.maxNameLength + 1) }, { ...atLimit, repeat: COMPANION_LIMITS.maxRepeat + 1 }, { ...atLimit, speed: COMPANION_LIMITS.maxSpeed + 0.1 }];
-  const edge = decodeCompanion({ spinal: 1, defaultAction: { steps: [atLimit, ...over] } });
-  expect(edge.companion.defaultAction.steps).toEqual([{ ...atLimit, loop: false }]);
+  const edge = decodeCompanion({ spinal: 2, defaultAction: { steps: [atLimit, ...over] } });
+  expect(edge.companion.defaultAction.steps).toEqual([atLimit]);
   expect(edge.issues.map((i) => i.code)).toEqual(["invalidName", "invalidRepeat", "invalidSpeed"]);
 
   const junk = Array.from({ length: COMPANION_LIMITS.maxPartNames }, () => 0);
-  const noisy = decodeCompanion({ spinal: 1, parts: { hidden: junk }, defaultAction: { steps: [{ type: "parts", show: junk, hide: junk }] } });
+  const noisy = decodeCompanion({ spinal: 2, parts: { hidden: junk }, defaultAction: { steps: [{ type: "parts", show: junk, hide: junk }] } });
   expect(noisy.issues).toHaveLength(COMPANION_LIMITS.maxIssues + 1);
   expect(noisy.issues.at(-1)).toEqual({ path: "", code: "tooManyIssues" });
 });
 
 test("untrusted keys are ignored and never reach the output or Object.prototype", () => {
   const raw = JSON.parse(`{
-    "spinal": 1, "__proto__": { "polluted": true }, "constructor": { "prototype": { "polluted": true } },
+    "spinal": 2, "__proto__": { "polluted": true }, "constructor": { "prototype": { "polluted": true } },
     "extra": 1,
     "parts": { "hidden": ["a"], "__proto__": { "hidden": ["evil"] } },
     "hitboxes": [{ "id": "h", "bone": "b", "shape": { "type": "polygon", "points": [0,0,1,0,0,1], "__proto__": { "width": 3 } }, "future": [1] }]
@@ -250,7 +257,7 @@ test("untrusted keys are ignored and never reach the output or Object.prototype"
   expect(companion.hitboxes[0].shape).toEqual({ type: "polygon", points: [0, 0, 1, 0, 0, 1] });
 
   // Inherited values (e.g. from a polluted prototype) are not read either.
-  const inherited = Object.create({ spinal: 1 });
+  const inherited = Object.create({ spinal: 2 });
   expect(decodeCompanion(inherited).companion).toBeNull();
 });
 
@@ -284,4 +291,30 @@ test("the output is a frozen copy that shares nothing with the input", () => {
   expect(companion.parts.hidden).toEqual(["hat", "cape"]);
   expect(companion.hitboxes[0].action.steps[0].name).toBe("laugh");
   expect(() => { "use strict"; companion.parts.hidden.push("x"); }).toThrow();
+});
+
+test("a step loop key is rejected on any step type", () => {
+  const { companion, issues } = decodeCompanion({ spinal: 2, hitboxes: [{ id: "h", bone: "b", shape: square,
+    action: { steps: [{ type: "bubble", loop: true }, { type: "animation", name: "a" }] } }] });
+  expect(companion.hitboxes[0].action.steps).toEqual([{ type: "animation", name: "a", repeat: 1, speed: 1 }]);
+  expect(issues).toEqual([{ path: "hitboxes[0].action.steps[0].loop", code: "stepLoop" }]);
+});
+
+test("the encoder writes v2 with the action loop, and refuses step loops and v1", () => {
+  const bytes = encodeCompanionBytes(valid());
+  const text = new TextDecoder().decode(bytes);
+  const file = JSON.parse(text);
+  expect(file).toMatchObject({ spinal: 2, defaultAction: { loop: true } });
+  expect(file.hitboxes.map((hitbox) => hitbox.action.loop)).toEqual([false, false]);
+  expect(file.defaultAction.steps[0]).not.toHaveProperty("loop");
+  // Round trip: the written file decodes to the same companion without issues.
+  expect(readCompanionBytes(bytes)).toEqual({ ...decodeCompanion(valid()), reason: null });
+  // A normalised draft with no default action writes none.
+  expect(JSON.parse(new TextDecoder().decode(encodeCompanionBytes({ spinal: 2, defaultAction: null })))).toEqual({
+    spinal: 2, parts: { hidden: [] }, hitboxes: [],
+  });
+  const stepLoop = valid();
+  stepLoop.defaultAction.steps[0].loop = true;
+  expect(encodeCompanionBytes(stepLoop)).toBeNull();
+  expect(encodeCompanionBytes({ ...valid(), spinal: 1 })).toBeNull();
 });

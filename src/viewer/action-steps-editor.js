@@ -1,5 +1,5 @@
 /**
- * action-steps-editor.js: edit one companion v1 action at a time. PLACEHOLDER: not designed.
+ * action-steps-editor.js: edit one companion v2 action at a time. PLACEHOLDER: not designed.
  *
  * INDEX
  *   createActionStepsEditor  mount the action editor and its private steps clipboard
@@ -19,7 +19,8 @@
  *
  * NOTES
  *   The coordinator owns targets, persistence and playback. Apply to all publishes
- *   only source steps; the coordinator clones them per destination and keeps each endIdle.
+ *   only source steps; the coordinator clones them per destination and keeps each
+ *   loop and endIdle. The action-level Loop checkbox sits beside End idle (B-065).
  */
 
 import { COMPANION_LIMITS as LIMITS } from "../runtime/companion-format.js";
@@ -32,7 +33,7 @@ import { actionButton, actionSelect, createActionStepRow, defaultActionStep, lab
  * Side effects: native DOM events call the host with snapshots, never the editor's data.
  */
 export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
-  let current = { steps: [], endIdle: null };
+  let current = { loop: false, steps: [], endIdle: null };
   let names = { animations: [], parts: [] };
   let copied = null;
   let enabled = false;
@@ -74,13 +75,14 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
   apply.addEventListener("click", () => runCommand("apply"));
 
   /** In: normalized Action or null, model animation and slot name arrays, and enabled flag.
-   *  Out: replaces the current target and controls; does not publish or clear copied steps.
+   *  Out: replaces the current target and its controls (steps, Loop, End idle); does not publish
+   *    or clear copied steps.
    *  Why: target switches must not write drafts or share arrays from the source action. */
   function show({ action, animations = [], parts = [], enabled: active = true }) {
     closeMenu();
     enabled = Boolean(active);
     controls.disabled = !enabled;
-    current = structuredClone(action ?? { steps: [], endIdle: null });
+    current = structuredClone(action ?? { loop: false, steps: [], endIdle: null });
     names = { animations: modelNames(animations), parts: modelNames(parts) };
     const select = actionSelect("viewerActionEndIdle", names.animations, current.endIdle === null ? [] : [current.endIdle], {
       emptyLabel: "None",
@@ -88,7 +90,14 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
     select.addEventListener("change", () => {
       if (idle.contains(select)) publish({ ...current, endIdle: select.value || null });
     });
-    idle.replaceChildren(labelField("End idle", select));
+    const loop = document.createElement("input");
+    loop.type = "checkbox";
+    loop.dataset.viewerActionLoop = "";
+    loop.checked = current.loop;
+    loop.addEventListener("change", () => {
+      if (idle.contains(loop)) publish({ ...current, loop: loop.checked });
+    });
+    idle.replaceChildren(labelField("Loop", loop), labelField("End idle", select));
     renderRows();
   }
 
@@ -235,7 +244,7 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
   }
 
   /** In: copy, paste or apply command. Out: clipboard update, edited action or host request.
-   *  Why: endIdle belongs to its trigger and must not travel with copied/replaced steps. */
+   *  Why: loop and endIdle belong to their trigger and must not travel with copied/replaced steps. */
   function runCommand(command) {
     if (!enabled) return;
     closeMenu(true);
@@ -248,7 +257,7 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
 }
 
 /** In: model name array. Out: a detached list of unique, valid exact names.
- *  Why: a model may expose names that cannot be authored in companion v1. */
+ *  Why: a model may expose names that cannot be authored in companion v2. */
 function modelNames(values) {
   return [...new Set(values.filter((value) => typeof value === "string" && value.length > 0 && value.length <= LIMITS.maxNameLength))];
 }

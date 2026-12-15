@@ -20,7 +20,7 @@
  *                  scene per-sprite edits (B-052) replacing the file companion; its default mask
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
- *     playSpineAction / spineActionActive / stopSpineAction   finite action playback (preview and clicks)
+ *     playSpineAction / spineActionActive / stopSpineAction   action playback, finite or looping set (preview and clicks)
  *     update / _applySpinePose / setAnimation / togglePause / restart / setLoop / setSpeed   playback controls
  *     startClickAnimation / stopClickAnimation   legacy hold-to-play controls
  *     layout / layoutPinned / _placeCamera   place the body on screen
@@ -283,7 +283,7 @@ export class SpineModel {
   }
 
   /**
-   * In:   companion (a decoded, frozen v1 companion) or null to fall back to the file.
+   * In:   companion (a decoded, frozen v2 companion) or null to fall back to the file.
    * Out:  none.
    * Why:  the scene owns the override; the model re-applies its default part mask
    *       now and after every (re)load, unless a configurer draft mask is installed.
@@ -294,7 +294,7 @@ export class SpineModel {
   }
 
   /**
-   * In:   companion (a decoded, frozen v1 companion) or null.
+   * In:   companion (a decoded, frozen v2 companion) or null.
    * Out:  none.
    * Why:  after an in-place save the file on disk changed; already loaded models
    *       must act on the saved companion without reloading the skeleton (B-063).
@@ -1181,21 +1181,27 @@ export class SpineModel {
    * Playback controls
    * ------------------------------------------------------------------ */
 
-  /** In: action draft and optional bubble callback. Out: Promise<boolean>.
-   * Why: preview executes independently from configured playback and rejects overlapping Plays. */
+  /** In: action draft and optional bubble callback.
+   * Out: Promise<boolean>: true when a finite set completes; false on rejection or cancellation
+   *   (a looping set only ever settles false, when stopped or replaced).
+   * Why: preview executes independently from configured playback and rejects overlapping Plays,
+   *   except that a running looping set acts as an idle and gives way (owner, 2026-12-15). */
   playSpineAction(raw, showBubble) {
-    if (this.kind !== "spine" || !this.state || this._spineAction || this._clickActive) return Promise.resolve(false);
+    if (this.kind !== "spine" || !this.state || this._clickActive || this.spineActionActive) return Promise.resolve(false);
     const action = previewAction(raw, this.animationNames);
     if (!action) return Promise.resolve(false);
+    this._spineAction?.finish(false);
     const run = this._spineAction = new SpineAction(this, action, showBubble);
     run.advance();
     return run.promise;
   }
 
-  /** In: none. Out: true while an action's steps are running (not its endIdle).
-   * Why: a click during a running action is ignored (owner, 2026-12-15). */
+  /** In: none. Out: true while a finite action's steps are running (not its endIdle,
+   *   and never for a looping set).
+   * Why: a click during a running action is ignored, but a looping set is essentially an
+   *   idle and does not block clicks (owner, 2026-12-15). */
   get spineActionActive() {
-    return this._spineAction !== null;
+    return this._spineAction !== null && !this._spineAction.action.loop;
   }
 
   /** In: none. Out: true if a running action was cancelled.

@@ -73,7 +73,7 @@ export function createHitboxDrawing({ overlay, pointerTools, session, ready, ref
       do id = `hitbox-${++hitboxSeq}`; while (ids.has(id));
       active.selectedId = id;
       update((file) => file.hitboxes.push({ id, name: tool.name, bone: tool.bone, shape,
-        action: { steps: [], endIdle: null } }));
+        action: { loop: false, steps: [], endIdle: null } }));
     }
     leaveTool();
   }

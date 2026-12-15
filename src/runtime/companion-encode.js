@@ -1,7 +1,7 @@
-/** companion-encode.js: encode the supported fields of a validated v1 companion. */
+/** companion-encode.js: encode the supported fields of a validated v2 companion (`spinal: 2`). */
 import { COMPANION_LIMITS, decodeCompanion } from "./companion-format.js";
 
-/** In: one companion v1 draft. Out: UTF-8 file bytes, or null for an invalid/oversized draft.
+/** In: one companion v2 draft. Out: UTF-8 file bytes, or null for an invalid/oversized draft.
  * Why: browser and desktop saves must write bytes their existing loader can read unchanged. */
 export function encodeCompanionBytes(draft) {
   if (!draft || typeof draft !== "object" || Array.isArray(draft)) return null;

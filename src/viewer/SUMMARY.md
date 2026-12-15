@@ -5,7 +5,7 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 
 ## Public interface (other modules may call only these)
 - `createAssetConfigurer({ host, saveAdapter? })` -> `element`, `bar`, `tools`, `showCharacter(character|null, { variantId, animation, draftKey, imageEdits, onImageEdits, spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone } = {})`, `setMessage`, `inspect()`, `drawnPixels()`, `getSaveData()`, `markSaved(id, hash)`, `setActiveBaseline(hash)`, `dispose()`. The host supplies a library entry with resolved URLs; a save adapter with modes adds the save controls.
-- `showCharacter`: default variant unless one is given (a missing explicit one does not fall back); null unloads but keeps drafts. `draftKey` defaults to library ID + exact variant. Embedded per-sprite edits (B-052): a PNG starts from `imageEdits`, accepted edits call `onImageEdits(list)`; a Spine draft starts from `spineEdits` (companion v1 or null), each accepted change calls `onSpineEdits(companion)`; tint starts from `colour` ("#rrggbb"|null), each settled change (`change` event) calls `onColour(hex)`. All return `Promise<boolean>`; false/throw reverts the preview. Passing a callback makes the seed value (absent = none) win over the retained draft. `onFileSaved()` runs after an in-place PNG or Spine save; `onFileUndone()` after that save is undone (B-064).
+- `showCharacter`: default variant unless one is given (a missing explicit one does not fall back); null unloads but keeps drafts. `draftKey` defaults to library ID + exact variant. Embedded per-sprite edits (B-052): a PNG starts from `imageEdits`, accepted edits call `onImageEdits(list)`; a Spine draft starts from `spineEdits` (companion v2 or null), each accepted change calls `onSpineEdits(companion)`; tint starts from `colour` ("#rrggbb"|null), each settled change (`change` event) calls `onColour(hex)`. All return `Promise<boolean>`; false/throw reverts the preview. Passing a callback makes the seed value (absent = none) win over the retained draft. `onFileSaved()` runs after an in-place PNG or Spine save; `onFileUndone()` after that save is undone (B-064).
 - `viewer-page.js` is the standalone entry; `window.__spinalViewer` = `{ ready, inspect, drawnPixels, showOpened(options), getSaveData, markSaved }` (diagnostics; `showOpened` re-shows the last asset with host options).
 
 ## Files
@@ -18,11 +18,11 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 | `preview-tools.js`, `animation-select.js`, `background-toggle.js` | Per-asset tool sections in D4 order; animation select; background |
 | `asset-drafts.js`, `spine-draft-data.js`, `asset-baseline.js` | Draft identity; validated companion edits; source SHA-256 baselines |
 | `colour-draft.js` | Spine tint kept by draft key, or seeded/committed by a host |
-| `spine-authoring.js`, `hitbox-drawing.js` | Companion draft coordination; Draw hitboxes lifecycle and tool switching |
+| `spine-authoring.js`, `hitbox-drawing.js` | Companion draft coordination and the Spine Reset button (B-066); Draw hitboxes lifecycle and tool switching |
 | `spine-part-controls.js`, `name-filter.js` | Slot list; text filter |
 | `part-finder.js`, `part-selection.js` | Combined box/animation/text part filters and picking; the click/box gesture |
 | `hitbox-controls.js`, `hitbox-overlay.js`, `hitbox-gesture.js` | Hitbox forms, bone-following SVG and capture, bone-local shapes |
-| `action-steps-editor.js`, `action-step-row.js` | Inline action steps, reorder, clipboard/apply-to-all, Play |
+| `action-steps-editor.js`, `action-step-row.js` | Inline action steps, action Loop and End idle, reorder, clipboard/apply-to-all, Play |
 | `png-authoring.js`, `png-tool-controls.js`, `png-export.js` | PNG edit lists, native forms, baked export |
 | `save-controls.js`, `standalone-save.js` | Save/undo controls for a host adapter; standalone folder/ZIP adapter |
 
@@ -35,10 +35,10 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 - Tools: only Interact auditions (click a drafted region); Draw hitboxes arms the form (the Draw button selects it) and returns to the previous tool after a shape or cancel; Pan drags; wheel zooms with any tool. A selection box takes the first Escape (document capture) so an embedding dialog stays open.
 - Filters only hide entries: hidden slots keep their draft, the chosen bone stays listed. Box ∩ animation switch (`moved` slots/bones) ∩ text. Hooks: `data-viewer-spine-parts-filter`, `data-viewer-bone-filter`, `data-viewer-animation-parts`, `data-viewer-part-box`, `data-viewer-pointer-tool`; a picked row has `aria-current="true"`.
 - PNG coordinates are image pixels after the previous op; originals never change. Hitboxes are drawn in stage px and saved bone-local; Alt smooths freehand.
-- Action menus are manual popovers (Chromium light-dismisses auto ones on the opening right-button release).
-- Fresh Spine drafts wait for a declared companion to settle; v1 files omit an absent `defaultAction`. Standalone uses each open's fresh entry as `draftKey`, so same-named files never share drafts.
+- Action menus are manual popovers (Chromium light-dismisses auto ones on the opening right-button release). Loop and End idle belong to the trigger: copy/paste and apply-to-all move steps only. Play over a running looping set replaces it (like a stage click); a looping Play shows Playing until replaced, the animation changes or the asset unloads.
+- Fresh Spine drafts wait for a declared companion to settle; v2 files omit an absent `defaultAction`. Standalone uses each open's fresh entry as `draftKey`, so same-named files never share drafts.
 - `getSaveData()` returns only explicit drafts plus the source SHA-256 baseline; `markSaved`/`setActiveBaseline` move that baseline after a write or undo. In-place PNG saves clear the originating sprite's edit list; separate-folder saves don't.
-- Drafts sent to `onSpineEdits` are normalized (absent `defaultAction` is `null`); `spineEdits` accepts that or v1 file form. An invalid `spineEdits` opens as none. After an in-place Spine save the preview keeps the (now saved) draft; the host clears the sprite's copy in `onFileSaved`.
+- Drafts sent to `onSpineEdits` are normalized (absent `defaultAction` is `null`); `spineEdits` accepts that or v2 file form. An invalid `spineEdits` opens as none. After an in-place Spine save the preview keeps the (now saved) draft; the host clears the sprite's copy in `onFileSaved`. Reset (after the Spine sections, like the PNG reset; disabled without a draft) calls `onSpineEdits(null)` and drops the draft only if accepted; a refusal shows "Edit not applied". Standalone, it just drops the in-memory draft.
 - PLACEHOLDER: not designed: layout, tools field, native inputs and menus, outlines (hitboxes, selection box), PNG numeric forms, filters and switch, status wording.
 
 ## Tests

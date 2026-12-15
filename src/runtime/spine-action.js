@@ -1,26 +1,26 @@
 /**
- * spine-action.js: one finite action preview for a loaded Spine model.
+ * spine-action.js: one action run (finite or looping set) for a loaded Spine model.
  *
  * INDEX
- *   previewAction  snapshot and validate a compatible action draft
+ *   previewAction  snapshot and validate a playable action draft
  *   SpineAction    save prior playback and expose the completion promise
- *     advance      run immediate steps up to the next animation or the end
+ *     advance      run immediate steps up to the next animation, the end, or (loop) wrap to the first
  *     update       advance when the current Spine track has finished
  *     finish       settle the promise and restore normal playback
  */
-import { COMPANION_LIMITS, decodeCompanion } from "./companion-format.js";
+import { COMPANION_LIMITS, COMPANION_VERSION, decodeCompanion } from "./companion-format.js";
 
-/** In: action draft and loaded animation names. Out: detached action, or null.
- * Why: finite Play must reject unsupported loops before doing anything, and a
- * draft edit after Play must not change the sequence already running. */
+/** In: action draft and loaded animation names. Out: detached { loop, steps, endIdle }, or null.
+ * Why: a draft edit after Play must not change the sequence already running; a looping
+ *   set needs a usable animation step, or wrapping would never wait for a frame. */
 export function previewAction(raw, animationNames) {
   if (!Array.isArray(raw?.steps) || raw.steps.length > COMPANION_LIMITS.maxSteps) return null;
-  const { companion, issues } = decodeCompanion({ spinal: 1, defaultAction: raw });
+  const { companion, issues } = decodeCompanion({ spinal: COMPANION_VERSION, defaultAction: raw });
   if (issues.length) return null;
-  const { steps, endIdle } = companion.defaultAction;
-  if (steps.some((step) => step.loop === true)) return null; // Loop semantics are pending.
+  const { loop, steps, endIdle } = companion.defaultAction;
   const usable = steps.filter((step) => step.type !== "animation" || animationNames.includes(step.name));
-  return usable.length ? { steps: usable, endIdle: animationNames.includes(endIdle) ? endIdle : null } : null;
+  if (!usable.length || (loop && !usable.some((step) => step.type === "animation"))) return null;
+  return { loop, steps: usable, endIdle: animationNames.includes(endIdle) ? endIdle : null };
 }
 
 export class SpineAction {
@@ -43,11 +43,14 @@ export class SpineAction {
     this.promise = new Promise((resolve) => { this.resolve = resolve; });
   }
 
-  /** In: none. Out: installs the next animation track or completes the run.
-   * Why: parts and bubbles occupy their sequence position without waiting a frame. */
+  /** In: none. Out: installs the next animation track, completes a finite run, or
+   *   wraps a looping set to its first step (it never completes on its own).
+   * Why: parts and bubbles occupy their sequence position without waiting a frame;
+   *   previewAction guarantees a looping set reaches an animation step each pass. */
   advance() {
     const { model, action } = this;
-    while (!this.finished && this.index < action.steps.length) {
+    while (!this.finished && (this.index < action.steps.length || action.loop)) {
+      if (this.index >= action.steps.length) this.index = 0;
       const step = action.steps[this.index++];
       if (step.type === "animation") {
         model.state.timeScale = step.speed;

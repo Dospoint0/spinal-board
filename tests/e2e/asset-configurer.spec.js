@@ -1,6 +1,7 @@
 /** Embedded asset configurer: preview-only transforms, file draft identity and pointer tools;
  *  B-052 per-sprite Spine edits and tint (kept on the originating sprite, siblings untouched,
- *  stored in the scene, shown on the stage, kept after a reload and in an offline export).
+ *  stored in the scene, shown on the stage, kept after a reload and in an offline export) and
+ *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted).
  *  The in-place save that clears a sprite's Spine edits is in asset-saving.spec.js. */
 import { test, expect } from "playwright/test";
 import { rmSync } from "node:fs";
@@ -282,4 +283,59 @@ test("B-052: Spine edits and tint stay on the originating sprite, survive a relo
     rmSync(join(EXPORTS, name), { recursive: true, force: true });
     rmSync(join(EXPORTS, `${name}.zip`), { force: true });
   }
+});
+
+test("B-066: Reset drops the sprite's Spine edits so the stage uses the file again", async ({ page }) => {
+  await bootEditor(page);
+  await importSceneSprites(page, "Spine reset", [{ characterId: "hero40", variant: "normal" }]);
+  await page.waitForFunction(() => window.__spineViewer.players.length === 1 && !!window.__spineViewer.players[0].skeleton);
+  const dialog = page.locator("#asset-configurer-dialog");
+  const reset = dialog.locator("[data-viewer-spine-reset]");
+  const part = dialog.locator("[data-viewer-spine-part]").first();
+  const edits = () => page.evaluate(() => {
+    const s = window.__spineViewer.scene;
+    return s.getSpriteSpineEdits(s.findSpriteByModel(window.__spineViewer.players[0]).id);
+  });
+  await page.locator("#layers-list .element-edit").first().click();
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText(/^loaded/);
+
+  // No edits: disabled.
+  await expect(reset).toHaveText("Reset");
+  await expect(reset).toBeDisabled();
+  const slot = await part.getAttribute("data-viewer-spine-part");
+  expect((await stageModels(page))[0].hidden).toEqual([]);
+  await part.uncheck();
+  await expect(reset).toBeEnabled();
+  expect((await edits()).parts.hidden).toEqual([slot]);
+  await expect.poll(async () => (await stageModels(page))[0].hidden).toEqual([slot]);
+
+  // Refused by the owning scene: the edits stay and the status says so.
+  await page.evaluate(() => {
+    const s = window.__spineViewer.scene;
+    s.__realSetSpineEdits = s.setSpriteSpineEdits;
+    s.setSpriteSpineEdits = () => false;
+  });
+  await reset.click();
+  await expect(dialog.locator("[data-viewer-spine-status]")).toHaveText("Edit not applied");
+  await expect(part).not.toBeChecked();
+  await expect(reset).toBeEnabled();
+  await page.evaluate(() => {
+    const s = window.__spineViewer.scene;
+    s.setSpriteSpineEdits = s.__realSetSpineEdits;
+    delete s.__realSetSpineEdits;
+  });
+  expect((await edits()).parts.hidden).toEqual([slot]);
+
+  // Accepted: the sprite uses the file again, on the stage and in the scene record.
+  await reset.click();
+  await expect(reset).toBeDisabled();
+  await expect(part).toBeChecked();
+  expect(await edits()).toBeNull();
+  await expect.poll(async () => (await stageModels(page))[0].hidden).toEqual([]);
+  expect((await sceneState(page)).sprites[0]).not.toHaveProperty("spineEdits");
+  await page.locator("#asset-configurer-close").click();
+  await page.locator("#layers-list .element-edit").first().click();
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText(/^loaded/);
+  await expect(reset).toBeDisabled();
+  await expect(part).toBeChecked();
 });
