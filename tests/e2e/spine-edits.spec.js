@@ -144,13 +144,15 @@ test("spineEdits replace the file companion for one sprite and survive save/relo
     expect(slots[1]).toContain("gun");
 
     // Clicks: each sprite plays its own effective hitbox action.
+    // Find and press in one evaluate: the hitbox follows an animated bone, so a point found
+    // in an earlier evaluate can fall outside it by the time of the press.
     for (const [i, track] of [[0, "run"], [1, "jump"]]) {
-      const p = await page.evaluate((i) => window.editProbe.insidePoint(i), i);
-      expect(p, `point ${i}`).not.toBeNull();
-      await page.evaluate(([i, p]) => {
-        const s = window.__spineViewer.scene, m = window.editProbe.byX()[i];
-        s.pressSprite(s.findSpriteByModel(m), p.x, p.y);
-      }, [i, p]);
+      const pressed = await page.evaluate((i) => {
+        const s = window.__spineViewer.scene, m = window.editProbe.byX()[i], p = window.editProbe.insidePoint(i);
+        if (p) s.pressSprite(s.findSpriteByModel(m), p.x, p.y);
+        return p !== null;
+      }, i);
+      expect(pressed, `point ${i}`).toBe(true);
       expect(await page.evaluate((i) => window.editProbe.track(i), i)).toBe(track);
     }
 
@@ -192,16 +194,16 @@ test("B-061: a hitbox outside the artwork receives the press through spriteForPr
     await installProbe(page);
     await page.goto("/");
     const [edited] = await loadScene(page, "B-061 hitbox outside artwork");
-    const p = await page.evaluate(() => window.editProbe.outsidePoint(0));
-    expect(p).not.toBeNull();
-    const out = await page.evaluate(([id, p]) => {
-      const s = window.__spineViewer.scene;
+    // Point lookup and press share one evaluate: the hitbox follows an animated bone.
+    const out = await page.evaluate(() => {
+      const s = window.__spineViewer.scene, p = window.editProbe.outsidePoint(0);
+      if (!p) return null;
       // The bug: the artwork hit test finds nothing there, so the old routing pressed nothing.
       const byArtwork = s.spriteAtPoint(p.x, p.y);
       const target = s.spriteForPress(p.x, p.y);
       s.pressSprite(target, p.x, p.y);
       return { byArtwork: byArtwork?.id ?? null, target: target?.id ?? null, track: window.editProbe.track(0) };
-    }, [edited, p]);
+    });
     expect(out).toEqual({ byArtwork: null, target: edited, track: "run" });
 
     // Off every hitbox, spriteForPress falls back to the artwork hit test.
@@ -212,13 +214,14 @@ test("B-061: a hitbox outside the artwork receives the press through spriteForPr
     expect(fallback).toEqual([null, null]);
 
     // A hidden sprite (applyHidden in the editor) does not take presses on its hitbox.
-    const hidden = await page.evaluate(([id, p]) => {
-      const s = window.__spineViewer.scene;
+    const hidden = await page.evaluate((id) => {
+      const s = window.__spineViewer.scene, p = window.editProbe.outsidePoint(0);
+      if (!p) return "no point";
       s.setSpriteHidden(id, true);
       const r = s.spriteForPress(p.x, p.y)?.id ?? null;
       s.setSpriteHidden(id, false);
       return r;
-    }, [edited, p]);
+    }, edited);
     expect(hidden).toBeNull();
   } finally {
     await request.post("/api/content", { data: { dir: "" } });

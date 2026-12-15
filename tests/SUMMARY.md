@@ -48,6 +48,7 @@ Built editor and wallpaper bundles, the local server, `scripts/fetch-fixtures.mj
 - Build first; browser specs run against the generated bundles, not unbundled source files.
 - Electron tests are opt-in. See `MAP.md` for the headless Linux command.
 - Use real controls for interaction regressions; use automation hooks for setup and diagnostics.
+- Spine hitboxes follow animated bones: find a point and press it in the same `page.evaluate`, or the press can miss under load.
 
 ## Tests
 `pnpm test`; see `MAP.md` for focused and Electron runs.
