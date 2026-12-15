@@ -4,6 +4,7 @@
  * INDEX
  *   createSpineDraftData   read/change one draft; optionally publish accepted changes to a host
  *     read / change        current companion; validated mutation
+ *     reset                drop the draft (the host's edits) so the file companion applies again
  *     publish              hand one stored draft to the host; restore the previous one if rejected
  *   seedSpineDraft         start a draft from a host's per-sprite companion (or none)
  *   validDraft             internal: decode a v2 file-form or normalized companion, or null
@@ -14,7 +15,7 @@ const EMPTY = decodeCompanion({ spinal: COMPANION_VERSION }).companion;
 
 /** In: mount-lifetime draft record, callback for the currently loaded companion, and optional
  *   { onSpineEdits(companion) -> Promise<boolean>, onRevert() } from an embedded host.
- * Out: { read, change }; all exposed companion snapshots are frozen.
+ * Out: { read, change, reset }; all exposed companion snapshots are frozen.
  * Why: use the loaded companion until a deliberate edit; opening an asset is not an edit. */
 export function createSpineDraftData(draft, readBase, { onSpineEdits = null, onRevert = null } = {}) {
   /** In: none. Out: current authoring data or blank versioned defaults.
@@ -54,7 +55,27 @@ export function createSpineDraftData(draft, readBase, { onSpineEdits = null, onR
     onRevert?.();
   }
 
-  return { read, change };
+  /** In: none. Out: Promise<boolean>: true once the draft is dropped; false when there is none or the
+   *   host refused (or threw on) `onSpineEdits(null)`, leaving the draft as it was.
+   * Why: B-066: a sprite's Spine edits can be dropped so it uses the file again; the draft only
+   *   goes once the owning scene agreed, and a newer edit made meanwhile is kept. */
+  async function reset() {
+    const previous = draft.companion;
+    if (!previous) return false;
+    if (onSpineEdits) {
+      let accepted = false;
+      try {
+        accepted = await onSpineEdits(null);
+      } catch {
+        // A failing host callback counts as a refusal.
+      }
+      if (!accepted) return false;
+    }
+    if (draft.companion === previous) draft.companion = null;
+    return draft.companion === null;
+  }
+
+  return { read, change, reset };
 }
 
 /** In: draft record and a host's per-sprite companion v2 object, or null/undefined for none.

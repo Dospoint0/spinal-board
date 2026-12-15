@@ -18,7 +18,7 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 | `preview-tools.js`, `animation-select.js`, `background-toggle.js` | Per-asset tool sections in D4 order; animation select; background |
 | `asset-drafts.js`, `spine-draft-data.js`, `asset-baseline.js` | Draft identity; validated companion edits; source SHA-256 baselines |
 | `colour-draft.js` | Spine tint kept by draft key, or seeded/committed by a host |
-| `spine-authoring.js`, `hitbox-drawing.js` | Companion draft coordination; Draw hitboxes lifecycle and tool switching |
+| `spine-authoring.js`, `hitbox-drawing.js` | Companion draft coordination and the Spine Reset button (B-066); Draw hitboxes lifecycle and tool switching |
 | `spine-part-controls.js`, `name-filter.js` | Slot list; text filter |
 | `part-finder.js`, `part-selection.js` | Combined box/animation/text part filters and picking; the click/box gesture |
 | `hitbox-controls.js`, `hitbox-overlay.js`, `hitbox-gesture.js` | Hitbox forms, bone-following SVG and capture, bone-local shapes |
@@ -38,7 +38,7 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 - Action menus are manual popovers (Chromium light-dismisses auto ones on the opening right-button release). Loop and End idle belong to the trigger: copy/paste and apply-to-all move steps only. Play over a running looping set replaces it (like a stage click); a looping Play shows Playing until replaced, the animation changes or the asset unloads.
 - Fresh Spine drafts wait for a declared companion to settle; v2 files omit an absent `defaultAction`. Standalone uses each open's fresh entry as `draftKey`, so same-named files never share drafts.
 - `getSaveData()` returns only explicit drafts plus the source SHA-256 baseline; `markSaved`/`setActiveBaseline` move that baseline after a write or undo. In-place PNG saves clear the originating sprite's edit list; separate-folder saves don't.
-- Drafts sent to `onSpineEdits` are normalized (absent `defaultAction` is `null`); `spineEdits` accepts that or v2 file form. An invalid `spineEdits` opens as none. After an in-place Spine save the preview keeps the (now saved) draft; the host clears the sprite's copy in `onFileSaved`.
+- Drafts sent to `onSpineEdits` are normalized (absent `defaultAction` is `null`); `spineEdits` accepts that or v2 file form. An invalid `spineEdits` opens as none. After an in-place Spine save the preview keeps the (now saved) draft; the host clears the sprite's copy in `onFileSaved`. Reset (after the Spine sections, like the PNG reset; disabled without a draft) calls `onSpineEdits(null)` and drops the draft only if accepted; a refusal shows "Edit not applied". Standalone, it just drops the in-memory draft.
 - PLACEHOLDER: not designed: layout, tools field, native inputs and menus, outlines (hitboxes, selection box), PNG numeric forms, filters and switch, status wording.
 
 ## Tests
