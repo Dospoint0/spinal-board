@@ -5,6 +5,8 @@
  * INDEX
  *   writeOpfsFiles    seed an OPFS directory from fixture bytes
  *   readOpfsText      read one OPFS file as text (null when missing)
+ *   stageSignature    stage pixel signature after one fresh frame
+ *   expectPngInPlaceSaveOnStage   B-063 PNG in-place save + undo checks on the stage
  */
 import { test, expect } from "playwright/test";
 import { chromium } from "playwright";
@@ -123,6 +125,125 @@ test("static editor saves a Spine companion in place with folder access, clears 
   // B-064: undo restores the sprite's pre-save edits and the pre-save (absent) file companion.
   await expect.poll(spriteEdits).toEqual({ hidden: [slot], tint: "#25a649" });
   expect(await stageCompanion()).toEqual({ file: null, effective: [slot] });
+  } finally {
+    await context.close();
+  }
+});
+
+/** In: editor page. Out: promise of the stage pixel signature after one fresh frame.
+ * Why: B-063 checks what the stage draws, not the runtime's edit bookkeeping. */
+function stageSignature(page) {
+  return page.evaluate(() => {
+    const stage = window.__spineViewer.stage;
+    stage.renderOnce();
+    return stage.pixelSignature();
+  });
+}
+
+/** In: editor page whose library holds one PNG (characterId), with in-place saving available.
+ * Out: assertions on edit lists, sibling edits and stage pixels across an in-place save and its undo.
+ * Why: B-063: after an in-place save every loaded sprite of the file must draw from the saved bytes
+ *   and keep its own edits; undo switches them back to the old file. */
+async function expectPngInPlaceSaveOnStage(page, characterId) {
+  // A served library starts with its first asset on the stage; a folder library starts empty.
+  const onStage = () => page.evaluate((id) => [...window.__spineViewer.scene.sprites.values()]
+    .some((s) => s.characterId === id && s.status?.code === "loaded"), characterId);
+  if (!(await onStage())) {
+    await page.locator("#stage-empty").getByRole("button", { name: /Add character/ }).click();
+    await page.locator(`.picker-cell[data-id=${JSON.stringify(characterId)}]`).click();
+    const closePicker = page.locator("#picker-close");
+    if (await closePicker.isVisible()) await closePicker.click();
+  }
+  await expect.poll(onStage).toBe(true);
+  // A hidden sibling of the same file with its own crop: it must keep it across the save.
+  const crop = { op: "crop", x: 8, y: 12, w: 48, h: 24 };
+  const ids = await page.evaluate(async ({ characterId, crop }) => {
+    const v = window.__spineViewer;
+    const target = v.activeId;
+    const sibling = v.scene.addSprite(characterId, { settings: { x: 0.8 } });
+    await new Promise((done) => { const wait = () => (sibling.status?.code === "loaded" ? done() : setTimeout(wait, 20)); wait(); });
+    v.elements.setHidden(sibling.id, true);
+    await v.scene.setSpriteImageEdits(sibling.id, { v: 1, ops: [crop] });
+    v.scene.activateSprite(target);
+    return { target, sibling: sibling.id };
+  }, { characterId, crop });
+  const spriteState = () => page.evaluate(({ target, sibling }) => {
+    const { scene } = window.__spineViewer;
+    return { target: scene.getSpriteImageEdits(target).ops.length, sibling: scene.getSpriteImageEdits(sibling).ops,
+      siblingSize: scene.sprites.get(sibling).model.imageSize() };
+  }, ids);
+  const original = await stageSignature(page);
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  const adjust = dialog.locator('form[data-viewer-png-tool="colour-adjust"]');
+  await adjust.locator('[name="brightness"]').fill("0.4");
+  await adjust.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.poll(spriteState).toMatchObject({ target: 1, sibling: [crop] });
+  const edited = await stageSignature(page);
+  expect(edited).not.toBe(original);
+  // Distance from the edited picture, relative to the edit's own effect (encode/decode rounding allowed).
+  const offEdited = async () => Math.abs((await stageSignature(page)) - edited) / Math.abs(edited - original);
+  const cropped = { target: 0, sibling: [crop], siblingSize: { width: 48, height: 24 } };
+  await dialog.locator("[data-viewer-save-mode]").selectOption("inplace");
+  await dialog.locator("[data-viewer-save-btn]").click();
+  await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Saved");
+  // The file holds the edit: the sprite's list is cleared, yet the stage still shows the edited pixels.
+  await expect.poll(spriteState).toEqual(cropped);
+  await expect.poll(offEdited, { message: "stage shows the saved file" }).toBeLessThan(0.02);
+  // B-064: undo restores the old file and the sprite's edit; the stage shows the same picture.
+  await dialog.locator("[data-viewer-undo]").click();
+  await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Undone");
+  await expect.poll(spriteState).toEqual({ ...cropped, target: 1 });
+  await expect.poll(offEdited, { message: "edit replays on the restored file" }).toBeLessThan(0.02);
+}
+
+test("desktop editor in-place PNG save shows the saved pixels on the stage at once and keeps sibling edits (B-063)", async ({ page, request }) => {
+  const token = process.env.LWPG_TEST_WRITE_TOKEN;
+  const lib = join(tmpdir(), `spinal-board-png-inplace-${Date.now()}`);
+  const file = join(lib, "pngs", "sample.png");
+  await mkdir(join(lib, "pngs"), { recursive: true });
+  await copyFile("tests/fixtures/media/sample.png", file);
+  const before = await readFile(file);
+  try {
+    expect((await request.post("/api/content", { data: { dir: lib } })).ok()).toBe(true);
+    // The Electron preload bridge: the save adapter only needs the desktop flag and the write token.
+    await page.addInitScript((token) => {
+      window.spinalBoard = { isDesktop: true, getWriteToken: async () => token };
+      try { localStorage.setItem("spinalBoard.disclaimerSeen", "1"); } catch {}
+    }, token);
+    await page.goto("/");
+    await page.waitForFunction(() => window.__spineViewer?.CHARACTERS?.some((c) => c.kind === "image"));
+    const characterId = await page.evaluate(() => window.__spineViewer.CHARACTERS.find((c) => c.kind === "image").id);
+    await page.waitForFunction(() => [...window.__spineViewer.scene.sprites.values()].some((s) => s.status?.code === "loaded"));
+    await expectPngInPlaceSaveOnStage(page, characterId);
+    expect(await readFile(file)).toEqual(before);
+  } finally {
+    await request.post("/api/content", { data: { dir: "" } });
+    rmSync(lib, { recursive: true, force: true });
+  }
+});
+
+// Folder libraries hold File snapshots that the in-place write makes unreadable; the editor rescans
+// the folder (owner, Option C) before the stage re-reads the saved PNG.
+test("static editor in-place PNG save shows the saved pixels on the stage at once and keeps sibling edits (B-063)", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "File System Access API is Chromium-only");
+  const context = await chromium.launchPersistentContext(testInfo.outputPath("profile"), { viewport: { width: 1280, height: 800 } });
+  try {
+  const page = context.pages()[0] ?? await context.newPage();
+  await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgentData", { value: { brands: [{ brand: "Chromium", version: "999" }] }, configurable: true });
+    try { localStorage.setItem("spinalBoard.disclaimerSeen", "1"); } catch {}
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("pngs");
+  });
+  await page.goto(SITE);
+  await page.waitForFunction(() => !!window.__spineViewer);
+  const png = (await readFile("tests/fixtures/media/sample.png")).toString("base64");
+  await writeOpfsFiles(page, "pngs", [{ name: "sample.png", base64: png }]);
+  await page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" }).click();
+  await page.waitForFunction(() => window.__spineViewer?.CHARACTERS?.some((c) => c.kind === "image"));
+  const characterId = await page.evaluate(() => window.__spineViewer.CHARACTERS.find((c) => c.kind === "image").id);
+  await expectPngInPlaceSaveOnStage(page, characterId);
   } finally {
     await context.close();
   }

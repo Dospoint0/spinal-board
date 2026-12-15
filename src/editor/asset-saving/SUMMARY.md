@@ -5,17 +5,18 @@ How it works: `createAssetSaving` returns a host adapter passed to the shared co
 
 ## Public interface (only `main.js` calls these)
 - `createAssetSaving(deps)` -> `{ adapter, initialize }`
-- `deps`: `browserMode`, `desktopBridge`, `getLocalLibrary()`.
+- `deps`: `browserMode`, `desktopBridge`, `getLocalLibrary()`, `setLocalLibrary(library)` (the rescanned folder library after an in-place write, B-063).
 
 ## Files
 | File | Holds |
 |---|---|
-| `asset-saving.js` | Choose server or browser adapter, destination memory, save/undo/zip calls |
+| `asset-saving.js` | Choose server or browser adapter, destination memory, save/undo/zip calls, folder rescan after in-place writes |
 
 ## Depends on
-`src/library/browser-save.js`, `src/library/content-hash.js`, `src/export/browser-export-zip.js`, Electron preload bridge (`window.spinalBoard`), server `/api/save*` endpoints.
+`src/library/browser-save.js`, `src/library/browser-library.js` (`readFolderLibrary`, `prepareBrowserLibrary`), `src/runtime/asset-source.js` (`setLocalAssetSource`), `src/library/content-hash.js`, `src/export/browser-export-zip.js`, Electron preload bridge (`window.spinalBoard`), server `/api/save*` endpoints.
 
 ## Gotchas
+- B-063 (owner, Option C): after a browser in-place save or its undo the whole folder library is rescanned before the save resolves; the new file snapshots replace the old ones (`setLocalLibrary`, runtime asset source) while the character list stays the same objects. Old `File` snapshots are unreadable once the file is written.
 - The desktop bridge's write token is obtained per operation and never placed in scene files or localStorage.
 - Browser folder backups are private IndexedDB records; they are swept at editor start and best-effort cleared on pagehide.
 

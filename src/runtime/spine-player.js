@@ -8,6 +8,7 @@
  *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
  *                  load paths; still images may replay saved PNG edits before upload
  *     imageSize / applyPngEdits   still-image pixel size and transactional PNG authoring
+ *     reloadPngSource   re-read the PNG file after an in-place save and replay edits on it (B-063)
  *     _imageLoadedStatus  internal: loaded still-image status with pixel dimensions
  *     _initStillImage   internal: initialise image texture and bounds, falling back to decoded source
  *     _initFromImageLike / _buildImageBody   internal: install / build a single-region media body
@@ -65,7 +66,7 @@
  * content sniffing — is decoded by the runtime matching its version header,
  * and each runtime gets its own SceneRenderer on the shared WebGL context.
  */
-import { assetUrl } from "./asset-source.js";
+import { assetUrl, freshAssetUrl } from "./asset-source.js";
 import { RuntimeLoadError, loadErrorStatus } from "./load-error.js";
 import {
   detectSkeleton,
@@ -96,15 +97,16 @@ const WEBGL_OPTS = { alpha: true, antialias: true, premultipliedAlpha: true };
 
 /**
  * In:   image URL or logical library path.
+ *       Option fresh: bypass cached copies (B-063, re-read a just-saved file).
  * Out:  Promise of the decoded image, or a rejection on failure.
  * Why:  the texture needs the decoded source and its natural dimensions.
  */
-function loadImageElement(url) {
+function loadImageElement(url, { fresh = false } = {}) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new RuntimeLoadError({ errorCode: "imageLoadFailed", url }));
-    img.src = assetUrl(url);
+    img.src = fresh ? freshAssetUrl(url) : assetUrl(url);
   });
 }
 
@@ -485,13 +487,13 @@ export class SpineModel {
     return { code: "loaded", kind: "image", url, ...this.imageSize() };
   }
 
-  /** In: logical URL, normalised edits, { allowFallback, isCurrent, commit } from the scene.
+  /** In: logical URL, normalised edits, { allowFallback, isCurrent, commit } from the scene;
+   *   optional `original` replaces the decoded source the edits replay from (reloadPngSource).
    * Out: Promise<boolean>; false leaves the installed image untouched.
    * Why: prepare a replacement from the original without changing transforms or
    *   disturbing the GL texture on failure. Commit the scene list before notifying listeners. */
-  async applyPngEdits(url, edits, { allowFallback, isCurrent, commit }) {
+  async applyPngEdits(url, edits, { allowFallback, isCurrent, commit, original = this._pngSource?.original }) {
     if (this.kind !== "image" || this._pngSource?.url !== url || !this.gl) return false;
-    const { original } = this._pngSource;
     const token = ++this._loadToken;
     const edited = await (edits.ops.length
       ? replayPngEdits(original, edits, this.gl, { strictLatest: !allowFallback })
@@ -519,9 +521,27 @@ export class SpineModel {
     const previous = this.texture;
     Object.assign(this, body);
     disposeTexture(previous);
+    this._pngSource = { url, original };
     commit();
     this._setStatus(this._imageLoadedStatus(url));
     return true;
+  }
+
+  /** In: logical URL of the installed PNG, its normalised edits, { isCurrent, commit } from the scene.
+   * Out: Promise<boolean>; false (unreadable file, superseded, other asset) keeps the current picture.
+   * Why: B-063: after an in-place save the file changed under the decoded original; replay must
+   *   start from the saved bytes. Like a load, unreplayable edits fall back to the file and stay saved. */
+  async reloadPngSource(url, edits, { isCurrent, commit }) {
+    if (this.kind !== "image" || this._pngSource?.url !== url) return false;
+    const token = this._loadToken;
+    let original;
+    try {
+      original = await loadImageElement(url, { fresh: true });
+    } catch {
+      return false;
+    }
+    if (token !== this._loadToken) return false;
+    return this.applyPngEdits(url, edits, { allowFallback: true, isCurrent, commit, original });
   }
 
   /**

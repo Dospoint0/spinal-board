@@ -41,7 +41,9 @@ import { assetUrl } from "./asset-source.js";
  *     setCharacters, getActiveSprite, getActivePlayer, findSpriteByModel,
  *       spriteAtPoint, spriteForPress         sprite access / click target (B-061)
  *     addSprite, removeSprite, activateSprite, loadSprite   manage sprites and relay load statuses
- *     getSpriteImageEdits, setSpriteImageEdits, _pngCharacter   still-PNG edits
+ *     getSpriteImageEdits, setSpriteImageEdits, _pngCharacter, _loadedPng,
+ *       _pngInstalled                         still-PNG edits
+ *     reloadFileImage        loaded sprites of a PNG re-read the just-saved file, keeping their edits (B-063)
  *     getSpriteSpineEdits, setSpriteSpineEdits, _applySpineEdits   per-sprite Spine edits (B-052)
  *     replaceFileCompanion   loaded sprites of a variant act on a just-saved file (B-063)
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
@@ -669,28 +671,69 @@ export class SceneController {
    * Side effects: relayouts and emits loaded on success; the caller handles persistence. */
   async setSpriteImageEdits(id, raw, { allowFallback = false } = {}) {
     const sprite = this.sprites.get(id);
-    const character = this._pngCharacter(sprite);
-    if (!character) return false;
-    const { characterId, model, status } = sprite;
-    const { url } = character;
-    if (status?.code !== "loaded" || status.kind !== "image" || status.url !== url) return false;
+    const loaded = this._loadedPng(sprite);
+    if (!loaded) return false;
+    const { characterId, model } = sprite;
     const edits = validateImageEditUpdate(raw);
     if (!edits) return false;
-    return model.applyPngEdits(url, edits, {
+    return model.applyPngEdits(loaded.url, edits, {
       allowFallback: allowFallback === true,
-      isCurrent: () => this.sprites.get(id) === sprite && sprite.model === model
-        && sprite.characterId === characterId && this._pngCharacter(sprite) === character
-        && character.url === url && sprite.status === status,
+      isCurrent: loaded.isCurrent,
       commit: () => {
         let editsByCharacter = imageEditsBySprite.get(sprite);
         if (!editsByCharacter) imageEditsBySprite.set(sprite, editsByCharacter = new Map());
         if (edits.ops.length) editsByCharacter.set(characterId, edits);
         else editsByCharacter.delete(characterId);
-        this.applySpriteColor(sprite);
-        this._applySpriteFlags(sprite);
-        this.relayout();
+        this._pngInstalled(sprite);
       },
     });
+  }
+
+  /**
+   * In:   library character id of a still PNG.
+   * Out:  Promise of the number of loaded sprites now drawn from the file's current bytes.
+   * Why:  B-063: after an in-place save (or its undo) the decoded original is stale; each sprite
+   *       of that file replays its own remaining edit list on the saved file (siblings keep theirs).
+   * Side effects: relayouts and emits loaded per updated sprite; no persist (edit lists are unchanged).
+   */
+  async reloadFileImage(characterId) {
+    const jobs = [];
+    for (const sprite of this.sprites.values()) {
+      if (sprite.characterId !== characterId) continue;
+      const loaded = this._loadedPng(sprite);
+      if (!loaded) continue;
+      const edits = normaliseEdits(imageEditsBySprite.get(sprite)?.get(characterId));
+      jobs.push(sprite.model.reloadPngSource(loaded.url, edits, {
+        isCurrent: loaded.isCurrent,
+        commit: () => this._pngInstalled(sprite),
+      }));
+    }
+    return (await Promise.all(jobs)).filter(Boolean).length;
+  }
+
+  /** In: sprite record, possibly absent.
+   * Out: { url, isCurrent() } when it shows its current PNG character, loaded; else null.
+   * Why: an async PNG install may only land on the same sprite, model, character, URL and load. */
+  _loadedPng(sprite) {
+    const character = this._pngCharacter(sprite);
+    if (!character) return null;
+    const { id, characterId, model, status } = sprite;
+    const { url } = character;
+    if (status?.code !== "loaded" || status.kind !== "image" || status.url !== url) return null;
+    return {
+      url,
+      isCurrent: () => this.sprites.get(id) === sprite && sprite.model === model
+        && sprite.characterId === characterId && this._pngCharacter(sprite) === character
+        && character.url === url && sprite.status === status,
+    };
+  }
+
+  /** In: sprite record whose model just installed new PNG pixels.
+   * Out: none. Why: a new body resets colour and flags and may change size, so reapply and relayout. */
+  _pngInstalled(sprite) {
+    this.applySpriteColor(sprite);
+    this._applySpriteFlags(sprite);
+    this.relayout();
   }
 
   /* ------------------------------------------------------------------ *

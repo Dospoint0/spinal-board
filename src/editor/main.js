@@ -286,6 +286,8 @@ const assetSaving = createAssetSaving({
   browserMode,
   desktopBridge: window.spinalBoard,
   getLocalLibrary: () => localLibrary,
+  // The browser folder library after an in-place write (B-063); LIBRARY is that same object.
+  setLocalLibrary: (library) => { localLibrary = LIBRARY = library; },
 });
 
 const configurerDialog = createConfigurerDialog({
