@@ -5,8 +5,8 @@
  * loops afterwards. Sprites without a companion, and actions with a looping
  * step (pending the set-level loop decision), keep the legacy click path.
  * Covered in the editor's Preview mode (and Edit mode gating) and an offline
- * exported package. The live page (`wallpaper.html`) shares the exported
- * input path (`attachWallpaperInput`) but exposes no `__lwpg` test probe.
+ * exported package; B-062: the live page (`wallpaper.html`, reading the
+ * editor's current scene from localStorage) plays a hitbox action.
  *
  * INDEX
  *   writeLibrary    temporary hero (hitbox + default) / looper / plain library
@@ -14,6 +14,7 @@
  *   readRoles       per-role { track, active } snapshot
  *   clickAt         mouse click at a stage point on #stage-canvas
  *   expectRouting   the shared click assertions for one page
+ *   expectHitboxPlays  the hero hitbox click plays its action, then its endIdle
  */
 import { test, expect } from "playwright/test";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -147,6 +148,18 @@ async function expectRouting(page) {
   }
 }
 
+/** In: page with the three sprites loaded and the probe installed.
+ * Out: none; asserts the hero hitbox click plays its (non-looping) action, then endIdle.
+ * Why: the live page check needs only the hitbox path, not the full routing set. */
+async function expectHitboxPlays(page) {
+  await expect.poll(() => page.evaluate(() => window.clickProbe?.ready() ?? false), { timeout: 40000 }).toBe(true);
+  const head = await page.evaluate(() => window.clickProbe.point("hero", "hitbox"));
+  expect(head).not.toBeNull();
+  await clickAt(page, head);
+  expect(await readRoles(page, "hero")).toEqual({ track: "jump", active: true });
+  await expect.poll(() => readRoles(page, "hero"), { timeout: 10000 }).toEqual({ track: "walk", active: false });
+}
+
 test.beforeAll(() => {
   rmSync(TMP, { recursive: true, force: true });
   writeLibrary();
@@ -169,6 +182,28 @@ test("editor: Preview routes clicks through companions; Edit mode does not", asy
     await clickAt(page, head);
     expect(await readRoles(page, "hero")).toEqual(before);
     await page.locator("#edit-btn").click();
+  } finally {
+    await request.post("/api/content", { data: { dir: "" } });
+  }
+});
+
+test("live wallpaper page plays a hitbox action (B-062)", async ({ page, context, request }) => {
+  const errors = [];
+  await request.post("/api/content", { data: { dir: LIB } });
+  try {
+    // The editor saves the imported scene as current; wallpaper.html reads it from localStorage.
+    await page.goto("/");
+    await page.waitForFunction(() => window.__spineViewer?.CHARACTERS.length === 3);
+    await importSceneSprites(page, "B-062 live wallpaper click", SPRITES);
+    await expect.poll(() => page.evaluate(() => window.__spineViewer.players.filter((m) => m.companion).length)).toBe(2);
+
+    const live = await context.newPage();
+    live.on("pageerror", (e) => errors.push(String(e)));
+    await installProbe(live);
+    await live.goto("/wallpaper.html");
+    await live.waitForFunction(() => window.__lwpg?.ready === true, undefined, { timeout: 40000 });
+    await expectHitboxPlays(live);
+    expect(errors).toEqual([]);
   } finally {
     await request.post("/api/content", { data: { dir: "" } });
   }

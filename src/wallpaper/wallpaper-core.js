@@ -83,9 +83,9 @@ export function attachWallpaperInput({ canvas, scene }) {
 /**
  * In:   scene (SceneController of this wallpaper).
  * Out:  none; sets window.__lwpg = { ready, stage }.
- * Why:  tests of exported packages wait for "ready" (first post-boot frame) and
- *   probe the stage through public SceneController methods only (harmless in
- *   production). `stage.drawOrder()` returns the sprites' models bottom->top.
+ * Why:  tests of both entries (live page and exported packages) wait for "ready"
+ *   (first post-boot frame) and probe the stage through public SceneController
+ *   methods only (harmless in production). `stage.drawOrder()` returns models bottom->top.
  */
 export function exposeReadyProbe(scene) {
   const stage = {
