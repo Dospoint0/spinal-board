@@ -109,10 +109,12 @@
           <button type="button" id="mode-background" aria-pressed="false">Background</button>
         </div>
 
-        <!-- Background mode of the appearance panel (also shown when nothing is selected). -->
+        <!-- Background mode of the appearance panel (also shown when nothing is selected).
+             PLACEHOLDER: not designed. Right-panel sections are native <details> (open by
+             default, collapse state view-only, B-056); the heading is the <summary>. -->
         <div id="background-panel" class="panel-content background-panel">
-          <section class="panel-section">
-            <h3>Background</h3>
+          <details class="panel-section" open>
+            <summary><h3>Background</h3></summary>
             <label class="field">
               <span>Background</span>
               <select id="background-select">
@@ -132,11 +134,11 @@
               <span>Vol</span>
               <input type="range" id="audio-volume" min="0" max="100" value="100" title="Global audio volume" />
             </label>
-          </section>
+          </details>
           <!-- PLACEHOLDER: not designed. Backdrop image adjustments (B-033b); shown for
                image backdrops only. In edit mode the backdrop can also be dragged on the stage. -->
-          <section class="panel-section" id="backdrop-adjust-section" hidden>
-            <h3>Backdrop image</h3>
+          <details class="panel-section" id="backdrop-adjust-section" hidden open>
+            <summary><h3>Backdrop image</h3></summary>
             <label class="field">
               <span>Tint</span>
               <input type="color" id="bg-tint-color" value="#ffffff" title="Backdrop tint colour" />
@@ -181,15 +183,16 @@
               <input type="range" id="bg-rotation-range" min="-180" max="180" step="1" value="0" title="Backdrop rotation (degrees)" />
               <output id="bg-rotation-value">0°</output>
             </label>
-          </section>
+          </details>
         </div>
 
         <div id="panel-empty" class="panel-empty">Select an item to begin editing</div>
 
+        <!-- PLACEHOLDER: not designed. Collapsible sections as in the background panel (B-056). -->
         <div id="panel-content" class="panel-content hidden">
           <!-- Quick edit (D2): scale, tint, opacity, blend mode, rotation. -->
-          <section class="panel-section" id="quick-edit-section">
-            <h3>Quick edit</h3>
+          <details class="panel-section" id="quick-edit-section" open>
+            <summary><h3>Quick edit</h3></summary>
             <div class="field slider-field">
               <label for="scale-range">Scale</label>
               <input type="range" id="scale-range" min="0.1" max="10" step="0.01" value="1" title="Scale the sprite (0.1–10×)" />
@@ -222,10 +225,10 @@
             </div>
             <!-- PLACEHOLDER: not designed. Selected asset configurer entry (B-008/B-010). -->
             <button id="asset-configurer-btn" type="button" aria-haspopup="dialog" aria-controls="asset-configurer-dialog">Configure asset</button>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3>Element</h3>
+          <details class="panel-section" open>
+            <summary><h3>Element</h3></summary>
             <label class="field">
               <span>Character</span>
               <button id="character-btn" type="button" class="picker-button" title="Change this element's character">
@@ -233,10 +236,10 @@
                 <span class="caret">▾</span>
               </button>
             </label>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3>Animation</h3>
+          <details class="panel-section" open>
+            <summary><h3>Animation</h3></summary>
             <label class="field">
               <span>Variant</span>
               <select id="variant-select"></select>
@@ -261,10 +264,10 @@
                 <select id="speed-select"></select>
               </label>
             </div>
-          </section>
+          </details>
 
-          <section class="panel-section" id="bubble-section">
-            <h3>Speech bubble</h3>
+          <details class="panel-section" id="bubble-section" open>
+            <summary><h3>Speech bubble</h3></summary>
             <label class="field">
               <span>On click</span>
               <select id="bubble-shape" title="Show a speech bubble when this element is clicked">
@@ -319,10 +322,10 @@
               </label>
               <div id="bubble-place-hint" class="panel-hint hidden">Drag the bubble to move it and the pink dot to the mouth. Its position is saved relative to the element, so it moves, scales and mirrors with it.</div>
             </div>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3>Transform</h3>
+          <details class="panel-section" open>
+            <summary><h3>Transform</h3></summary>
             <label class="field checkbox-field">
               <input type="checkbox" id="mirror-check" title="Mirror the sprite horizontally" />
               <span>Mirror</span>
@@ -347,18 +350,18 @@
               <input type="range" id="color-b-range" min="0" max="200" step="1" value="100" title="Blue channel multiplier of the sprite (0–200%)" />
               <output id="color-b-value">100%</output>
             </label>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3>Layer</h3>
+          <details class="panel-section" open>
+            <summary><h3>Layer</h3></summary>
             <label class="field">
               <span>Layer</span>
               <select id="layer-select" title="Layer the active sprite belongs to"></select>
             </label>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3 id="audio-title">Audio</h3>
+          <details class="panel-section" open>
+            <summary><h3 id="audio-title">Audio</h3></summary>
             <div class="audio-actions">
               <button type="button" id="audio-add-btn" title="Upload a custom audio file for this element — stored next to the asset with the asset's name">Add audio…</button>
               <input type="file" id="audio-upload" accept="audio/*,.wav,.mp3,.ogg,.m4a" hidden />
@@ -397,12 +400,12 @@
               <input type="checkbox" id="audio-mute" />
               <span>Mute this element</span>
             </label>
-          </section>
+          </details>
 
           <!-- PLACEHOLDER: not designed. Scene look (B-034b–B-037): per-sprite effects
                that fit the sprite into the scene. -->
-          <section class="panel-section" id="scene-look-section">
-            <h3>Scene look</h3>
+          <details class="panel-section" id="scene-look-section" open>
+            <summary><h3>Scene look</h3></summary>
             <button type="button" id="look-auto-match" title="Set tint and light from the backdrop around this sprite (one time; adjust afterwards)">Auto-match colour</button>
             <label class="field">
               <span>Light</span>
@@ -453,7 +456,7 @@
                 <output id="look-shadow-direction-value">0°</output>
               </label>
             </div>
-          </section>
+          </details>
         </div>
 
         <!-- Layers list docked below the properties (B-039). -->

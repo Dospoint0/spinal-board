@@ -382,6 +382,13 @@ button:active {
   color: var(--text-dim);
 }
 
+/* PLACEHOLDER: not designed. Collapsible sections and configurer menus are native
+   <details> (B-056); the heading sits inside <summary>, on the disclosure marker's line. */
+.panel-section > summary > h3,
+[data-viewer-tools] > details > summary > h2 {
+  display: inline-block;
+}
+
 .panel-section .field {
   width: 100%;
   justify-content: space-between;

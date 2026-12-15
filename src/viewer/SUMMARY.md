@@ -39,7 +39,8 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 - Fresh Spine drafts wait for a declared companion to settle; v2 files omit an absent `defaultAction`. Standalone uses each open's fresh entry as `draftKey`, so same-named files never share drafts.
 - `getSaveData()` returns only explicit drafts plus the source SHA-256 baseline; `markSaved`/`setActiveBaseline` move that baseline after a write or undo. In-place PNG saves clear the originating sprite's edit list; separate-folder saves don't.
 - Drafts sent to `onSpineEdits` are normalized (absent `defaultAction` is `null`); `spineEdits` accepts that or v2 file form. An invalid `spineEdits` opens as none. After an in-place Spine save the preview keeps the (now saved) draft; the host clears the sprite's copy in `onFileSaved`. Reset (after the Spine sections, like the PNG reset; disabled without a draft) calls `onSpineEdits(null)` and drops the draft only if accepted; a refusal shows "Edit not applied". Standalone, it just drops the in-memory draft.
-- PLACEHOLDER: not designed: layout, tools field, native inputs and menus, outlines (hitboxes, selection box), PNG numeric forms, filters and switch, status wording.
+- B-056: each tool section on the right side (`[data-viewer-tools]`) is a collapsible menu: `<details data-viewer-tool open>` with its `<h2>` heading in `<summary>`. The menus are reused while the configurer is mounted, so a collapsed menu stays collapsed until the page reloads (never saved). Reset buttons and the PNG status stay outside the menus; save controls are in the top bar.
+- PLACEHOLDER: not designed: layout, tools field, collapsible menus, native inputs and menus, outlines (hitboxes, selection box), PNG numeric forms, filters and switch, status wording.
 
 ## Tests
 `tests/e2e/viewer.spec.js`, `tests/e2e/asset-configurer.spec.js`. Set `LWPG_VIEWER_STATIC_ROOT` to the `node scripts/build-pages.mjs` output to test the Pages artifact.

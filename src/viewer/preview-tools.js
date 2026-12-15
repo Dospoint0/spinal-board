@@ -5,7 +5,7 @@
  *   createPreviewTools   prepare the reusable controls and show one set of tools
  *     show               attach only the sections for the current asset
  *     clear              detach tools and clear the active control bindings
- *   toolSection          make a named placeholder section
+ *   toolSection          make a named placeholder menu (collapsible <details>)
  */
 import { isPngAsset } from "../runtime/png-replay.js";
 import { createAnimationSelect } from "./animation-select.js";
@@ -66,15 +66,19 @@ export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }
 }
 
 /** In: stable tool ID, approved tool name, optional control element.
- * Out: a native section with its heading.
- * Why: both hosts present the same controls in the approved section order. */
+ * Out: a native collapsible menu (<details>, open) with its heading as the summary.
+ * Why: both hosts present the same controls in the approved section order; the right
+ *   side is divided into collapsible menus (B-056); the open state is view-only. */
 function toolSection(id, name, control) {
-  // PLACEHOLDER: not designed (native section and heading).
-  const section = document.createElement("section");
+  // PLACEHOLDER: not designed (native details, summary and heading).
+  const section = document.createElement("details");
   section.dataset.viewerTool = id;
+  section.open = true;
+  const summary = document.createElement("summary");
   const heading = document.createElement("h2");
   heading.textContent = name;
-  section.append(heading);
+  summary.append(heading);
+  section.append(summary);
   if (control) section.append(control);
   return section;
 }

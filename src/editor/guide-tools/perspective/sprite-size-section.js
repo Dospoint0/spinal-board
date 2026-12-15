@@ -23,7 +23,9 @@ export function createSpriteSizeSection(deps) {
   const { heightInfo, profileFor, setProfile } = model;
   const { isAutoFor, isDepthOrdering, applyAll } = sizing;
 
-  const spriteSection = h("section", { class: "panel-section persp-sprite", id: "persp-sprite-section" });
+  // PLACEHOLDER: not designed. Collapsible like the other right-panel sections (B-056);
+  // replaceChildren keeps the <details> element, so its open state survives rebuilds.
+  const spriteSection = h("details", { class: "panel-section persp-sprite", id: "persp-sprite-section", open: true });
   deps.panelAnchor.after(spriteSection);
 
   /** In: none (selected sprite).
@@ -39,7 +41,7 @@ export function createSpriteSizeSection(deps) {
     const character = charactersById.get(sprite.characterId);
     const info = heightInfo(sprite);
     const prof = profileFor(sprite.characterId);
-    spriteSection.append(h("h3", { text: "Size & height" }));
+    spriteSection.append(h("summary", {}, h("h3", { text: "Size & height" })));
     let note;
     const auto = isAutoFor(sprite);
     if (!settings.enabled) {
