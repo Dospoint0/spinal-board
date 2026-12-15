@@ -1,6 +1,6 @@
 /**
  * sprite-spine-edits.js: per-sprite Spine asset edits stored in the scene (B-052).
- * A sprite's `spineEdits` is a whole companion v1 object that replaces the
+ * A sprite's `spineEdits` is a whole companion v2 object that replaces the
  * loaded `.spinal.json` for that sprite only (owner decision 2026-12-15).
  *
  * INDEX

@@ -604,7 +604,7 @@ export class SceneController {
   }
 
   /** In: scene sprite id.
-   * Out: the sprite's frozen companion v1 edit for its current character, or null (none / not Spine).
+   * Out: the sprite's frozen companion v2 edit for its current character, or null (none / not Spine).
    * Why: B-052: configurer edits are stored per sprite and replace the file companion. */
   getSpriteSpineEdits(id) {
     const sprite = this.sprites.get(id);
@@ -613,7 +613,7 @@ export class SceneController {
   }
 
   /**
-   * In:   sprite id, companion v1 object (decodeCompanion / encodeCompanionBytes shape) or null to clear.
+   * In:   sprite id, companion v2 object (decodeCompanion / encodeCompanionBytes shape) or null to clear.
    * Out:  true when accepted (also when unchanged); false for unknown / non-Spine sprites or an invalid companion.
    * Why:  B-052: the edit replaces the file companion for this sprite only (slot defaults,
    *       hitboxes, actions) in the editor and in wallpapers; saving to the file is separate.
@@ -643,7 +643,7 @@ export class SceneController {
   }
 
   /**
-   * In:   character id, variant id, companion v1 object now in that variant's file, or null (no file).
+   * In:   character id, variant id, companion v2 object now in that variant's file, or null (no file).
    * Out:  number of loaded sprites updated; 0 for an invalid companion.
    * Why:  B-063: after an in-place save every sprite of that asset variant must act on
    *       the new file at once, not on the companion fetched before the save.
@@ -838,9 +838,10 @@ export class SceneController {
 
   /** In: sprite; the pressed canvas CSS-px point (x, y). Out: none.
    * Why: a click plays the sprite's companion action at that point (B-009) and
-   *   otherwise the legacy voice + bubble + hold animation. A click while a
-   *   companion action runs on the sprite is ignored (owner, 2026-12-15).
-   * Side effects: audio, bubble, animation tracks. */
+   *   otherwise the legacy voice + bubble + hold animation. A click while a finite
+   *   companion action runs on the sprite is ignored; a running looping set is an
+   *   idle and gives way to the clicked action (owner, 2026-12-15).
+   * Side effects: audio, bubble, animation tracks; may stop a looping set. */
   pressSprite(sprite, x, y) {
     if (!sprite) return;
     if (sprite.model.spineActionActive) return;
@@ -859,15 +860,12 @@ export class SceneController {
   }
 
   /** In: sprite and the pressed canvas CSS-px point (non-finite = unknown).
-   * Out: the companion action a click there plays, or null for the legacy path.
-   * Why: only a resolved, non-looping action replaces today's click behaviour. */
+   * Out: the companion action (finite or looping set) a click there plays, or null for the legacy path.
+   * Why: any resolved action replaces the legacy click behaviour; no companion or no point keeps it. */
   _clickAction(sprite, x, y) {
     const model = sprite.model;
     if (!model.effectiveCompanion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-    const action = model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
-    // PROVISIONAL: depends on set-level loop decision (Step.loop is per step in v1).
-    if (!action || action.steps.some((step) => step.loop === true)) return null;
-    return action;
+    return model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
   }
 
   /** In: sprite id and draft hidden slot names. Out: true if installed on loaded Spine.
@@ -879,7 +877,8 @@ export class SceneController {
   }
 
   /** In: sprite id and a companion-format action draft.
-   * Out: Promise<boolean>; true on completion; false for rejection or cancellation.
+   * Out: Promise<boolean>; true on completion; false for rejection or cancellation
+   *   (a looping set never completes; it settles false when stopped or replaced).
    * Why: authoring Play shares the runtime's animation, visibility and bubble handling. */
   playSpineAction(id, action) {
     const sprite = this.sprites.get(id);

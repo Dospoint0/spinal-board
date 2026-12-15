@@ -6,7 +6,7 @@
  *     read / change        current companion; validated mutation
  *     publish              hand one stored draft to the host; restore the previous one if rejected
  *   seedSpineDraft         start a draft from a host's per-sprite companion (or none)
- *   validDraft             internal: decode a v1 or normalized companion, or null
+ *   validDraft             internal: decode a v2 file-form or normalized companion, or null
  */
 import { COMPANION_VERSION, decodeCompanion } from "../runtime/companion-format.js";
 
@@ -57,7 +57,7 @@ export function createSpineDraftData(draft, readBase, { onSpineEdits = null, onR
   return { read, change };
 }
 
-/** In: draft record and a host's per-sprite companion v1 object, or null/undefined for none.
+/** In: draft record and a host's per-sprite companion v2 object, or null/undefined for none.
  * Out: none; sets draft.companion to the validated companion, or null (use the file companion).
  * Why: in embedded mode the sprite's stored edits, not the mount's retained draft, are the truth on open.
  *   An invalid companion is treated as none rather than half-applied. */
@@ -65,9 +65,9 @@ export function seedSpineDraft(draft, spineEdits) {
   draft.companion = spineEdits ? validDraft(structuredClone(spineEdits)) : null;
 }
 
-/** In: a writable companion object, either v1 file form or the normalized form drafts hold.
+/** In: a writable companion object, either v2 file form or the normalized form drafts hold.
  * Out: the validated, frozen companion, or null if it has any issue.
- * Why: a normalized absent action is null (what onSpineEdits sends), but a v1 file represents
+ * Why: a normalized absent action is null (what onSpineEdits sends), but a v2 file represents
  *   absence by omission, so both edited and host-stored drafts must drop it before decoding. */
 function validDraft(raw) {
   if (raw.defaultAction === null) delete raw.defaultAction;

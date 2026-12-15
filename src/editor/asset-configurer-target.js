@@ -83,7 +83,7 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
     return true;
   }
 
-  /** In: captured sprite, source entry, companion (v1) or null to clear.
+  /** In: captured sprite, source entry, companion (v2) or null to clear.
    * Out: promise of true only when the same target accepted the edit.
    * Why: Spine edits live on the originating sprite (B-052); the runtime validates,
    *   persists and announces the change (settingsApplied), so the stage updates at once. */

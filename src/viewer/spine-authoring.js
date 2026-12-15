@@ -71,7 +71,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
    *   host's per-sprite edits replace the retained draft on open, so sprites never share drafts. */
   function show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits } = {}) {
     if (onSpineEdits || spineEdits !== undefined) seedSpineDraft(draft, spineEdits);
-    const session = { sprite, draft, hasCompanion, selectedId: null, drawing: false, playing: false };
+    const session = { sprite, draft, hasCompanion, selectedId: null, drawing: false, playing: null };
     session.file = createSpineDraftData(draft, () => sprite.model.companion,
       { onSpineEdits: onSpineEdits ?? null, onRevert: () => reverted(session) });
     active = session;
@@ -153,25 +153,29 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     }, { outlines: false, rows: false });
   }
 
-  /** In: ordered source steps. Out: copies steps to all triggers, preserving each ending idle.
+  /** In: ordered source steps. Out: copies steps to all triggers, preserving each loop and ending idle.
    * Why: apply-to-all copies data, never introduces shared step references. */
   function applyToAll(steps) {
     update((file) => {
-      file.defaultAction = { steps: structuredClone(steps), endIdle: file.defaultAction?.endIdle ?? null };
+      file.defaultAction = { loop: file.defaultAction?.loop ?? false, steps: structuredClone(steps),
+        endIdle: file.defaultAction?.endIdle ?? null };
       for (const hitbox of file.hitboxes) hitbox.action.steps = structuredClone(steps);
     }, { outlines: false });
   }
 
   /** In: explicit clicked action or, by default, the selected trigger's action.
    * Out: runs the chosen action only on the preview model.
-   * Why: Play auditions the draft before it is written to an asset. */
+   * Why: Play auditions the draft before it is written to an asset. Like a stage click, a
+   *   running finite action blocks a new Play, but a running looping set gives way (B-065). */
   async function play(action = active && targetAction(active.file.read(), active.selectedId)) {
     const session = active;
-    if (!ready() || !action || session.playing) return;
-    session.playing = true;
+    if (!ready() || !action || (session.playing && !session.playing.loop)) return;
+    const run = { loop: action.loop === true };
+    session.playing = run;
     feedback.value = "Playing";
     const finished = await scene.playSpineAction(session.sprite.id, action);
-    session.playing = false;
+    if (session.playing !== run) return; // a later Play replaced this looping set
+    session.playing = null;
     if (active === session) feedback.value = finished ? "Played" : "Action not played";
   }
 

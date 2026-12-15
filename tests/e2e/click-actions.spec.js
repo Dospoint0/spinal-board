@@ -1,15 +1,16 @@
 /**
  * B-009: wallpaper click routing through `.spinal.json` companions. A click on
  * a Spine sprite plays the companion action at that point (hitbox, else the
- * default on artwork); a click during a running action is ignored; endIdle
- * loops afterwards. Sprites without a companion, and actions with a looping
- * step (pending the set-level loop decision), keep the legacy click path.
+ * default on artwork); a click during a running finite action is ignored; endIdle
+ * loops afterwards. A looping set (B-065) repeats all its steps, never reaches
+ * endIdle and does not block clicks: a click starts the clicked action. Sprites
+ * without a companion keep the legacy click path.
  * Covered in the editor's Preview mode (and Edit mode gating) and an offline
  * exported package. The live page (`wallpaper.html`) shares the exported
  * input path (`attachWallpaperInput`) but exposes no `__lwpg` test probe.
  *
  * INDEX
- *   writeLibrary    temporary hero (hitbox + default) / looper / plain library
+ *   writeLibrary    temporary hero (hitbox + default) / looper (hitbox + looping default) / plain library
  *   installProbe    page helpers: models by role, stable click points, track name
  *   readRoles       per-role { track, active } snapshot
  *   clickAt         mouse click at a stage point on #stage-canvas
@@ -27,7 +28,7 @@ const EXPORTS = join(ROOT, ".fixtures", "exports");
 const CACHE = join(ROOT, ".fixtures", "cache", "4.1");
 
 const HERO = {
-  spinal: 1,
+  spinal: 2,
   defaultAction: { steps: [{ type: "animation", name: "shoot", repeat: 2 }], endIdle: "run" },
   hitboxes: [{
     id: "h1", name: "Head", bone: "head",
@@ -35,8 +36,11 @@ const HERO = {
     action: { steps: [{ type: "animation", name: "jump" }], endIdle: "walk" },
   }],
 };
-// PROVISIONAL: depends on set-level loop decision (looping actions keep the legacy click).
-const LOOPER = { spinal: 1, defaultAction: { steps: [{ type: "animation", name: "jump", loop: true }], endIdle: "run" } };
+const LOOPER = {
+  spinal: 2,
+  defaultAction: { loop: true, steps: [{ type: "animation", name: "jump" }, { type: "animation", name: "walk" }], endIdle: "run" },
+  hitboxes: [{ ...HERO.hitboxes[0], action: { steps: [{ type: "animation", name: "shoot", repeat: 2 }], endIdle: "aim" } }],
+};
 
 const SPRITES = [
   { characterId: "hero", animation: "idle", clickAnimation: "none", x: 0.2, y: 0.5, scale: 0.6 },
@@ -64,7 +68,7 @@ function writeLibrary() {
 async function installProbe(page) {
   await page.addInitScript(() => {
     const models = () => window.__spineViewer?.players ?? window.__lwpg?.stage.drawOrder() ?? [];
-    const role = (m) => (!m.companion ? "plain" : m.companion.hitboxes.length ? "hero" : "looper");
+    const role = (m) => (!m.companion ? "plain" : m.companion.defaultAction?.loop ? "looper" : "hero");
     const size = () => { const c = document.getElementById("stage-canvas"); return [c.clientWidth, c.clientHeight]; };
     /** Class of a stage point: only `m` under it, then which action it resolves to. */
     const classify = (all, m, x, y, w, h) => {
@@ -116,7 +120,8 @@ async function clickAt(page, p, { hold = false } = {}) {
 }
 
 /** In: page with the three sprites loaded and the probe installed.
- * Out: none; asserts hitbox, ignore-while-running, endIdle, default, looping fallback and plain sprite. */
+ * Out: none; asserts hitbox, ignore-while-running, endIdle, default, looping set repeat and
+ *   click-through, and the plain sprite's legacy click. */
 async function expectRouting(page) {
   await expect.poll(() => page.evaluate(() => window.clickProbe?.ready() ?? false), { timeout: 40000 }).toBe(true);
   const head = await page.evaluate(() => window.clickProbe.point("hero", "hitbox"));
@@ -137,14 +142,29 @@ async function expectRouting(page) {
   expect(await readRoles(page, "hero")).toEqual({ track: "shoot", active: true });
   await expect.poll(() => readRoles(page, "hero"), { timeout: 10000 }).toEqual({ track: "run", active: false });
 
-  // Looping companion action and a sprite without a companion: legacy hold-to-play click animation.
-  for (const r of ["looper", "plain"]) {
-    const p = await page.evaluate((r) => window.clickProbe.point(r, r === "plain" ? "artwork" : "default"), r);
-    expect(p, r).not.toBeNull();
-    await clickAt(page, p, { hold: true });
-    expect(await readRoles(page, r), r).toEqual({ track: "shoot", active: false });
-    await page.mouse.up();
-  }
+  // Looping set: plays all its steps, then starts again from the first; never reaches endIdle.
+  const loopBody = await page.evaluate(() => window.clickProbe.point("looper", "default"));
+  expect(loopBody).not.toBeNull();
+  await clickAt(page, loopBody);
+  expect(await readRoles(page, "looper")).toEqual({ track: "jump", active: false });
+  const fast = { timeout: 10000, intervals: [25] };
+  await expect.poll(() => readRoles(page, "looper"), fast).toEqual({ track: "walk", active: false });
+  await expect.poll(() => readRoles(page, "looper"), fast).toEqual({ track: "jump", active: false });
+  await expect.poll(() => readRoles(page, "looper"), fast).toEqual({ track: "walk", active: false });
+  // A click during the looping set is not ignored: it starts the clicked (finite) action.
+  // The head hitbox follows its bone, so find it on the current pose.
+  const loopHead = await page.evaluate(() => window.clickProbe.point("looper", "hitbox"));
+  expect(loopHead).not.toBeNull();
+  await clickAt(page, loopHead);
+  expect(await readRoles(page, "looper")).toEqual({ track: "shoot", active: true });
+  await expect.poll(() => readRoles(page, "looper"), { timeout: 10000 }).toEqual({ track: "aim", active: false });
+
+  // A sprite without a companion: legacy hold-to-play click animation.
+  const p = await page.evaluate(() => window.clickProbe.point("plain", "artwork"));
+  expect(p).not.toBeNull();
+  await clickAt(page, p, { hold: true });
+  expect(await readRoles(page, "plain")).toEqual({ track: "shoot", active: false });
+  await page.mouse.up();
 }
 
 test.beforeAll(() => {

@@ -543,7 +543,7 @@ async function _planSpine(payload, contentRoot) {
   }
   const companionBytes = encodeCompanionBytes(payload.companion);
   if (!companionBytes) {
-    throw new AssetSaveError(400, "invalid_companion", "The companion draft is not a valid v1 companion.");
+    throw new AssetSaveError(400, "invalid_companion", "The companion draft is not a valid v2 companion.");
   }
   const companionBuffer = Buffer.from(companionBytes);
   const sourceRels = [pathPlan.skeleton, pathPlan.atlas, ...pathPlan.textures];

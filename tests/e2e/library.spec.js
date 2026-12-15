@@ -89,7 +89,7 @@ test("scanner: companion files do not change picker items or variants", () => {
   writeFileSync(join(dir, "mage", "mage.spinal.json"), "malformed");
   // Orphans: a companion without a skeleton, and one whose name mimics a JSON
   // skeleton with an atlas, must not become items either.
-  writeFileSync(join(dir, "orphan.spinal.json"), '{"spinal":1}');
+  writeFileSync(join(dir, "orphan.spinal.json"), '{"spinal":2}');
   writeFileSync(join(mage, "extra.spinal.json"), '{"skeleton":{"spine":"4.1.00"}}');
   writeFileSync(join(mage, "extra.spinal.atlas"), "mage.png\n");
   expect(summary(dir)).toEqual(before);

@@ -157,11 +157,16 @@ test("static editor separate-folder save copies exact dependencies", async ({ br
   const dialog = page.locator("#asset-configurer-dialog");
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   await dialog.locator("[data-viewer-spine-part]").first().uncheck();
+  // B-065: an authored action-level loop is written to the file.
+  await dialog.locator("[data-viewer-action-add]").click();
+  await dialog.locator("[data-viewer-action-loop]").check();
   await dialog.locator("[data-viewer-save-mode]").selectOption("separate");
   await dialog.locator("[data-viewer-save-destination]").click();
   await dialog.locator("[data-viewer-save-btn]").click();
   await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Saved");
-  expect(await readOpfsText(page, "saved", "hero40_00.spinal.json")).toContain('"spinal": 1');
+  const savedCompanion = JSON.parse(await readOpfsText(page, "saved", "hero40_00.spinal.json"));
+  expect(savedCompanion).toMatchObject({ spinal: 2, defaultAction: { loop: true, steps: [{ type: "animation" }] } });
+  expect(savedCompanion.defaultAction.steps[0]).not.toHaveProperty("loop");
   const copied = await page.evaluate(async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("saved");
     const names = [];
@@ -240,8 +245,8 @@ test("desktop writer saves exact dependencies, detects conflicts, and undoes in-
       skel: "library/characters/hero40/hero40_00.skel",
       atlas: "library/characters/hero40/hero40_00.atlas",
     };
-    const firstCompanion = { spinal: 1, parts: { hidden: ["portal-bg"] }, hitboxes: [] };
-    const secondCompanion = { spinal: 1, parts: { hidden: ["other-slot"] }, hitboxes: [] };
+    const firstCompanion = { spinal: 2, parts: { hidden: ["portal-bg"] }, hitboxes: [] };
+    const secondCompanion = { spinal: 2, parts: { hidden: ["other-slot"] }, hitboxes: [] };
     const save = (mode, companion, baseHash, extra = {}) => savePost(request, "/api/save", {
       mode, kind: "spine", asset, companion, baseHash, ...extra,
     }, headers);
@@ -263,7 +268,7 @@ test("desktop writer saves exact dependencies, detects conflicts, and undoes in-
     const destCompanion = join(dest, "characters/hero40/hero40_00.spinal.json");
     expect(readCompanionBytes(await readFile(destCompanion)).companion.parts.hidden).toEqual(["other-slot"]);
     const secondBytes = await readFile(destCompanion);
-    const foreign = JSON.stringify({ spinal: 1, parts: { hidden: ["external"] }, hitboxes: [] });
+    const foreign = JSON.stringify({ spinal: 2, parts: { hidden: ["external"] }, hitboxes: [] });
     await writeFile(destCompanion, foreign);
     expect((await save("separate", firstCompanion, secondData.targetHash, { grantId: grant.id })).status()).toBe(409);
     expect(await readFile(destCompanion, "utf8")).toBe(foreign);
@@ -323,12 +328,12 @@ test("save service keeps private backups with mode 0700/0600 and deletes them on
     const asset = { skel: "hero40/hero40_00.skel", atlas: "hero40/hero40_00.atlas" };
     const first = await service.save({
       mode: "inplace", kind: "spine", asset, baseHash: null,
-      companion: { spinal: 1, parts: { hidden: ["portal-bg"] }, hitboxes: [] },
+      companion: { spinal: 2, parts: { hidden: ["portal-bg"] }, hitboxes: [] },
     });
     expect(first.targetHash).toMatch(/^[0-9a-f]{64}$/);
     const second = await service.save({
       mode: "inplace", kind: "spine", asset, baseHash: first.targetHash,
-      companion: { spinal: 1, parts: { hidden: ["other"] }, hitboxes: [] },
+      companion: { spinal: 2, parts: { hidden: ["other"] }, hitboxes: [] },
     });
     const backups = readdirSync(backupRoot);
     expect(backups).toHaveLength(1);

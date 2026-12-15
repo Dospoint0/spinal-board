@@ -250,6 +250,23 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("step-type").nth(1).selectOption("bubble");
   await action("drag").nth(1).press("ArrowUp");
   expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
+
+  // B-065: loop belongs to the action (set), stays with its trigger, and a looping Play gives way.
+  await action("loop").check();
+  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: null });
+  expect((await inspection()).draft.hitboxes[0].action.loop).toBe(false);
+  await action("drag").first().click({ button: "right" });
+  await action("apply-all").click();
+  expect((await inspection()).draft.defaultAction.loop).toBe(true);
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: false, endIdle: "idle" });
+  const status = page.locator("[data-viewer-spine-status]");
+  await action("play").click();
+  await expect(status).toHaveText("Playing");
+  await page.waitForTimeout(2000); // longer than one pass of the set: it is still playing
+  await expect(status).toHaveText("Playing");
+  const looping = await outline.boundingBox();
+  await page.mouse.click(looping.x + looping.width / 2, looping.y + looping.height / 2);
+  await expect(status).toHaveText("Played");
   expect(errors).toEqual([]);
 });
 
@@ -689,7 +706,7 @@ test("B-052 host contract: spineEdits seed the draft and onSpineEdits gets each 
   const { errors, canvas, inspect } = await openSpine(page);
   const slots = await page.locator("[data-viewer-spine-part]").evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerSpinePart));
   const [seeded, toggled] = slots;
-  await page.evaluate((hidden) => { window.__seed = { spinal: 1, parts: { hidden: [hidden] }, hitboxes: [] }; }, seeded);
+  await page.evaluate((hidden) => { window.__seed = { spinal: 2, parts: { hidden: [hidden] }, hitboxes: [] }; }, seeded);
   await showAsHost(page, () => ({
     spineEdits: window.__seed,
     onSpineEdits: async (companion) => { (window.__calls ??= []).push(JSON.parse(JSON.stringify(companion))); return true; },
