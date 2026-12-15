@@ -20,6 +20,9 @@ const port = Number(process.env.LWPG_TEST_PORT) || 8092;
 const origin = `http://127.0.0.1:${port}`;
 const writeToken = process.env.LWPG_TEST_WRITE_TOKEN || "spinal-board-test-write-token-0123456789";
 process.env.LWPG_TEST_WRITE_TOKEN = writeToken;
+// Exports call /api/export/open; never open real file-manager windows during tests
+// (inherited by the Electron specs' server too).
+process.env.LWPG_NO_FILE_MANAGER = "1";
 
 export default defineConfig({
   testDir: "tests/e2e",
