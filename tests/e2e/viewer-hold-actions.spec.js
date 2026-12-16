@@ -10,7 +10,7 @@
  *   chooseStepAnimation  pick a step's animation in its combobox (B-084)
  *   addStep              add one animation step to the shown action
  *   Tests: default click/hold kept apart + Interact press/hold, Interact looping hold ends after its
- *     pass on release (fixme, Q18), hitbox hold via host round trip + reload + apply-to-all per kind,
+ *     pass on release (Q18), hitbox hold via host round trip + reload + apply-to-all per kind,
  *     ZIP save carries the hold action, LEGACY hold steps converted
  */
 import { test, expect } from "playwright/test";
@@ -134,9 +134,7 @@ test("default click and hold actions are edited apart, and Interact plays the ho
   expect(errors).toEqual([]);
 });
 
-// PROVISIONAL: depends on a public runtime member that ends a looping action after its current pass
-// (B-087 Q18 for the configurer; `spineActionRun` is runtime-internal). Fails today: the loop never ends.
-test.fixme("Interact: a held looping hold action loops while held, finishes its current pass after release, then idles", async ({ page }) => {
+test("Interact: a held looping hold action loops while held, finishes its current pass after release, then idles", async ({ page }) => {
   const { errors, canvas, action, kind, inspection } = await openSpine(page);
   const idle = (await page.evaluate(() => window.__spinalViewer.inspect())).animation;
   await addStep(action, "jump");

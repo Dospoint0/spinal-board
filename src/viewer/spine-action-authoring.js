@@ -7,7 +7,9 @@
  *     setAction / applyToAll     write the chosen action, or copy it to every trigger (same press kind)
  *     play                       play an action (default: the selected trigger's) on the preview
  *     previewClick               Interact tool: play the hitbox/default click or hold action under a press
- *     endPress                   Interact tool: a release before the hold threshold plays the click
+ *     endPress                   Interact tool: a release before the hold threshold plays the click,
+ *                                after it ends a held looping hold set
+ *     endHeldLoop                the held looping hold set finishes its current pass, then idles (Q18)
  *     cancelPress                drop a waiting Interact press
  *     clear                      stop an audition, a waiting press and close menus when the asset goes
  *   targetAction                 read the selected or default action of one press kind from a companion
@@ -19,6 +21,9 @@
  *   B-087 (b): each trigger has a click action (`action` / `defaultAction`) and a hold action
  *   (`holdAction` / `defaultHoldAction`); the press-kind select chooses which one the editor shows.
  *   The Interact press waits like the stage (runtime HOLD_THRESHOLD_MS) only where a hold action applies.
+ *   A looping hold set it starts loops while held; the release (or the next Interact press) lets it
+ *   finish its current pass, then idle (scene.endSpineActionAfterPass, Q18/Q19). Play of a looping
+ *   hold set keeps looping until replaced or stopped.
  */
 import { createActionStepsEditor } from "./action-steps-editor.js";
 import { createAnimationAudition } from "./animation-audition.js";
@@ -55,7 +60,8 @@ export function createSpineActionAuthoring({ scene, canvas, pointerTools, sessio
   });
   kindLabel.append(" Press ", kindSelect);
   element.append(label, kindLabel, actions.element);
-  let pending = null;
+  let pending = null; // the Interact press still down: { click, timer, active }
+  let heldLoop = null; // { active, run }: the looping hold set that press started (Q18)
   let lastPlayed = null; // diagnostics: the action the latest Play started (inspect().spine.played)
   canvas.addEventListener("pointerdown", previewClick);
 
@@ -121,6 +127,7 @@ export function createSpineActionAuthoring({ scene, canvas, pointerTools, sessio
     if (pointerTools.current() !== "interact" || !ready() || session().drawing || event.button !== 0
       || event.defaultPrevented) return;
     cancelPress();
+    endHeldLoop();
     const [x, y] = stagePoint(canvas, event);
     const active = session();
     const at = (trigger) => active.sprite.model.spineActionAtPoint(x, y, canvas.clientWidth, canvas.clientHeight,
@@ -132,21 +139,40 @@ export function createSpineActionAuthoring({ scene, canvas, pointerTools, sessio
       return;
     }
     const timer = setTimeout(() => {
-      cancelPress();
-      if (session() === active) void play(hold);
+      if (session() !== active) return cancelPress();
+      pending = { ...pending, click: null, timer: 0 }; // the release now only ends a held loop
+      const before = active.playing;
+      void play(hold); // sets active.playing synchronously when the Play is accepted
+      if (active.playing?.loop && active.playing !== before) heldLoop = { active, run: active.playing };
+      else cancelPress();
     }, HOLD_THRESHOLD_MS);
     pending = { click, timer, active };
     for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, endPress, true);
     window.addEventListener("blur", endPress);
   }
 
-  /** In: the release (pointerup/cancel or window blur) of a waiting Interact press.
-   * Out: none; plays the click action resolved at press time.
-   * Why: like the stage, a quick press is a click even where a hold action exists. */
+  /** In: the release (pointerup/cancel or window blur) of a waiting or held Interact press.
+   * Out: none; plays the click action resolved at press time, or ends the press's looping hold.
+   * Why: like the stage, a quick press is a click even where a hold action exists, and a
+   *   looping hold set finishes its current pass after release (B-087 Q18). */
   function endPress() {
     const waiting = pending;
     cancelPress();
+    endHeldLoop();
     if (waiting?.click && session() === waiting.active) void play(waiting.click);
+  }
+
+  /** In: none. Out: none; forgets the held looping hold set.
+   * Why: the press that started it ended (release, cancel, blur or the next Interact press): it
+   *   finishes its current pass, then idles, like the stage (owner 2026-12-16, Q18). Only a loop
+   *   Interact's own hold started and that still runs is ended; a later Play is left alone.
+   * Side effects: scene.endSpineActionAfterPass on the preview sprite. */
+  function endHeldLoop() {
+    const held = heldLoop;
+    heldLoop = null;
+    if (held && session() === held.active && held.active.playing === held.run) {
+      scene.endSpineActionAfterPass(held.active.sprite.id);
+    }
   }
 
   /** In: none. Out: none; forgets a waiting Interact press and its listeners.
@@ -163,6 +189,7 @@ export function createSpineActionAuthoring({ scene, canvas, pointerTools, sessio
    * Why: switching or unloading the asset must not leave a preview animation or popover behind. */
   function clear() {
     cancelPress();
+    heldLoop = null;
     lastPlayed = null;
     audition.play(null);
     actions.closeMenu();
