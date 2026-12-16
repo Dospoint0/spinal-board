@@ -15,8 +15,10 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 #### Answered 2026-12-16 (B-087 hold trigger, questions 16–18)
 16. Hold threshold 450 ms. 17. A hold plays the sprite's voice/bubble like a click. 18. A looping hold action finishes its current loop after release, then returns to idle (stage done; configurer Interact preview waits on question 19).
 
-#### Open (B-087c, 2026-12-16): question 19
-19. Decision needed: how does the configurer's Interact preview end a held looping hold after its current pass (Q18)?
+#### Answered 2026-12-16 (B-087c): question 19
+19. Option A: new public `scene.endSpineActionAfterPass(spriteId) -> boolean`; the configurer Interact calls it on release (DECISIONS 2026-12-16). In progress.
+<!-- question 19 options kept below for reference -->
+Decision was: how does the configurer's Interact preview end a held looping hold after its current pass (Q18)?
 Context: the stage does it inside the runtime (`releaseSprite` → the run's `endAfterPass()`). Interact plays the draft's hold action with `scene.playSpineAction` on its own timer, and no public runtime member can end a looping action after its pass (`stopSpineAction` cancels at once). A spec reproduces it (`viewer-hold-actions.spec.js`, `test.fixme`); a probe fix passed 15/15 but used a runtime-internal getter.
 | | A: new scene method | B: publish the run handle | C: option on playSpineAction | D: route Interact through press/release |
 |---|---|---|---|---|
@@ -242,7 +244,7 @@ Needs: nothing (hold threshold 450 ms, owner Q16) | Depends on: (b) runtime wave
 Done 2026-12-16 (b, runtime): companion fields hitbox `holdAction` and root `defaultHoldAction` (click-action shape; encoded only when set). A press with a hold action waits: release before `HOLD_THRESHOLD_MS` (450 ms, PLACEHOLDER: not designed) plays the click, holding past it plays the hold action; without one, presses are unchanged. Press handling moved word for word to `src/runtime/scene-press.js` first. hold-actions spec. Next: (b) authoring in the configurer (src/viewer/); (a) with B-085; runtime: a looping hold set ends after its current loop on release (owner Q18), threshold 450 ms and voice/bubble rule confirmed (Q16, Q17).
 Checked 2026-12-16 (a, with B-085): the Playback menu's Click (hold-to-play animation) edits the sprite from the configurer.
 Checked 2026-12-16 (b, configurer): a Press select (PLACEHOLDER: not designed: native select "Press" with Click/Hold next to Trigger) switches the action editor between click and hold actions for the default and each hitbox (`action`/`holdAction`, `defaultAction`/`defaultHoldAction`); Play plays the shown kind; Interact waits `HOLD_THRESHOLD_MS` like the stage; apply-to-all stays within a kind, copy/paste works across kinds; old one-type hold steps convert like click ones; drafts, spineEdits and saves round-trip. viewer-hold-actions spec; stage playback in the runtime hold-actions spec.
-B-087c (parked on question 19): Interact still keeps looping a held looping hold after release; needs a public runtime member (options in question 19). Ready: `test.fixme` in viewer-hold-actions.spec.js (fails before the fix) and the probe diff. Done when the test passes without fixme. Configurer Play of a looping hold stays as is.
+B-087c (question 19 answered: Option A; in progress on wip/cfg): Interact still keeps looping a held looping hold after release; needs a public runtime member (options in question 19). Ready: `test.fixme` in viewer-hold-actions.spec.js (fails before the fix) and the probe diff. Done when the test passes without fixme. Configurer Play of a looping hold stays as is.
 Checked 2026-12-16 (runtime Q16–Q18): 450 ms threshold and the hold voice/bubble rule marked as owner-decided; a looping hold set loops while pressed and, once its press ends (release, cancel, blur or the next press), finishes its current pass through all steps, then returns to idle (endIdle, else the replaced track); a release after another action replaced it changes nothing; looping click sets unchanged. hold-actions spec (editor + offline export), 6/6 repeated.
 
 ### B-088: Configurer look: colour variants and layout options to choose from
