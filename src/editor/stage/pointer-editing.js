@@ -12,12 +12,14 @@
  *   their cursor and the rotate maths are in rotate-handle.js; this file feeds
  *   them the canvas pointerdown/hover and the window moves.
  *   A locked sprite can be selected, but no drag starts on it.
+ *   B-056: in edit mode a press first tries a bubble element (bubble-editing.js),
+ *   then a sprite; picking a sprite drops a selected bubble.
  *   Pointer positions become stage px through ctx.clientToStage (view zoom and
  *   scroll included), so drags move sprites by the same stage amount at any zoom.
  */
 
 /** In: ctx (stage context: scene, state, getPerspective, syncControlsToActive,
- *   clientToStage, elements.stageCanvas); parts (filled by stage.js; read when wiring).
+ *   clientToStage, bubbleSelection, elements.stageCanvas); parts (filled by stage.js; read when wiring).
  * Out: { wirePointerEditing }
  * Why: selection, click animations and drag/resize/rotate share the same pointer stream. */
 export function createPointerEditing(ctx, parts) {
@@ -32,7 +34,7 @@ export function createPointerEditing(ctx, parts) {
    *   sprite (scene.isSpriteLocked: own, layer or category lock) is selected but no drag starts. Every position and drag
    *   distance is in stage px (clientToStage), whatever the view zoom. */
   function wirePointerEditing() {
-    const { canvasSize, pinSprite, updateEditOverlays, updateRotateCursor, startRotate, continueRotate } = parts;
+    const { canvasSize, pinSprite, updateEditOverlays, updateRotateCursor, startRotate, continueRotate, startBubbleDrag, continueBubbleEdit } = parts;
 
     // Clicking a sprite selects it; holding on the sprite plays its click
     // animation. In edit mode, clicking/dragging moves the sprite instead.
@@ -42,6 +44,7 @@ export function createPointerEditing(ctx, parts) {
       if (ev.button !== 0) return; // left button / primary touch only
       const p = clientToStage(ev.clientX, ev.clientY);
       if (startRotate(p)) return; // edit mode: a corner zone of the active sprite
+      if (startBubbleDrag(p)) return; // edit mode: a bubble element above the sprites (B-056)
       // Edit mode selects by artwork; Preview presses also reach hitboxes that
       // extend past the artwork (B-061).
       const sprite = state.editMode ? scene.spriteAtPoint(p.x, p.y) : scene.spriteForPress(p.x, p.y);
@@ -69,7 +72,7 @@ export function createPointerEditing(ctx, parts) {
 
     // Hover: show the rotate cursor over the active sprite's corner zones (edit mode only).
     stageCanvas.addEventListener("pointermove", (ev) => {
-      if (state.dragState || state.resizeState || state.rotateState) return;
+      if (state.dragState || state.resizeState || state.rotateState || state.bubbleState) return;
       updateRotateCursor(state.editMode ? clientToStage(ev.clientX, ev.clientY) : null);
     });
     stageCanvas.addEventListener("pointerleave", () => {
@@ -77,11 +80,13 @@ export function createPointerEditing(ctx, parts) {
     });
 
     window.addEventListener("pointermove", (ev) => {
-      const { dragState, resizeState, rotateState } = state;
-      if (!dragState && !resizeState && !rotateState) return; // idle moves do no work
+      const { dragState, resizeState, rotateState, bubbleState } = state;
+      if (!dragState && !resizeState && !rotateState && !bubbleState) return; // idle moves do no work
       const persp = getPerspective();
       const p = clientToStage(ev.clientX, ev.clientY);
-      if (rotateState) {
+      if (bubbleState) {
+        continueBubbleEdit(p);
+      } else if (rotateState) {
         continueRotate(p, ev.shiftKey);
       } else if (dragState) {
         // The first actual move lifts the sprite to the top of the draw order
@@ -127,12 +132,14 @@ export function createPointerEditing(ctx, parts) {
     });
 
     const endDrag = () => {
-      if (!state.dragState && !state.resizeState && !state.rotateState) return;
-      // A rotation was already saved by setSpriteRotation on each move.
+      if (!state.dragState && !state.resizeState && !state.rotateState && !state.bubbleState) return;
+      // A rotation was already saved by setSpriteRotation on each move, a bubble edit by
+      // setBubblePlace / setSpriteBubbleLook.
       if (state.dragState || state.resizeState) scene.persistStage();
       state.dragState = null;
       state.resizeState = null;
       state.rotateState = null;
+      state.bubbleState = null;
       // Refresh the inspector after manual or perspective resizing, or a rotation.
       syncControlsToActive();
       updateEditOverlays();

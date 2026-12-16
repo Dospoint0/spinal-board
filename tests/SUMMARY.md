@@ -26,7 +26,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/zoom.spec.js` | View-only stage zoom: field, Fit, Ctrl keys, Ctrl+wheel around the pointer, preview, scene reset, unchanged scene file, drag and overlay alignment at 50%/200% |
 | `e2e/collapsible-sections.spec.js` | B-056: right-panel sections and configurer menus are native `<details>`, open by default, collapsible, not saved |
 | `e2e/bubbles.spec.js` | Speech bubbles edited in the configurer's Speech bubble menu (B-056), placed from the bubble panel, and in the offline wallpaper, including layout size and placement-drag distance at 200% stage zoom |
-| `e2e/bubble-panel.spec.js` | B-056 bubble elements in the editor: bubble panel (look, eye, lock, placement, save/reload, leaving the bubble context), bubble layer rows (All/Overlays, select, eye/lock, layer move) |
+| `e2e/bubble-panel.spec.js` | B-056 bubble elements in the editor: bubble panel (look, eye, lock, placement, save/reload, leaving the bubble context), bubble layer rows (All/Overlays, select, eye/lock, layer move), Edit-mode stage pick, drag and corner resize |
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
 | `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js`, `e2e/png-resize.spec.js` | DOM-free edit-list tests; real PNG tool submissions, reset and over-budget rejection; replay across import, reload and Character swaps; native resize edges and offline export |
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |

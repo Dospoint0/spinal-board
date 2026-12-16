@@ -180,6 +180,8 @@ scene.on("activeChanged", () => {
 // B-007: the layers list's eye and lock buttons show the flags.
 scene.on("elementFlagsChanged", () => {
   layers.rebuildLayersPanel();
+  // A hidden sprite also hides its bubble (B-056); the bubble's edit box follows.
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
 });
 
 // B-056: bubble content, look, eye/lock or a bubble added/removed.
@@ -187,7 +189,13 @@ scene.on("bubbleElementsChanged", () => {
   bubbleSelection.sync(); // a bubble without lines is no element any more
   if (bubbleSelection.selectedId() !== null) inspector.syncBubblePanel();
   layers.rebuildLayersPanel();
-  if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
+  // The bubble re-draws on the next frame; its edit box follows then.
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
+});
+
+// B-056: a bubble placed by a drag or Auto position; its edit box follows.
+scene.on("bubbleMoved", () => {
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
 });
 
 scene.on("status", (sprite, status) => {

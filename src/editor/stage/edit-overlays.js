@@ -5,16 +5,16 @@
  * INDEX
  *   createEditOverlays   build this part from the stage context
  *   ensureEditOverlay    create a sprite's overlay box once, with its remove and resize controls (resize skips locked sprites)
- *   updateEditOverlays   place, turn, show or drop every sprite's overlay
+ *   updateEditOverlays   place, turn, show or drop every sprite's overlay (and the selected bubble's box, bubble-editing.js)
  *   removeOverlay        drop one sprite's overlay (the sprite left the stage)
  */
 
-/** In: ctx (stage context: scene, state, getPerspective, clientToStage, elements.stageContent);
- *   parts (filled by stage.js; canvasSize and pinSprite are read at call time).
+/** In: ctx (stage context: scene, state, getPerspective, clientToStage, bubbleSelection, elements.stageContent);
+ *   parts (filled by stage.js; canvasSize, pinSprite and updateBubbleOverlay are read at call time).
  * Out: { updateEditOverlays, removeOverlay }
  * Why: overlays follow the sprite's rendered rect, so they live next to the edit state. */
 export function createEditOverlays(ctx, parts) {
-  const { scene, state, getPerspective, clientToStage } = ctx;
+  const { scene, state, getPerspective, clientToStage, bubbleSelection } = ctx;
   const { stageContent } = ctx.elements;
 
   /** In: sprite on the stage.
@@ -73,7 +73,7 @@ export function createEditOverlays(ctx, parts) {
 
   /** In: current stage geometry, selection and perspective warnings from editor state.
    * Out: no return value; updates stage overlays.
-   * Why: only the selected sprite gets edit affordances; warning-only boxes require active auto-sizing.
+   * Why: only the selected sprite (or bubble) gets edit affordances; warning-only boxes require active auto-sizing.
    *   The box turns with the sprite around its centre, so its controls and rotate-handle.js's
    *   corner zones sit at the corners the user sees. Runs on edits and pointer drags, not per frame. */
   function updateEditOverlays() {
@@ -81,7 +81,8 @@ export function createEditOverlays(ctx, parts) {
     const preview = document.body.classList.contains("preview");
     const persp = getPerspective();
     for (const sprite of scene.sprites.values()) {
-      const selected = state.editMode && sprite.id === scene.activeSpriteId;
+      // A selected bubble (B-056) has its own box (bubble-editing.js), not its sprite's.
+      const selected = state.editMode && sprite.id === scene.activeSpriteId && bubbleSelection.selectedId() === null;
       const warning = sprite.perspInvalid && persp?.isAutoFor(sprite);
       if (preview || (!selected && !warning)) {
         sprite.overlay?.remove();
@@ -104,6 +105,7 @@ export function createEditOverlays(ctx, parts) {
       ov.style.transform = turn ? `rotate(${turn}deg)` : "";
       persp?.decorateOverlay(sprite, ov);
     }
+    parts.updateBubbleOverlay();
   }
 
   /** In: sprite that was removed from the scene.

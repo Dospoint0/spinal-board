@@ -178,3 +178,78 @@ test("the bubble panel leaves for the asset panel when the sprite is selected or
   await expect(page.locator(".sb-handle-body")).toHaveCount(0);
   expect(await page.evaluate((key) => window.__spineViewer.bubbles.select(key), id)).toBe(false);
 });
+
+/** In: editor page, stage point { x, y } (stage px). Out: that point in page px.
+ * Why: the view zoom scales #stage-content; pointer events need page coordinates. */
+async function stageToPage(page, p) {
+  const box = await page.locator("#stage-canvas").boundingBox();
+  const k = box.width / (await page.evaluate(() => document.getElementById("stage-canvas").clientWidth));
+  return { x: box.x + p.x * k, y: box.y + p.y * k, k };
+}
+
+/** In: editor page, from { x, y } (page px), dx, dy (page px). Out: none; a real mouse drag. */
+async function realDrag(page, from, dx, dy) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + dx / 2, from.y + dy / 2);
+  await page.mouse.move(from.x + dx, from.y + dy);
+  await page.mouse.up();
+}
+
+test("Edit mode pins bubbles; a stage click selects one, a drag moves it, its corner handle resizes it", async ({ page }) => {
+  await bootEditor(page);
+  const id = await addBubble(page);
+  const bubbleBox = () => page.evaluate((key) => window.__spineViewer.scene.bubbleBox(key), id);
+  expect(await bubbleBox()).toBeNull(); // not shown until clicked, outside Edit mode
+  await page.locator("#edit-btn").click();
+  await expect.poll(bubbleBox).not.toBeNull(); // pinned in Edit mode
+
+  // A click on the bubble selects it: bubble panel, its own edit box, no sprite box.
+  const start = await bubbleBox();
+  const at = await stageToPage(page, start);
+  await page.mouse.click(at.x, at.y);
+  expect(await page.evaluate(() => window.__spineViewer.bubbles.selected)).toBe(id);
+  await expect(page.locator("#bubble-panel")).toBeVisible();
+  const box = page.locator(`#stage-content .edit-overlay[data-bubble-id="${id}"]`);
+  await expect(box).toBeVisible();
+  await expect(page.locator(`#stage-content .edit-overlay[data-sprite-id="${id}"]`)).toHaveCount(0);
+  await expect(page.locator(`#layers-list .bubble-item[data-bubble-id="${id}"]`)).toHaveAttribute("aria-current", "true");
+
+  // Drag: the bubble moves by the same stage distance and its place is saved.
+  await realDrag(page, at, 40 * at.k, 20 * at.k); // down: a bubble near the top edge is kept on screen
+  await expect.poll(async () => Math.round((await bubbleBox()).x - start.x)).toBe(40);
+  expect(Math.round((await bubbleBox()).y - start.y)).toBe(20);
+  expect((await bubbleOf(page, id)).place?.body).toBeTruthy();
+  await expect(page.locator("#bubble-place-reset")).toBeEnabled();
+
+  // Corner handle: dragging it away from the centre grows the bubble (scale saved).
+  await page.waitForTimeout(50); // the box follows the bubble a frame later
+  const handle = await box.locator(".edit-resize").boundingBox();
+  await realDrag(page, { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 }, 60, 30);
+  await expect.poll(async () => (await bubbleOf(page, id)).scale ?? 1).toBeGreaterThan(1.2);
+  await expect(page.locator("#bubble-scale-number")).not.toHaveValue("1.00");
+  const saved = await bubbleOf(page, id);
+
+  // A locked bubble is not picked on the stage; its handle resizes nothing.
+  await page.locator("#bubble-locked").check();
+  await page.waitForTimeout(50);
+  const lockedHandle = await box.locator(".edit-resize").boundingBox();
+  await realDrag(page, { x: lockedHandle.x + 4, y: lockedHandle.y + 4 }, 40, 40);
+  expect((await bubbleOf(page, id)).scale).toBe(saved.scale);
+  await page.locator("#bubble-locked").uncheck();
+
+  // A click on the sprite (away from the bubble) selects the sprite again.
+  const c = await page.evaluate(() => window.__spineViewer.activeCenter);
+  const spriteAt = await stageToPage(page, { x: c.x, y: c.y + 40 });
+  expect(await page.evaluate(([x, y]) => window.__spineViewer.scene.bubbleAtPoint(x, y), [c.x, c.y + 40])).toBeNull();
+  await page.mouse.click(spriteAt.x, spriteAt.y);
+  expect(await page.evaluate(() => window.__spineViewer.bubbles.selected)).toBeNull();
+  await expect(box).toHaveCount(0);
+  await expect(page.locator("#panel-content")).toBeVisible();
+
+  // Leaving Edit mode unpins the bubbles; everything is kept after a reload.
+  await page.locator("#edit-btn").click();
+  await expect.poll(bubbleBox).toBeNull();
+  await reloadEditor(page);
+  expect(await bubbleOf(page, id)).toMatchObject({ scale: saved.scale, place: saved.place });
+});

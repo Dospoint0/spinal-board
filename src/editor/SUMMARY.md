@@ -24,7 +24,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |
 | `shortcut-help/` | Keyboard-shortcut list (data) and its "?" popover at the bottom strip's right end (B-055) |
 | `view-zoom/` | View-only stage zoom (field, Fit, Ctrl + wheel, Ctrl + "+"/"-"/"0"), stage box sizing in the scroll view, `clientToStage` (pointer -> stage px) |
-| `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize/rotate (corner zones, B-031b), active-sprite keys, scale edits |
+| `stage/` | Stage interaction: edit mode, edit overlays, pointer select/drag/resize/rotate (corner zones, B-031b), active-sprite keys, scale edits; bubble elements in edit mode (pin, pick, drag, corner resize; B-056) |
 | `guide-tools/` | Aspect-ratio frame and the Perspective tool (`guide-tools/perspective/`: guide panel, overlay, calibration, auto-size, depth-order wiring, empty-backdrop presets) |
 | `scene-settings/` | Background mode: background menu (colours, file, bundled backdrops), backdrop image adjustments and stage drag (B-033b), master volume |
 | `export-controls/` | Export and Open folder buttons (server export or browser download) |
