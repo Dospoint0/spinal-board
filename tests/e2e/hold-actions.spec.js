@@ -3,7 +3,8 @@
  * hold action. Where no hold action exists at the point, a press behaves exactly as before
  * (click action on press). Where one exists the press waits: a release before the threshold
  * plays the click (with the voice/bubble defaults), holding past it plays the hold action
- * instead (a looping hold set loops). Click and hold resolve separately (a hitbox with only a
+ * instead (a looping hold set loops while held, then finishes its current pass after release
+ * and returns to idle; Q18). Click and hold resolve separately (a hitbox with only a
  * hold action lets a quick click fall through to the default click). A press while a finite
  * action runs is ignored entirely. Editor Preview and an offline export.
  *
@@ -11,7 +12,7 @@
  *   writeLibrary    temporary library: holder (click + hold actions) and clicker (click only)
  *   installProbe    page helpers: models by role, stable press points, track
  *   pressAt / readRole   mouse press at a stage point / { track, active } of a role
- *   expectHolds     the shared press assertions for one page
+ *   expectHolds     the shared press assertions for one page (incl. Q18 looping hold release)
  */
 import { test, expect } from "playwright/test";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -25,6 +26,8 @@ const EXPORTS = join(ROOT, ".fixtures", "exports");
 const CACHE = join(ROOT, ".fixtures", "cache", "4.1");
 /** Comfortably past the runtime's HOLD_THRESHOLD_MS (450 ms, owner 2026-12-16) / comfortably before it. */
 const LONG = 900, SHORT = 60;
+/** Poll options that catch each step of a looping set. */
+const FAST = { timeout: 10000, intervals: [25] };
 
 const HEAD = { type: "polygon", points: [-150, -150, 150, -150, 150, 150, -150, 150] };
 const HOLDER = {
@@ -95,6 +98,18 @@ async function installProbe(page) {
         const m = window.holdProbe.model(r);
         return { track: m.state.tracks[0]?.animation?.name ?? null, active: m.spineActionActive };
       },
+      /** Records role `r`'s track name on every frame where it changes, until `recorded()`. */
+      record: (r) => {
+        const seen = (window.holdProbe.seen = []);
+        const tick = () => {
+          if (window.holdProbe.seen !== seen) return;
+          const name = window.holdProbe.read(r).track;
+          if (seen[seen.length - 1] !== name) seen.push(name);
+          requestAnimationFrame(tick);
+        };
+        tick();
+      },
+      recorded: () => { const seen = window.holdProbe.seen; window.holdProbe.seen = null; return seen; },
       /** Back to the calm idle pose (cancels actions), so sampled points stay put. */
       calm: () => { for (const m of models()) m.setAnimation("idle"); },
     };
@@ -154,7 +169,7 @@ async function expectHolds(page) {
   await expect.poll(() => readRole(page, "holder"), { timeout: 10000 }).toEqual({ track: "walk", active: false });
 
   // A hitbox with only a hold action: a quick click falls through to the default click;
-  // holding plays its looping hold set (repeats, never blocks).
+  // holding plays its looping hold set (repeats while held, never blocks).
   p = await freshPoint(page, "holder", "head");
   await pressAt(page, p);
   await page.waitForTimeout(SHORT);
@@ -162,11 +177,20 @@ async function expectHolds(page) {
   expect(await readRole(page, "holder")).toEqual({ track: "shoot", active: true });
   p = await freshPoint(page, "holder", "head");
   await pressAt(page, p);
-  const fast = { timeout: 10000, intervals: [25] };
-  await expect.poll(() => readRole(page, "holder"), fast).toEqual({ track: "aim", active: false });
+  await expect.poll(() => readRole(page, "holder"), FAST).toEqual({ track: "aim", active: false });
+  await expect.poll(() => readRole(page, "holder"), FAST).toEqual({ track: "run", active: false });
+  await expect.poll(() => readRole(page, "holder"), FAST).toEqual({ track: "aim", active: false });
+  // Q18: released, it finishes the current pass (the rest of aim, then run), then returns to
+  // idle and stays (frame-by-frame record: no further pass after the release).
+  await page.evaluate(() => window.holdProbe.record("holder"));
   await page.mouse.up();
-  await expect.poll(() => readRole(page, "holder"), fast).toEqual({ track: "run", active: false });
-  await expect.poll(() => readRole(page, "holder"), fast).toEqual({ track: "aim", active: false });
+  await expect.poll(() => readRole(page, "holder"), FAST).toEqual({ track: "idle", active: false });
+  expect(await page.evaluate(() => window.holdProbe.model("holder").spineActionRun)).toBeNull();
+  await page.waitForTimeout(1500);
+  expect(await readRole(page, "holder")).toEqual({ track: "idle", active: false });
+  // Starts at "aim", or at "run" if the step changed just before the release.
+  const seen = await page.evaluate(() => window.holdProbe.recorded());
+  expect(seen[0] === "aim" ? seen : ["aim", ...seen]).toEqual(["aim", "run", "idle"]);
 }
 
 test.beforeAll(() => {
@@ -184,6 +208,36 @@ test("editor Preview: hold actions wait for release or the threshold; voice and 
     await importSceneSprites(page, "B-087 hold editor", SPRITES);
     await expectHolds(page);
 
+    // Q18: a release after another action replaced the looping hold set changes nothing.
+    let p = await freshPoint(page, "holder", "head");
+    await pressAt(page, p);
+    await expect.poll(() => readRole(page, "holder"), FAST).toEqual({ track: "aim", active: false });
+    await page.evaluate(() => {
+      const { scene } = window.__spineViewer;
+      const sprite = scene.findSpriteByModel(window.holdProbe.model("holder"));
+      scene.playSpineAction(sprite.id, { loop: true, steps: [{ animation: { name: "walk" } }] });
+    });
+    await page.mouse.up();
+    await page.waitForTimeout(2500);
+    expect(await readRole(page, "holder")).toEqual({ track: "walk", active: false });
+    expect(await page.evaluate(() => window.holdProbe.model("holder").spineActionRun?.lastPass)).toBe(false);
+
+    // A looping click set is unchanged: it keeps looping after the release.
+    await page.evaluate(() => {
+      const { scene } = window.__spineViewer;
+      const sprite = scene.findSpriteByModel(window.holdProbe.model("clicker"));
+      scene.setSpriteSpineEdits(sprite.id, { spinal: 2, defaultAction: {
+        loop: true, steps: [{ animation: { name: "shoot" } }, { animation: { name: "walk" } }] } });
+    });
+    p = await freshPoint(page, "clicker", "click");
+    await pressAt(page, p);
+    await page.waitForTimeout(SHORT);
+    await page.mouse.up();
+    await expect.poll(() => readRole(page, "clicker"), FAST).toEqual({ track: "shoot", active: false });
+    await expect.poll(() => readRole(page, "clicker"), FAST).toEqual({ track: "walk", active: false });
+    await expect.poll(() => readRole(page, "clicker"), FAST).toEqual({ track: "shoot", active: false });
+    await expect.poll(() => readRole(page, "clicker"), FAST).toEqual({ track: "walk", active: false });
+
     // Voice and bubble: the click defaults play on the click (at release), and a hold plays them
     // with the hold action (same rule as clicks, owner 2026-12-16); nothing plays while waiting.
     await page.evaluate(() => {
@@ -194,7 +248,7 @@ test("editor Preview: hold actions wait for release or the threshold; voice and 
       scene.showSpriteBubble = (sprite) => { calls.bubble++; return bubble(sprite); };
     });
     const calls = () => page.evaluate(() => ({ ...window.holdCalls }));
-    let p = await freshPoint(page, "holder", "body");
+    p = await freshPoint(page, "holder", "body");
     await pressAt(page, p);
     expect(await calls()).toEqual({ voice: 0, bubble: 0 });
     await page.mouse.up();

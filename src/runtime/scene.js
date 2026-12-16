@@ -216,6 +216,7 @@ export class SceneController {
     this.spriteSeq = 0;
     this.holdingSprite = null; // sprite with an active click animation
     this._holdWait = null; // B-087 press waiting for its hold threshold (scene-press.js)
+    this._heldLoop = null; // B-087 Q18 looping hold run still pressed (scene-press.js)
     /** Speech bubbles shown on click (created on first use). Exported
      *  wallpapers load the bubble fonts from their own fonts/ folder. */
     this.bubbles = null;
@@ -527,6 +528,7 @@ export class SceneController {
     this._stopSpriteAudio(sprite);
     if (this.holdingSprite === sprite) this.holdingSprite = null;
     if (this._holdWait?.sprite === sprite) this._cancelHoldWait();
+    if (this._heldLoop?.sprite === sprite) this._heldLoop = null;
     // Revoke object URLs of IndexedDB audio uploads.
     for (const line of sprite.audioEntry?.custom || []) {
       if (line.idb && line.url) {
@@ -1006,7 +1008,8 @@ export class SceneController {
 
   /** In: sprite id and a companion-format action draft.
    * Out: Promise<boolean>; true on completion; false for rejection or cancellation
-   *   (a looping set never completes; it settles false when stopped or replaced).
+   *   (a looping set settles false when stopped or replaced; a released looping hold set
+   *   completes, true, after its current pass, B-087 Q18).
    * Why: authoring Play shares the runtime's animation, visibility, voice and bubble handling. */
   playSpineAction(id, action) {
     const sprite = this.sprites.get(id);

@@ -23,7 +23,7 @@
  *                  B-078 crop: cropped bounds, effective crop, draft preview, clip-space quad
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
- *     playSpineAction / spineActionActive / stopSpineAction   action playback, finite or looping set (preview and clicks)
+ *     playSpineAction / spineActionActive / spineActionRun / stopSpineAction   action playback, finite or looping set (preview and clicks)
  *     update / _applySpinePose / setAnimation / togglePause / restart / setLoop / setSpeed   playback controls
  *     startClickAnimation / stopClickAnimation   legacy hold-to-play controls
  *     layout / layoutPinned / _placeCamera / _orient   place the body on screen (fit a frame)
@@ -1304,7 +1304,7 @@ export class SpineModel {
   /** In: action draft and optional media { voice(voice), bubble(bubble) } callbacks (see
    *   SpineAction; each returns a Promise settled when it ends, or null).
    * Out: Promise<boolean>: true when a finite set completes; false on rejection or cancellation
-   *   (a looping set only ever settles false, when stopped or replaced).
+   *   (a looping set settles false when stopped or replaced, true when ended by `endAfterPass`).
    * Why: preview executes independently from configured playback and rejects overlapping Plays,
    *   except that a running looping set acts as an idle and gives way (owner, 2026-12-15). */
   playSpineAction(raw, media) {
@@ -1323,6 +1323,13 @@ export class SpineModel {
    *   idle and does not block clicks (owner, 2026-12-15). */
   get spineActionActive() {
     return this._spineAction !== null && !this._spineAction.action.loop;
+  }
+
+  /** In: none. Out: the running SpineAction (finite or looping), or null.
+   * Why: a press identifies the run it started, so its release can end that run's loop
+   *   (B-087 Q18) and leave any later action alone. Runtime-internal. */
+  get spineActionRun() {
+    return this._spineAction;
   }
 
   /** In: none. Out: true if a running action was cancelled.

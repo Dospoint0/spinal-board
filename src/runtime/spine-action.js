@@ -6,6 +6,7 @@
  *   _usableStep    internal: a step without its unknown animation, or null when nothing is left
  *   SpineAction    save prior playback and expose the completion promise
  *     advance      start steps up to one that waits (animation, or voice/bubble), the end, or wrap
+ *     endAfterPass a looping set completes at the end of its current pass instead of wrapping
  *     _wait        internal: continue once a step's voice and bubble have ended
  *     update       advance when the current Spine track has finished
  *     finish       settle the promise and restore normal playback
@@ -16,6 +17,9 @@
  *   without an animation waits for its voice and bubble (media callbacks return a
  *   Promise that settles when each ends, or null when nothing plays); a parts-only step
  *   moves on at once.
+ *   A looping set told to `endAfterPass` (a released hold, B-087 Q18) runs its remaining steps
+ *   of the current pass (one run through all its steps), then completes like a finite set:
+ *   endIdle if usable, else the prior track.
  */
 import { COMPANION_LIMITS, COMPANION_VERSION, decodeCompanion, stepContent } from "./companion-format.js";
 
@@ -61,18 +65,20 @@ export class SpineAction {
     this.track = null;
     this.waiting = null;
     this.finished = false;
+    this.lastPass = false;
     this.promise = new Promise((resolve) => { this.resolve = resolve; });
   }
 
   /** In: none. Out: starts steps until one waits (its animation track, or its voice/bubble),
-   *   completes a finite run, or wraps a looping set to its first step (it never completes).
+   *   completes a finite run, or wraps a looping set to its first step (it completes only
+   *   after `endAfterPass`).
    * Why: parts-only steps occupy their sequence position without waiting a frame;
    *   previewAction guarantees a looping set reaches an animation step each pass.
    * Side effects: parts, voice, bubble, track 0; a throwing media callback ends the run (false). */
   advance() {
     const { model, action } = this;
     this.waiting = null;
-    while (!this.finished && (this.index < action.steps.length || action.loop)) {
+    while (!this.finished && (this.index < action.steps.length || (action.loop && !this.lastPass))) {
       if (this.index >= action.steps.length) this.index = 0;
       const { animation, voice, bubble, parts } = action.steps[this.index++];
       if (parts) model._applySpineActionParts(parts.show, parts.hide);
@@ -92,6 +98,14 @@ export class SpineAction {
       if (ends.length) return this._wait(ends);
     }
     if (!this.finished) this.finish(true);
+  }
+
+  /** In: none. Out: none.
+   * Why: a looping hold set finishes its current pass after release, then returns to idle
+   *   (owner 2026-12-16, B-087 Q18); a finished run or a finite set is left alone.
+   * Side effects: the run completes (true) instead of wrapping to its first step. */
+  endAfterPass() {
+    if (!this.finished && this.action.loop) this.lastPass = true;
   }
 
   /** In: promises of the step's voice and bubble. Out: none; advances once all settle.
