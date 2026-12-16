@@ -496,7 +496,9 @@ test("static editor separate-folder save copies exact dependencies", async ({ br
   await dialog.locator("[data-viewer-save-btn]").click();
   await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Saved");
   const savedCompanion = JSON.parse(await readOpfsText(page, "saved", "hero40_00.spinal.json"));
-  expect(savedCompanion).toMatchObject({ spinal: 2, defaultAction: { loop: true, steps: [{ type: "animation" }] } });
+  // B-069: the editor writes combined steps; the file lists only the parts a step has.
+  expect(savedCompanion).toMatchObject({ spinal: 2, defaultAction: { loop: true, steps: [{ animation: { repeat: 1, speed: 1 } }] } });
+  expect(Object.keys(savedCompanion.defaultAction.steps[0])).toEqual(["animation"]);
   expect(savedCompanion.defaultAction.steps[0]).not.toHaveProperty("loop");
   const copied = await page.evaluate(async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("saved");

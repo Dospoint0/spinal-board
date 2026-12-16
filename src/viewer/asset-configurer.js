@@ -12,6 +12,7 @@
  *     restorePreviewPng     after an undone in-place PNG save: restored file + pre-save edits (B-073)
  *     dispose               remove the asset, the observer and the DOM
  *   previewVariant          resolve an exact variant without silent fallback
+ *   hostClips               the optional voiceClips option as a list of names (B-069)
  */
 import { defaultVariant, SceneController } from "../runtime/scene.js";
 import { isPngAsset } from "../runtime/png-replay.js";
@@ -108,12 +109,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    *       (spineEdits) and onSpineEdits(companion|null) -> Promise<boolean>, colour ("#rrggbb"|null)
    *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save),
    *       onFileUndone() (after an in-place save of this asset is undone), and bubble (the opening
-   *       sprite's speech-bubble settings or null) with onBubble(settings|null) -> Promise<boolean> (B-056).
+   *       sprite's speech-bubble settings or null) with onBubble(settings|null) -> Promise<boolean> (B-056),
+   *       and voiceClips (file names of the scene's uploaded voice clips, offered as a step's voice
+   *       clip; absent or [] = none, B-069).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
    * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
   function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
-    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble } = {}) {
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble, voiceClips } = {}) {
     previewTools.clear();
     pointerTools.reset(false);
     scene.resetStage();
@@ -135,7 +138,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
     previewTools.show(sprite, character.url, draft,
-      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, bubble, onBubble });
+      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, voiceClips: hostClips(voiceClips), bubble, onBubble });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
     active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone, savedEdits: [] };
@@ -286,6 +289,12 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
   }
 
   return api;
+}
+
+/** In: the host's voiceClips option (anything). Out: a fresh array of its string entries ([] otherwise).
+ * Why: the option is optional (B-069); a host without a scene audio library passes nothing. */
+function hostClips(voiceClips) {
+  return Array.isArray(voiceClips) ? voiceClips.filter((name) => typeof name === "string") : [];
 }
 
 /** In: library entry and optional explicit variant ID.

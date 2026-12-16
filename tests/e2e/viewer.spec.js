@@ -244,15 +244,20 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await expect(action("end-idle")).toHaveValue("idle");
   await action("animation").selectOption("walk");
   const { defaultAction, hitboxes } = (await inspection()).draft;
-  expect(defaultAction).toMatchObject({ loop: false, endIdle: "idle", steps: [{ name: "walk" }] });
-  expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "jump" }] });
+  expect(defaultAction).toMatchObject({ loop: false, endIdle: "idle", steps: [{ animation: { name: "walk" } }] });
+  expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ animation: { name: "jump" } }] });
   await action("drag").click({ button: "right" });
   await action("apply-all").click();
-  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "walk" }] });
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ animation: { name: "walk" } }] });
   await action("add").click();
-  await action("step-type").nth(1).selectOption("bubble");
+  // B-069: a step holds any of animation, voice, bubble and parts; this one only a bubble.
+  await action("bubble").nth(1).selectOption("next");
+  await action("animation").nth(1).selectOption("");
   await action("drag").nth(1).press("ArrowUp");
-  expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
+  expect((await inspection()).draft.defaultAction.steps).toEqual([
+    { animation: null, voice: null, bubble: { line: "next" }, parts: null },
+    { animation: { name: "walk", repeat: 1, speed: 1 }, voice: null, bubble: null, parts: null },
+  ]);
 
   // B-065: loop belongs to the action (set), and a looping Play gives way to a stage click.
   await action("loop").check();
@@ -751,7 +756,7 @@ test("B-052 host contract: spineEdits seed the draft and onSpineEdits gets each 
   const action = (name) => page.locator(`[data-viewer-action-${name}]`);
   await action("add").click();
   await action("animation").selectOption("jump");
-  await expect.poll(async () => (await last()).hitboxes[0].action.steps.map(({ name }) => name)).toEqual(["jump"]);
+  await expect.poll(async () => (await last()).hitboxes[0].action.steps.map(({ animation }) => animation?.name)).toEqual(["jump"]);
   expect(await last()).toEqual((await inspect()).spine.draft);
 
   // A host that refuses keeps the sprite's edits: the preview draft is restored.
