@@ -389,6 +389,64 @@ button:active {
   display: inline-block;
 }
 
+/* B-080 (owner): the Parts list is a bounded box that scrolls on its own, so the
+   Hitboxes and Actions menus stay on screen. The right side is a column where only an
+   open Parts menu shrinks (down to a minimum); the others keep their natural height and
+   the whole side still scrolls when even that does not fit.
+   PLACEHOLDER: not designed (minimum list height). */
+[data-viewer-tools] {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-viewer-tools] > * {
+  flex: none;
+}
+
+[data-viewer-tools] > :not(details) {
+  align-self: flex-start;
+}
+
+[data-viewer-tools] > [data-viewer-tool="parts"][open],
+[data-viewer-parts-panel],
+[data-viewer-spine-parts-box] {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* Separate rule: a selector list with an unsupported pseudo-element is dropped whole. */
+[data-viewer-tool="parts"]::details-content {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+[data-viewer-tools] > [data-viewer-tool="parts"][open] {
+  min-height: 14em;
+}
+
+[data-viewer-parts-panel] > :not([data-viewer-spine-parts-box]),
+[data-viewer-spine-parts-box] > :not([data-viewer-spine-parts]) {
+  flex: none;
+}
+
+[data-viewer-spine-parts-box] > [data-viewer-spine-parts] {
+  flex: 0 1 auto;
+  min-height: 4em;
+  overflow: auto;
+}
+
+/* Browsers without ::details-content (e.g. Electron 33) cannot flex inside <details>;
+   there the list gets a fixed bound instead. */
+@supports not selector(::details-content) {
+  [data-viewer-spine-parts-box] > [data-viewer-spine-parts] {
+    max-height: 40vh;
+  }
+}
+
 .panel-section .field {
   width: 100%;
   justify-content: space-between;

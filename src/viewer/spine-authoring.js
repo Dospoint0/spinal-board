@@ -44,6 +44,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     isSelecting: () => pointerTools.current() === "select" });
   // PLACEHOLDER: not designed (Parts section content: list, then the animation switch).
   const partsPanel = document.createElement("div");
+  partsPanel.dataset.viewerPartsPanel = ""; // style.css bounds the list's height (B-080)
   partsPanel.append(parts.element, finder.element);
   const actions = createActionStepsEditor({ onChange: setAction, onPlay: play, onApplyToAll: applyToAll });
   // PLACEHOLDER: not designed (native trigger picker and action feedback).
