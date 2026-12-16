@@ -6,6 +6,7 @@
  *     desktopAdapter    token-protected local server writer with native folder grants
  *     browserAdapter    File System Access folder writer with ZIP fallback
  *     rescanLibrary     internal: re-read the folder library after an in-place write (B-063)
+ *     refreshCompanions internal: copy rescanned `companion` URLs onto the kept variants (B-071)
  *     serverRequest     authenticated JSON request to the local writer
  *     downloadBlob      browser download helper for the ZIP fallback
  */
@@ -165,15 +166,36 @@ function browserAdapter({ browserMode, getLocalLibrary, setLocalLibrary }) {
  * Out: Promise<void>; the editor and the runtime asset source now hold the folder's current files.
  * Why: B-063 (owner, Option C): a folder library holds File snapshots, which Chrome makes unreadable
  *   once the file is written; the stage re-reads the saved file only after this rescan. The manifest
- *   (character objects) is kept, so sprites and configurer drafts keep their identity.
+ *   (character objects) is kept, so sprites and configurer drafts keep their identity; only variant
+ *   `companion` URLs are refreshed in place (B-071).
  * Side effects / errors: replaces the asset source (revokes its cached blob URLs); throws if the folder cannot be read. */
 async function rescanLibrary(getLocalLibrary, setLocalLibrary) {
   const current = getLocalLibrary?.();
   if (!current?.handle || !setLocalLibrary) return;
   const fresh = await prepareBrowserLibrary(await readFolderLibrary({ name: current.root, handle: current.handle }));
+  refreshCompanions(current.characters, fresh.characters);
   const next = { ...current, assets: fresh.assets };
   setLocalLibrary(next);
   setLocalAssetSource(next.assets);
+}
+
+/** In: the mounted library's characters and a fresh scan of the same folder.
+ * Out: none; each kept Spine variant's `companion` URL now matches the folder (set, changed or removed).
+ * Why: B-071: an in-place save can create (and its undo delete) a `.spinal.json`; later loads of that
+ *   variant read `companion` from the kept character objects, which must stay the same objects (B-063).
+ *   Only variants whose skeleton and atlas URLs are unchanged are touched. */
+function refreshCompanions(characters, freshCharacters) {
+  const freshById = new Map((freshCharacters || []).map((character) => [character.id, character]));
+  for (const character of characters || []) {
+    const freshVariants = freshById.get(character.id)?.variants;
+    if (!freshVariants) continue;
+    for (const [key, variant] of Object.entries(character.variants || {})) {
+      const scanned = freshVariants[key];
+      if (!scanned || scanned.skel !== variant.skel || scanned.atlas !== variant.atlas) continue;
+      if (scanned.companion != null) variant.companion = scanned.companion;
+      else delete variant.companion;
+    }
+  }
 }
 
 /** In: viewer payload, mode and destination; Out: JSON body accepted by `/api/save`. */
