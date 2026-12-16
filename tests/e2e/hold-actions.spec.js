@@ -23,7 +23,7 @@ const TMP = join(ROOT, ".fixtures", "tmp-hold-actions");
 const LIB = join(TMP, "lib");
 const EXPORTS = join(ROOT, ".fixtures", "exports");
 const CACHE = join(ROOT, ".fixtures", "cache", "4.1");
-/** Comfortably past the runtime's HOLD_THRESHOLD_MS (450, PLACEHOLDER) / comfortably before it. */
+/** Comfortably past the runtime's HOLD_THRESHOLD_MS (450 ms, owner 2026-12-16) / comfortably before it. */
 const LONG = 900, SHORT = 60;
 
 const HEAD = { type: "polygon", points: [-150, -150, 150, -150, 150, 150, -150, 150] };
@@ -185,7 +185,7 @@ test("editor Preview: hold actions wait for release or the threshold; voice and 
     await expectHolds(page);
 
     // Voice and bubble: the click defaults play on the click (at release), and a hold plays them
-    // with the hold action (PROVISIONAL: same rule as clicks); nothing plays while waiting.
+    // with the hold action (same rule as clicks, owner 2026-12-16); nothing plays while waiting.
     await page.evaluate(() => {
       const { scene } = window.__spineViewer;
       const calls = (window.holdCalls = { voice: 0, bubble: 0 });

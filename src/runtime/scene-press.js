@@ -12,7 +12,7 @@
  * Controller methods used: `playSpriteAudio`, `showSpriteBubble`, `playSpineAction`.
  *
  * INDEX
- *   HOLD_THRESHOLD_MS     press length that turns a click into a hold (PLACEHOLDER: not designed)
+ *   HOLD_THRESHOLD_MS     press length that turns a click into a hold (450 ms, owner 2026-12-16)
  *   installScenePress     copy the methods below onto SceneController.prototype
  *   ScenePressMethods     method holder
  *     pressSprite         a press: click at once, or wait for the hold threshold (B-087)
@@ -30,13 +30,13 @@
  *   action instead. Click and hold actions resolve separately at the press point (a hitbox
  *   without steps for a trigger counts as absent for it, like clicks). A press while a finite
  *   action runs is ignored entirely; a running looping set gives way to the played action.
- *   PROVISIONAL: depends on owner confirmation of B-087 details: a hold plays the sprite's
- *   default voice and bubble under the same rule as a click (a hold step with a voice / bubble
- *   replaces it); a looping hold set keeps going after release like a looping click set.
+ *   A hold plays the sprite's default voice and bubble under the same rule as a click: a hold
+ *   step with a voice / bubble replaces it (owner 2026-12-16, Q17). The threshold is 450 ms
+ *   (owner 2026-12-16, Q16).
  */
 import { stepContent } from "./companion-format.js";
 
-/** Press length (ms) after which a press on a hold action plays the hold action. PLACEHOLDER: not designed. */
+/** Press length (ms) after which a press on a hold action plays the hold action (owner 2026-12-16). */
 export const HOLD_THRESHOLD_MS = 450;
 
 /**
