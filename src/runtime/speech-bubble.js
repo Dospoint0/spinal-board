@@ -14,10 +14,19 @@
  * INDEX
  *   TYPE / PAINT / PIXEL_PAINT   typography and colours per theme and shape
  *   screenScale                  on-screen px per layout px of an element
+ *   bodyFill                     own fill colour (B-056) with the theme fill's alpha
  *   injectStyle                  bubble CSS and @font-face rules, once
  *   ellipsePath … burstPath      vector outlines (body + tail)
  *   CellGrid / pixelBubbleSvg    pixel-art bubble rasterised to SVG runs
- *   BubbleLayer                  show/hide per sprite, follow, drag handles
+ *   BubbleLayer                  show (_detach, _build) / hide per sprite, follow, drag
+ *                                handles, persistentKeys, boxOf
+ *
+ * NOTES
+ *   A bubble's optional look (bubble-config.js) applies in `_build`: `scale`
+ *   multiplies the size factor k (pixel art rounds k to whole cells, so it
+ *   changes in steps), `colour` replaces the body fill (not outline or text;
+ *   onomatopoeia has no body, so it is unaffected), `opacity` fades the whole
+ *   bubble through a CSS opacity() filter.
  */
 import { BUBBLE_FONTS } from "./bubble-config.js";
 
@@ -95,6 +104,19 @@ function screenScale(el) {
   const sx = el.clientWidth > 0 && r.width > 0 ? r.width / el.clientWidth : 1;
   const sy = el.clientHeight > 0 && r.height > 0 ? r.height / el.clientHeight : 1;
   return { x: sx, y: sy };
+}
+
+/**
+ * In: the theme's fill ("#hex" or "rgba(r, g, b, a)"), the bubble's own fill colour or null.
+ * Out: { fill, alpha }: the theme fill unchanged (alpha null), or the own colour with the
+ *   theme fill's alpha (null when the theme fill is opaque).
+ * Why: B-056 colour replaces the body fill only; a translucent theme (visual novel) keeps
+ *   its translucency, the separate opacity setting fades the whole bubble.
+ */
+function bodyFill(themeFill, colour) {
+  if (!colour) return { fill: themeFill, alpha: null };
+  const alpha = /^rgba\([^)]*,\s*([\d.]+)\s*\)$/.exec(themeFill)?.[1] ?? null;
+  return { fill: colour, alpha };
 }
 
 function injectStyle(fontBase) {
@@ -409,25 +431,60 @@ export class BubbleLayer {
   /**
    * In: sprite `key`, `source` (see class), normalised `bubble`, `text`; `editing`
    *   ({ onMove({ body, tip }), onEnd() }) keeps it up with body/tip drag handles;
-   *   `onHidden()` is called once when this bubble goes (timeout, replaced, hidden, cleared).
+   *   `persist` keeps it up without handles (no timeout, no typewriter; B-056 pinned elements);
+   *   `animate: false` skips the pop-in and keeps the key's previous bubble on screen until
+   *   this one is in (re-draws after a look change); `onHidden()` is called once when this
+   *   bubble goes (timeout, replaced, hidden, cleared).
    * Out: promise resolved once the bubble is on screen (replaces the key's previous one).
    * Why: text is measured and points reported in layout (stage) px, without the
-   *   followed bone's offset, so a CSS zoom on the stage changes nothing (B-042).
+   *   followed bone's offset, so a CSS zoom on the stage changes nothing (B-042). The
+   *   bubble's optional `scale`, `colour` (body fill) and `opacity` apply here (B-056).
    * Side effects / errors: adds DOM to the layer, timers and the rAF loop; never throws.
    */
-  async show(key, source, bubble, text, { name = "", editing = null, onHidden = null } = {}) {
+  async show(key, source, bubble, text, { name = "", editing = null, persist = false, animate = true, onHidden = null } = {}) {
     const layer = this._ensure();
     const token = ++this.seq;
+    const stale = animate ? null : this._detach(key);
     this.hide(key, { immediate: true });
-    const entry = { el: null, timers: [], token, source, handles: [], sig: "", box: null, render: null, onHidden };
+    const entry = { el: null, timers: [], token, source, handles: [], sig: "", box: null, render: null, onHidden, persist: persist && !editing };
     this.active.set(key, entry);
+    try {
+      await this._build(layer, key, entry, bubble, text, { name, editing, persist, animate });
+    } finally {
+      stale?.remove();
+    }
+  }
 
+  /**
+   * In: key of a shown bubble.
+   * Out: its element, now owned by the caller (entry gone, `onHidden` called, timers and
+   *   handles removed), or null.
+   * Why: a re-draw without animation swaps elements only once the new one is in (no flicker).
+   */
+  _detach(key) {
+    const entry = this.active.get(key);
+    if (!entry) return null;
+    this.active.delete(key);
+    entry.onHidden?.();
+    for (const t of entry.timers) clearTimeout(t);
+    for (const h of entry.handles) h.remove();
+    return entry.el;
+  }
+
+  /**
+   * In: layer, key, the fresh entry, bubble, text, show options.
+   * Out: promise resolved once the bubble is in the layer (or dropped when replaced or
+   *   without geometry).
+   * Why: body of `show` (measure, draw, handles, reveal and timeout), split from the swap.
+   * Side effects: DOM, timers, rAF loop.
+   */
+  async _build(layer, key, entry, bubble, text, { name, editing, persist, animate }) {
     const H0 = layer.clientHeight || this.stage.clientHeight || 1;
     const theme = TYPE[bubble.theme] ? bubble.theme : "comic";
     const shape = bubble.shape;
     const role = shape === "sfx" ? "sfx" : shape === "shout" ? "shout" : "body";
     const type = TYPE[theme][role];
-    const kAuto = clamp(H0 / 760, 0.8, 2.6) * (SIZE_SCALE[bubble.size] ?? 1);
+    const kAuto = clamp(H0 / 760, 0.8, 2.6) * (SIZE_SCALE[bubble.size] ?? 1) * (bubble.scale ?? 1);
     const pixel = theme === "pixel";
     const k = pixel ? Math.max(1, Math.round(kAuto)) : kAuto;
     const fontSize = Math.round(type.size * k);
@@ -467,6 +524,8 @@ export class BubbleLayer {
     const wrap = document.createElement("div");
     wrap.className = `sb-bubble sb-theme-${theme} sb-shape-${shape}${shape === "sfx" ? " sb-sfx" : ""}`;
     wrap.dataset.key = key;
+    // Whole-bubble opacity (B-056) as a filter: the pop-in/fade keyframes animate `opacity`.
+    if ((bubble.opacity ?? 1) < 1) wrap.style.filter = `opacity(${bubble.opacity})`;
     entry.el = wrap;
     entry.shape = shape;
 
@@ -480,7 +539,7 @@ export class BubbleLayer {
       };
       const anchor = geo.tip || head;
       const side = anchor.x < W / 2 ? 1 : -1;
-      const opts = { shape, anchor, body: geo.body, tw, th, k, W, H, side, text };
+      const opts = { shape, anchor, body: geo.body, tw, th, k, W, H, side, text, fill: bubble.colour ?? null };
       wrap.replaceChildren();
       let box;
       if (shape === "sfx") {
@@ -504,21 +563,21 @@ export class BubbleLayer {
       this._placeHandles(entry);
     };
 
-    const geo = source.geo();
+    const geo = entry.source.geo();
     if (!geo) {
       this.hide(key, { immediate: true });
       return;
     }
     entry.sig = this._sig(geo, layer);
     entry.render(geo);
-    wrap.classList.add(`sb-${theme}-in`);
+    if (animate) wrap.classList.add(`sb-${theme}-in`);
     layer.appendChild(wrap);
     if (editing) this._addHandles(entry, editing);
     this._applyOffset(entry);
 
-    // Visual novels reveal text like a typewriter (not while positioning).
+    // Visual novels reveal text like a typewriter (not while positioning or pinned).
     let reveal = 0;
-    if (theme === "vn" && shape !== "sfx" && !editing) {
+    if (theme === "vn" && shape !== "sfx" && !editing && !persist) {
       const chars = [...text];
       const shown = document.createElement("span");
       const hidden = document.createElement("span");
@@ -536,7 +595,7 @@ export class BubbleLayer {
       reveal = chars.length * 26 + 120;
     }
 
-    if (!editing) {
+    if (!editing && !persist) {
       const auto = 1800 + [...text].length * 55;
       const ms = bubble.seconds > 0 ? bubble.seconds * 1000 : clamp(auto, 2200, 9000) + reveal;
       entry.timers.push(setTimeout(() => this.hide(key), ms));
@@ -704,8 +763,9 @@ export class BubbleLayer {
     }
   }
 
-  _vectorBubble(wrap, textEl, { theme, shape, anchor, body, tw, th, k, W, H, side, text }) {
+  _vectorBubble(wrap, textEl, { theme, shape, anchor, body, tw, th, k, W, H, side, text, fill }) {
     const paint = PAINT[theme][shape];
+    const fillPaint = bodyFill(paint.fill, fill);
     const stroke = (theme === "comic" ? 3 : 2) * k;
     const tail = (theme === "comic" ? 30 : 20) * k;
     let hx, hy, reach;
@@ -738,7 +798,8 @@ export class BubbleLayer {
     const add = (dPath) => {
       const path = document.createElementNS(SVG_NS, "path");
       path.setAttribute("d", dPath);
-      path.setAttribute("fill", paint.fill);
+      path.setAttribute("fill", fillPaint.fill);
+      if (fillPaint.alpha !== null) path.setAttribute("fill-opacity", fillPaint.alpha);
       path.setAttribute("stroke", paint.stroke);
       path.setAttribute("stroke-width", String(fmt(stroke)));
       path.setAttribute("stroke-linejoin", shape === "shout" ? "miter" : "round");
@@ -775,8 +836,8 @@ export class BubbleLayer {
     return { x: c.x, y: c.y, hx: hx + spike * 0.5 + bump * 0.5, hy: hy + spike * 0.5 + bump * 0.5 };
   }
 
-  _pixelBubble(wrap, textEl, { shape, anchor, body, tw, th, k, W, H, side }) {
-    const paint = PIXEL_PAINT[shape];
+  _pixelBubble(wrap, textEl, { shape, anchor, body, tw, th, k, W, H, side, fill }) {
+    const paint = fill ? { ...PIXEL_PAINT[shape], fill } : PIXEL_PAINT[shape];
     const u = 3 * k;
     const padX = shape === "thought" ? 5 : 4;
     const padY = shape === "thought" ? 4 : 3;
@@ -840,6 +901,12 @@ export class BubbleLayer {
   /** Keys of the sprites that currently show a bubble (for tests). */
   get keys() {
     return [...this.active.keys()];
+  }
+
+  /** In: none. Out: keys whose bubble was shown with `persist` (pinned, no handles).
+   * Why: the scene unpins exactly those and leaves click and positioning bubbles alone. */
+  get persistentKeys() {
+    return [...this.active].filter(([, entry]) => entry.persist).map(([key]) => key);
   }
 
   /** Layout of a sprite's bubble: centre, half size and tail target (for tests). */
