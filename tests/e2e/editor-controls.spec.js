@@ -12,14 +12,15 @@ function activeCenterOnPage(page) {
   });
 }
 
-/** In: editor page with a loaded active sprite.
- * Out: height of the rendered sprite bounds, in CSS pixels.
- * Why: a stable control value must also keep the rendered size unchanged. */
+/** In: editor page with an active sprite.
+ * Out: height of the rendered sprite bounds, in CSS pixels, or null while the sprite has no box yet.
+ * Why: a stable control value must also keep the rendered size unchanged; null (not a throw)
+ *   lets `expect.poll` retry right after a reload, before the model is laid out. */
 function activeHeight(page) {
   return page.evaluate(() => {
     const c = document.querySelector("#stage-canvas");
-    const r = window.__spineViewer.player.modelRect(c.clientWidth, c.clientHeight);
-    return r.bottom - r.top;
+    const r = window.__spineViewer.player?.modelRect(c.clientWidth, c.clientHeight);
+    return r ? r.bottom - r.top : null;
   });
 }
 

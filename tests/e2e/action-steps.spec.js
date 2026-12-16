@@ -234,3 +234,20 @@ test("a looping set of combined steps repeats its voices and bubbles", async ({ 
   expect(await page.evaluate(() => window.__spineViewer.scene.stopSpineAction(window.stepProbe.id("actor")))).toBe(true);
   await expect.poll(() => page.evaluate(() => window.stepDone)).toBe(false);
 });
+
+test("voiceClipNames lists the scene's clip names once each, in scene sprite order (B-069 e)", async ({ page, request }) => {
+  await setup(page, request);
+  const names = () => page.evaluate(() => window.__spineViewer.scene.voiceClipNames());
+  expect(await names()).toEqual(["actor.wav", "actor_01.wav", "other.wav"]);
+  // Scene order decides; a second sprite of the same character adds no duplicates.
+  await importSceneSprites(page, "B-069 clip names", [
+    { characterId: "other", animation: "idle", clickAnimation: "none", x: 0.2, y: 0.5, scale: 0.4 },
+    { characterId: "actor", animation: "idle", clickAnimation: "none", x: 0.5, y: 0.5, scale: 0.4 },
+    { characterId: "actor", animation: "idle", clickAnimation: "none", x: 0.8, y: 0.5, scale: 0.4 },
+  ]);
+  await page.waitForFunction(() => {
+    const sprites = [...window.__spineViewer.scene.sprites.values()];
+    return sprites.length === 3 && sprites.every((s) => s.audioEntry?.custom?.length);
+  }, undefined, { timeout: 40000 });
+  expect(await names()).toEqual(["other.wav", "actor.wav", "actor_01.wav"]);
+});
