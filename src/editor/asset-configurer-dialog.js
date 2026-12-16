@@ -6,22 +6,28 @@
  *     openConfigurer         preview the source asset for a scene sprite
  *     isOpen                 whether the dialog owns editor input
  *     handleToggleKey        Shift+E: open on the selected sprite, or close (B-077)
+ *     handleHelpKey          "?" toggles the configurer's shortcut help; Escape closes it first (B-076)
  *     onClose                unload the preview and restore opener focus
  *     wireControls           connect the dialog and selected-asset button
  *   isToggleKey              internal: whether a keydown is Shift+E without other modifiers
+ *   isHelpKey                internal: whether a keydown is "?" without Ctrl, Meta or Alt
  *
  * NOTES
  *   Keys typed inside the open dialog never reach window listeners (wireControls stops
  *   them), so Shift+E closing is handled here; main.js onKeyDown calls handleToggleKey
  *   for keys that reach the window (after its typing, preview and picker guards).
+ *   B-076: the configurer-view shortcut help (`help`, built inside the dialog by main.js) is
+ *   routed here from a window capture listener, so its Escape runs before the configurer's own
+ *   Escape handlers (part box, pickers, step menu) and the dialog's native cancel.
  */
 import { isTypingTarget } from "./typing-target.js";
 
-/** In: the viewer factory, resolveTarget(spriteId), getActiveSprite(), saveAdapter, dialog elements.
+/** In: the viewer factory, resolveTarget(spriteId), getActiveSprite(), saveAdapter, dialog elements,
+ *   optional help { toggle(), close() -> wasOpen } (the configurer-view shortcut help, B-076).
  * Out: { openConfigurer, isOpen, handleToggleKey, wireControls }.
  * Why: a single viewer preserves drafts across openings; edits reach the scene only through
  *   the per-sprite callbacks resolveTarget puts in the options (B-052). */
-export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, getActiveSprite, saveAdapter = null, elements }) {
+export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, getActiveSprite, saveAdapter = null, help = null, elements }) {
   const { dialog, host, closeBtn, openBtn } = elements;
   let viewer = null;
   let opener = null;
@@ -57,12 +63,28 @@ export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, g
     return true;
   }
 
+  /** In: a keydown event (window, capture phase). Out: none; with the dialog open, "?" outside a
+   *   text field toggles the help and Escape with the help showing closes only the help.
+   * Why: B-076: "?" shows the configurer's shortcuts; the open help takes the first Escape, so
+   *   neither a configurer Escape handler nor the dialog's cancel runs. Side effects: a consumed
+   *   key is prevented and stopped. */
+  function handleHelpKey(ev) {
+    if (!help || !dialog.open) return;
+    if (ev.key === "Escape") {
+      if (!help.close()) return;
+    } else if (!isHelpKey(ev) || isTypingTarget(ev.target)) return;
+    else help.toggle();
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+
   /** In: the dialog's close event (including native Escape dismissal).
    * Out: none; unloads the preview and returns focus without discarding drafts.
    * Why: the scene stays mounted, and some browsers do not focus buttons on click. */
   function onClose() {
     if (dialog.open) return; // A queued close event must not clear a reopened preview.
     viewer?.showCharacter(null);
+    help?.close();
     if (opener?.isConnected) opener.focus({ preventScroll: true });
     opener = null;
   }
@@ -70,8 +92,10 @@ export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, g
   /** In: none. Out: none; wires both the dialog and the selected-asset button.
    * Why: native modal focus and Escape stay intact, but dialog input must not
    *   bubble to editor shortcuts or trigger the editor's library drop handler;
-   *   Shift+E inside the dialog closes it (B-077). */
+   *   Shift+E inside the dialog closes it (B-077); "?" and the help's Escape (B-076) are caught
+   *   on window in the capture phase, before any configurer key handler. */
   function wireControls() {
+    window.addEventListener("keydown", handleHelpKey, true);
     openBtn.addEventListener("click", () => openConfigurer(getActiveSprite()?.id, openBtn));
     closeBtn.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", onClose);
@@ -95,4 +119,10 @@ export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, g
  *   not the letter's case, picks the configurer shortcut. */
 function isToggleKey(ev) {
   return (ev.key === "e" || ev.key === "E") && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey;
+}
+
+/** In: a keydown event. Out: true for "?" with no Ctrl, Meta or Alt (Shift is how "?" is typed).
+ * Why: same key and modifier rule as the editor's "?" in main.js onKeyDown. */
+function isHelpKey(ev) {
+  return ev.key === "?" && !ev.ctrlKey && !ev.metaKey && !ev.altKey;
 }

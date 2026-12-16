@@ -3,6 +3,7 @@
  *
  * INDEX
  *   createShortcutHelp   fill the popover from shortcuts.js; return close/toggle and wiring
+ *   buildHelpPanel       build a popover like the bottom strip's (for the configurer dialog, B-076)
  *   groupsForContext     the shortcut groups listed in one view (B-076)
  *   renderList           internal: groups -> native headings and description lists
  *
@@ -10,14 +11,17 @@
  *   PLACEHOLDER: not designed: the "?" button, the list markup and grouping.
  *   The "?" and Escape keys are routed by ../main.js onKeyDown (typing guard there);
  *   an outside click closes the popover in ../chrome/ like the Scenes popover.
- *   B-076: the popover lists only its view's groups. Today it only ever shows in the
- *   "editor" view: while the configurer dialog is open, keys do not reach onKeyDown
- *   and the popover (outside the modal dialog) would sit under it.
+ *   B-076: the popover lists only its view's groups. The bottom strip's popover is the
+ *   "editor" view. While the configurer dialog is open, keys do not reach onKeyDown and
+ *   that popover (outside the modal dialog) would sit under it, so main.js builds a second
+ *   one inside the dialog (buildHelpPanel, context "configurer"), routed by
+ *   ../asset-configurer-dialog.js.
  */
 import { SHORTCUT_CONTEXTS, SHORTCUT_GROUPS } from "./shortcuts.js";
 
-/** In: deps { elements: { button, panel, list } } (#shortcut-help-btn, #shortcut-help-panel,
- *   #shortcut-help-list), optional context ("editor" by default; see SHORTCUT_CONTEXTS).
+/** In: deps { elements: { button?, panel, list } } (#shortcut-help-btn, #shortcut-help-panel,
+ *   #shortcut-help-list; no button for the configurer's keyboard-only help), optional context
+ *   ("editor" by default; see SHORTCUT_CONTEXTS).
  * Out: { close, toggle, wireControls }
  * Why: one place owns the shortcut list and its popover; main.js routes the keys. Only the
  *   groups of the given view are listed (B-076). */
@@ -52,17 +56,36 @@ export function createShortcutHelp(deps) {
     else open();
   }
 
-  /** In: none. Out: no return value; wires the "?" button.
+  /** In: none. Out: no return value; wires the "?" button (none: nothing to wire).
    * Why: the click must not reach chrome's document listener, which would close it again
    *   (same as the Scenes button). */
   function wireControls() {
-    button.addEventListener("click", (ev) => {
+    button?.addEventListener("click", (ev) => {
       ev.stopPropagation();
       toggle();
     });
   }
 
   return { close, toggle, wireControls };
+}
+
+/** In: container element (the configurer dialog), id for the popover (the list gets `${id}-list`).
+ * Out: { panel, list }, appended hidden to the container.
+ * Why: B-076: a help that shows over the modal configurer must live inside it; same markup and
+ *   classes as the bottom strip's #shortcut-help-panel (PLACEHOLDER: not designed; placed by
+ *   style.css next to the #shortcut-help-panel rules). */
+export function buildHelpPanel(container, id) {
+  const panel = document.createElement("div");
+  panel.id = id;
+  panel.className = "multiselect-panel hidden";
+  panel.setAttribute("role", "dialog");
+  panel.setAttribute("aria-label", "Keyboard shortcuts");
+  const list = document.createElement("div");
+  list.id = `${id}-list`;
+  list.className = "multiselect-options";
+  panel.append(list);
+  container.append(panel);
+  return { panel, list };
 }
 
 /** In: groups [{ title, contexts, items }], context (one of SHORTCUT_CONTEXTS).

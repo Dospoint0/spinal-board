@@ -8,7 +8,9 @@
  *     toggles it; the strip does not grow; with the strip hidden (H) "?" still
  *     opens it on its own; B-075: at 1280x800 and 1600x900 it is taller and wider than
  *     the shared popover, inside the window, right-anchored, no sideways scrolling
- *     (also with the strip hidden).
+ *     (also with the strip hidden); B-076 with the configurer open: "?" shows a help inside
+ *     the dialog with only the configurer group (not while typing), Escape closes it before
+ *     the configurer, closing the configurer hides it.
  *
  * NOTES
  *   Markup and wording are PLACEHOLDER (src/editor/shortcut-help/); the tests check
@@ -165,4 +167,57 @@ test("with the bottom strip hidden (H), ? still opens the help on its own", asyn
   await expect(panel).toBeHidden();
   await page.keyboard.press("h");
   await expect(page.locator("#shortcut-help-btn")).toBeVisible();
+});
+
+test("B-076: with the configurer open, ? shows only the configurer shortcuts; Escape closes the help, then the configurer", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  const help = dialog.locator("#asset-configurer-shortcut-help");
+  await expect(help).toBeHidden();
+
+  await page.keyboard.press("?");
+  await expect(help).toBeVisible();
+  await expect(page.locator("#shortcut-help-panel")).toBeHidden(); // the editor's help stays shut
+  expect(await help.locator("h3").allTextContents()).toEqual(["Asset configurer"]);
+  await expect(help).toContainText("Shift + E");
+  await expect(help).not.toContainText("Edit mode on or off");
+  const box = await help.boundingBox();
+  const vp = page.viewportSize();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+  await page.keyboard.press("?");
+  await expect(help).toBeHidden();
+
+  // "?" typed into a configurer text field is text, not the shortcut.
+  const field = dialog.getByRole("searchbox", { name: "Filter" }).first(); // the Parts filter
+  await field.focus();
+  await page.keyboard.press("?");
+  await expect(help).toBeHidden();
+  await expect(field).toHaveValue("?");
+  await field.fill("");
+  await field.evaluate((node) => node.blur());
+
+  // Escape order: the help first (the configurer stays), then the configurer.
+  await page.keyboard.press("?");
+  await expect(help).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(help).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  // Closing the configurer another way (Shift+E) also hides its help.
+  await page.locator("#asset-configurer-btn").click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("?");
+  await expect(help).toBeVisible();
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeHidden();
+  await page.locator("#asset-configurer-btn").click();
+  await expect(dialog).toBeVisible();
+  await expect(help).toBeHidden();
 });

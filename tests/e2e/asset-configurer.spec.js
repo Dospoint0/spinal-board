@@ -15,6 +15,7 @@ const SPINE_TOOLS = ["animations", "parts", "hitboxes", "actions", "colour"];
 const PNG_TOOLS = ["crop", "resize", "rotate-flip", "colour-adjust", "colour-key", "fill"];
 // B-056: the embedded host also gets the Speech bubble menu, last, for every asset kind.
 const BUBBLE_TOOL = "bubble";
+const PLAYBACK_TOOL = "playback"; // B-085: editor host only, Spine/Live2D only, before the bubble menu
 const EXPORTS = join(process.cwd(), ".fixtures", "exports");
 
 /** In: the dialog. Out: ordered tool identifiers.
@@ -70,7 +71,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await open.click();
   await expect(dialog).toBeVisible();
   await expect(animation.getByRole("option")).toHaveCount(8); // cover, not the 11-animation normal variant
-  expect(await tools(dialog)).toEqual([...SPINE_TOOLS, BUBBLE_TOOL]);
+  expect(await tools(dialog)).toEqual([...SPINE_TOOLS, PLAYBACK_TOOL, BUBBLE_TOOL]);
   const initialZoom = await zoom.inputValue();
   await expect(rotation).toHaveValue("0"); // not the scene's 37°
   const initialColour = await colour.inputValue();

@@ -15,12 +15,14 @@ import { defaultClickAnimation } from "../../runtime/scene.js";
 import { SPEEDS } from "../../runtime/spine-player.js";
 
 /** In: ctx (inspector context: scene, charactersById, getActiveSprite,
- *   getActivePlayer, elements).
+ *   getActivePlayer, elements, optional onPlaybackChanged(sprite): called after an animation,
+ *   click, loop or speed change so an open configurer Playback menu follows, B-085).
  * Out: { populateVariantSelectFor, onActiveAnimationsChanged, rebuildClickSelectFor,
  *   updatePlayPauseLabel, populateSpeedSelect, wirePlaybackControls }
  * Why: playback settings are one section of the inspector with their own menus. */
 export function createPlaybackControls(ctx) {
   const { scene, charactersById, getActiveSprite, getActivePlayer } = ctx;
+  const onPlaybackChanged = ctx.onPlaybackChanged ?? (() => {});
   const { variantSelect, animationSelect, clickSelect, playPauseBtn, restartBtn, loopCheck, speedSelect } = ctx.elements;
 
   /** In: sprite (scene sprite).
@@ -150,7 +152,8 @@ export function createPlaybackControls(ctx) {
   /** In: none (uses ctx.elements).
    * Out: no return value; adds the variant, animation, click, play/pause, restart,
    *   loop and speed listeners.
-   * Why: each change applies to the active sprite and is persisted with the stage. */
+   * Why: each change applies to the active sprite and is persisted with the stage; settings
+   *   changes are announced through onPlaybackChanged (the runtime emits no event, B-085). */
   function wirePlaybackControls() {
     variantSelect.addEventListener("change", () => {
       const sprite = getActiveSprite();
@@ -166,6 +169,7 @@ export function createPlaybackControls(ctx) {
       sprite.model.setAnimation(animationSelect.value, loopCheck.checked);
       updatePlayPauseLabel();
       scene.persistStage();
+      onPlaybackChanged(sprite);
     });
 
     clickSelect.addEventListener("change", () => {
@@ -173,6 +177,7 @@ export function createPlaybackControls(ctx) {
       if (sprite) {
         sprite.clickAnimation = clickSelect.value;
         scene.persistStage();
+        onPlaybackChanged(sprite);
       }
     });
 
@@ -196,6 +201,7 @@ export function createPlaybackControls(ctx) {
       if (sprite) {
         sprite.model.setLoop(loopCheck.checked);
         scene.persistStage();
+        onPlaybackChanged(sprite);
       }
     });
 
@@ -204,6 +210,7 @@ export function createPlaybackControls(ctx) {
       if (sprite) {
         sprite.model.setSpeed(Number(speedSelect.value));
         scene.persistStage();
+        onPlaybackChanged(sprite);
       }
     });
   }

@@ -2921,9 +2921,20 @@ body[data-layout="desktop"] #shortcut-help-panel {
    260 x 300 popover so its text (size unchanged) fits; it stays inside the window
    (the strip sits below it, the top bar above). PLACEHOLDER: not designed (the
    exact width and height). */
-#shortcut-help-panel {
+#shortcut-help-panel,
+#asset-configurer-shortcut-help {
   width: min(560px, calc(100vw - 16px));
   max-height: min(720px, calc(100vh - 120px));
+}
+
+/* B-076: the asset configurer's own shortcut help (built inside the modal dialog by
+   src/editor/shortcut-help/) sits at the dialog's bottom-right corner.
+   PLACEHOLDER: not designed (placement). */
+#asset-configurer-shortcut-help {
+  top: auto;
+  left: auto;
+  right: 8px;
+  bottom: 8px;
 }
 
 /* B-067: the top bar's overflow menu ("More", the last item) opens leftwards so it

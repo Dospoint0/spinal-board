@@ -5,7 +5,7 @@ How it works: `main.js` calls `createInspector(deps)` once, after the scene-sett
 
 ## Public interface (only `main.js` calls these)
 - `createInspector(deps)` in `inspector.js` -> `{ syncControlsToActive, syncBubblePanel, onActiveAnimationsChanged, rebuildAudioPanel, stopBubblePlacement, populateSpeedSelect, wireControls }`
-- `deps`: `scene`, `charactersById`, `browserMode`, `scaleControl`, `getPerspective()` (`../guide-tools/`), `getActiveSprite()`, `getActivePlayer()`, `getSelectedBubble()` (`../bubble-selection/`), `setSpriteScale(scale)` and `updateEditOverlays()` (`../stage/`), `populateLayerSelect()`, `setPreview(on)` (`../chrome/`, late-bound), `statusText(status)` (`../status-text.js`, shows `sprite.status`), `autoMatchSprite(id)` (optional, B-037; the button is disabled without it), `elements` (inspector nodes keyed by their former main.js names, plus `layerSelect`, `audioVolumeRange`, `statusEl`)
+- `deps`: `scene`, `charactersById`, `browserMode`, `scaleControl`, `getPerspective()` (`../guide-tools/`), `getActiveSprite()`, `getActivePlayer()`, `getSelectedBubble()` (`../bubble-selection/`), `setSpriteScale(scale)` and `updateEditOverlays()` (`../stage/`), `populateLayerSelect()`, `setPreview(on)` (`../chrome/`, late-bound), `statusText(status)` (`../status-text.js`, shows `sprite.status`), `autoMatchSprite(id)` (optional, B-037; the button is disabled without it), `onPlaybackChanged(sprite)` (optional, B-085: called after an animation, click, loop or speed change so the configurer's Playback menu follows), `elements` (inspector nodes keyed by their former main.js names, plus `layerSelect`, `audioVolumeRange`, `statusEl`)
 
 ## Files
 | File | Holds |
