@@ -287,11 +287,12 @@ Checked 2026-12-16: reproduced 8/20 under load (same clicks picked goggles/rear-
 
 ### B-091: Flaky blend test "video backdrop keeps the CSS cover framing…"
 From: found by agent (PR full suite with Electron, 2026-12-16).
-Type: bug (tests) | Status: ready | Size: S
+Type: bug (tests) | Status: done 2026-12-16 | Size: S
 Modules: `tests/e2e/blend.spec.js` (~line 163, video cover pixel compare, tolerance 8)
 What: failed once in the full suite with Electron under Xvfb (difference 91 at 0.12,0.78); passes 10/10 isolated. Likely the CSS and WebGL samples come from different video frames under load.
 Done when: root cause confirmed under load and the test compares the same frame (or pauses the video); 20 loaded isolated runs pass.
 Needs: nothing
+Checked 2026-12-16: reproduced 2/15 under CPU load; dumps showed the video paused on the right frame and WebGL correct, but the first CSS stage screenshot after `seeked` still showed an older frame (test race, no product bug). The test now freezes the video on a presented frame (`freezeVideoFrame`, requestVideoFrameCallback) and samples until two screenshots 250 ms apart agree (`settledScreenshotPixels`). 60/60 loaded repeats.
 
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
