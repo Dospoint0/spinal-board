@@ -16,10 +16,11 @@ import { makeHitboxShape } from "./hitbox-gesture.js";
 
 const SVG = "http://www.w3.org/2000/svg";
 
-/** In: stage, preview canvas, project(bone) -> affine transform, and onShape(tool, shape|null).
+/** In: stage, preview canvas, project(bone) -> affine transform, onShape(tool, shape|null) and
+ *   optional pickBone(stage-px points) -> bone|null (the bone to save the finished shape on).
  * Out: { show(hitboxes), begin(tool), cancel() } for the active asset session.
  * Why: drawing state is local to this viewport; editing and asset storage don't own pointers. */
-export function createHitboxOverlay({ stage, canvas, project, onShape }) {
+export function createHitboxOverlay({ stage, canvas, project, onShape, pickBone = () => null }) {
   // PLACEHOLDER: not designed. Minimal outlines positioned over the preview canvas.
   const layer = document.createElementNS(SVG, "svg");
   layer.dataset.viewerHitboxOverlay = "";
@@ -103,12 +104,15 @@ export function createHitboxOverlay({ stage, canvas, project, onShape }) {
     }
   }
 
-  /** In: canvas pointerup. Out: one completed bone-local shape (or null) to the caller.
-   * Why: a shape becomes draft data only when the gesture is finished. */
+  /** In: canvas pointerup. Out: one completed bone-local shape (or null) to the caller, with the
+   *   tool's bone replaced by pickBone's choice when it has one (B-083).
+   * Why: a shape becomes draft data only when the gesture is finished; it is converted into the
+   *   space of the bone it will be saved on. */
   function up(event) {
     if (event.pointerId !== gesture?.pointer) return;
     move(event);
-    const current = tool;
+    const picked = pickBone(gesture.points);
+    const current = picked && project(picked) ? { ...tool, bone: picked } : tool;
     const shape = makeHitboxShape({ ...current, points: gesture.points,
       transform: project(current.bone), smooth: event.altKey });
     cancel();

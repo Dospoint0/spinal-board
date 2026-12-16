@@ -33,13 +33,13 @@ import { createSpinePartControls } from "./spine-part-controls.js";
 export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   let active = null;
   const overlay = createHitboxOverlay({ stage, canvas, onShape: (tool, shape) => drawing.commit(tool, shape),
-    project: (bone) => active?.sprite.model.boneStageTransform(bone, canvas.clientWidth, canvas.clientHeight) });
+    pickBone: (points) => finder.boneAt(points), project: (bone) => active?.sprite.model.boneStageTransform(bone, canvas.clientWidth, canvas.clientHeight) });
   canvas.addEventListener("pointerdown", previewClick);
   const parts = createSpinePartControls({ onToggle: togglePart });
   const hitboxes = createHitboxControls({ onSelect: selectHitbox, onDraw: (tool) => drawing.begin(tool),
     onCancel: () => drawing.cancel(), onRemove: removeHitbox, onRename: renameHitbox });
   const drawing = createHitboxDrawing({ overlay, pointerTools, session: () => active, ready, refresh, update,
-    requestDraw: () => hitboxes.requestDraw() });
+    requestDraw: () => hitboxes.requestDraw(), chooseBone: (bone) => hitboxes.chooseBone(bone) });
   const finder = createPartFinder({ stage, canvas, parts, hitboxes, model: () => (ready() ? active.sprite.model : null),
     isSelecting: () => pointerTools.current() === "select" });
   // PLACEHOLDER: not designed (Parts section content: list, then the animation switch).

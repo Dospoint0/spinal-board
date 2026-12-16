@@ -7,13 +7,14 @@
  *     setBox           apply or drop the selection-box filter
  *     refresh          recompute the combined filters (load, animation change, switch)
  *     reset            drop the box and mark for a new asset, keeping the switch
+ *     boneAt           bone of the topmost visible part under a drawn shape (B-083)
  *   intersect          combine two optional name filters
  */
 import { createPartSelection } from "./part-selection.js";
 
 /** In: stage, canvas, parts { setScope, mark }, hitboxes { setBoneScope, chooseBone },
  *   model() -> preview SpineModel|null, isSelecting() (Select parts tool active).
- * Out: { element (the switch), refresh, reset }.
+ * Out: { element (the switch), refresh, reset, boneAt }.
  * Why: the text filters, the box and the animation switch must combine (owner); each list
  *   only hides entries, so drafts and the chosen bone are never changed by filtering. */
 export function createPartFinder({ stage, canvas, parts, hitboxes, model, isSelecting }) {
@@ -67,7 +68,25 @@ export function createPartFinder({ stage, canvas, parts, hitboxes, model, isSele
     refresh();
   }
 
-  return { element, refresh, reset };
+  /** In: flat stage-px points of a drawing gesture [x0, y0, x1, y1, ...].
+   * Out: the bone of the topmost visible part under the start point, else under the centre of
+   *   the points' bounds; null when no part is there (or no model is ready).
+   * Why: a new hitbox should follow the part it was drawn on (B-083, owner 2026-12-16). */
+  function boneAt(points) {
+    const current = model();
+    if (!current || points.length < 2) return null;
+    const xs = points.filter((_, i) => i % 2 === 0);
+    const ys = points.filter((_, i) => i % 2 === 1);
+    const centre = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+    for (const [x, y] of [[points[0], points[1]], centre]) {
+      const slot = current.slotsAtPoint(x, y, canvas.clientWidth, canvas.clientHeight)[0];
+      const bone = slot && current.slotBone(slot);
+      if (bone) return bone;
+    }
+    return null;
+  }
+
+  return { element, refresh, reset, boneAt };
 }
 
 /** In: optional Set (null = no filter) and a name list. Out: the Set of names in both.

@@ -14,7 +14,8 @@
  *   drag            primary-button drag between two page points
  *   showAsHost      re-show the opened asset with embedded-host options (B-052)
  *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls,
- *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes, Select parts
+ *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes and its bone
+ *     under the shape (B-083), Select parts
  *     click/box, Pan, wheel zoom), the animation-parts switch combined with the other filters, and
  *     the B-052 host contract (spineEdits/onSpineEdits, colour/onColour, onFileSaved after in-place save),
  *     B-056: no Speech bubble menu standalone; the bubble/onBubble host contract
@@ -196,7 +197,6 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   expect((await inspection()).draft.parts.hidden).toContain(part);
 
   const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
-  const bone = await field("bone").inputValue();
   await field("kind").selectOption("rect");
   await field("name").fill("Drawn region");
   await field("draw").click();
@@ -207,6 +207,7 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await page.mouse.down();
   await page.mouse.move(x + 90, y + 110);
   await page.mouse.up();
+  const bone = await field("bone").inputValue(); // the bone of the part under the shape (B-083)
   const { id, shape } = (await inspection()).draft.hitboxes[0];
   expect((await inspection()).draft.hitboxes[0]).toMatchObject({ id, bone, name: "Drawn region", shape: { type: "polygon" } });
   const outline = page.locator(`[data-viewer-hitbox="${id}"]`);
@@ -545,6 +546,46 @@ test("Draw hitboxes tool: the Draw button selects it, choosing it arms the form,
   await expect(field("cancel")).toBeDisabled();
   await drag(page, [x, y], [x + 60, y + 80]);
   expect((await inspect()).spine.draft.hitboxes.length).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("B-083: a drawn hitbox takes the bone of the part under it; off the artwork the chosen bone stays", async ({ page }) => {
+  const { errors, canvas, tool, inspect } = await openSpine(page);
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  // Find a point on the head with Select parts (spineboy's head parts sit on the "head" bone).
+  await tool("select").click();
+  let head = null;
+  for (const fy of [0.3, 0.25, 0.35, 0.45, 0.2]) {
+    const point = [canvas.x + canvas.width * 0.5, canvas.y + canvas.height * fy];
+    await page.mouse.click(...point);
+    if (await field("bone").inputValue() === "head") { head = point; break; }
+  }
+  expect(head).toBeTruthy();
+  await page.keyboard.press("Escape");
+  const hitboxes = async () => (await inspect()).spine.draft?.hitboxes ?? [];
+
+  // Start point on the head: the Bone select and the saved hitbox use "head".
+  await field("bone").selectOption("root");
+  await field("kind").selectOption("rect");
+  await tool("hitboxes").click();
+  await drag(page, head, [head[0] + 20, head[1] + 20]);
+  await expect.poll(async () => (await hitboxes()).length).toBe(1);
+  expect((await hitboxes())[0].bone).toBe("head");
+  await expect(field("bone")).toHaveValue("head");
+
+  // The user can still choose another bone; a shape off the artwork keeps it.
+  await field("bone").selectOption("root");
+  await tool("hitboxes").click();
+  await drag(page, [canvas.x + 5, canvas.y + 5], [canvas.x + 25, canvas.y + 25]);
+  await expect.poll(async () => (await hitboxes()).length).toBe(2);
+  expect((await hitboxes())[1].bone).toBe("root");
+  await expect(field("bone")).toHaveValue("root");
+
+  // Start off the artwork, centre on the head: the centre decides.
+  await tool("hitboxes").click();
+  await drag(page, [canvas.x + 5, head[1] - 5], [2 * head[0] - canvas.x - 5, head[1] + 5]);
+  await expect.poll(async () => (await hitboxes()).length).toBe(3);
+  expect((await hitboxes())[2].bone).toBe("head");
   expect(errors).toEqual([]);
 });
 
