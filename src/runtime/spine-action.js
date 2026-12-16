@@ -2,15 +2,25 @@
  * spine-action.js: one action run (finite or looping set) for a loaded Spine model.
  *
  * INDEX
- *   previewAction  snapshot and validate a playable action draft
+ *   previewAction  snapshot and validate a playable action draft (combined steps)
+ *   _usableStep    internal: a step without its unknown animation, or null when nothing is left
  *   SpineAction    save prior playback and expose the completion promise
- *     advance      run immediate steps up to the next animation, the end, or (loop) wrap to the first
+ *     advance      start steps up to one that waits (animation, or voice/bubble), the end, or wrap
+ *     _wait        internal: continue once a step's voice and bubble have ended
  *     update       advance when the current Spine track has finished
  *     finish       settle the promise and restore normal playback
+ *
+ * NOTES
+ *   A step's parts, voice, bubble and animation start together (B-069, owner 2026-12-15).
+ *   The run moves on when the step's animation ends; voice and bubble carry on. A step
+ *   without an animation waits for its voice and bubble (media callbacks return a
+ *   Promise that settles when each ends, or null when nothing plays); a parts-only step
+ *   moves on at once.
  */
-import { COMPANION_LIMITS, COMPANION_VERSION, decodeCompanion } from "./companion-format.js";
+import { COMPANION_LIMITS, COMPANION_VERSION, decodeCompanion, stepContent } from "./companion-format.js";
 
-/** In: action draft and loaded animation names. Out: detached { loop, steps, endIdle }, or null.
+/** In: action draft and loaded animation names.
+ * Out: detached { loop, steps, endIdle } with combined steps, or null.
  * Why: a draft edit after Play must not change the sequence already running; a looping
  *   set needs a usable animation step, or wrapping would never wait for a frame. */
 export function previewAction(raw, animationNames) {
@@ -18,19 +28,29 @@ export function previewAction(raw, animationNames) {
   const { companion, issues } = decodeCompanion({ spinal: COMPANION_VERSION, defaultAction: raw });
   if (issues.length) return null;
   const { loop, steps, endIdle } = companion.defaultAction;
-  const usable = steps.filter((step) => step.type !== "animation" || animationNames.includes(step.name));
-  if (!usable.length || (loop && !usable.some((step) => step.type === "animation"))) return null;
+  const usable = steps.map((step) => _usableStep(stepContent(step), animationNames)).filter(Boolean);
+  if (!usable.length || (loop && !usable.some((step) => step.animation))) return null;
   return { loop, steps: usable, endIdle: animationNames.includes(endIdle) ? endIdle : null };
 }
 
+/** In: combined step, loaded animation names. Out: the step (animation null if unknown), or null.
+ * Why: playback skips missing animation names, but the step's voice, bubble and parts still play. */
+function _usableStep(step, animationNames) {
+  if (!step.animation || animationNames.includes(step.animation.name)) return step;
+  const rest = { ...step, animation: null };
+  return rest.voice || rest.bubble || rest.parts ? rest : null;
+}
+
 export class SpineAction {
-  /** In: loaded model, validated action and one bubble callback.
+  /** In: loaded model, validated action, media { voice(voice), bubble(bubble) } callbacks
+   *   (each -> Promise settled when it ends, or null when nothing plays).
    * Out: inactive runner with a Promise<boolean> for its eventual result.
-   * Why: playback controls and saved settings belong to the main animation. */
-  constructor(model, action, showBubble) {
+   * Why: playback controls and saved settings belong to the main animation; voice and
+   *   bubble content belong to the scene's sprite. */
+  constructor(model, action, media) {
     this.model = model;
     this.action = action;
-    this.showBubble = showBubble;
+    this.media = media ?? {};
     const track = model.state.tracks[0];
     this.prior = {
       name: track?.animation?.name,
@@ -39,44 +59,58 @@ export class SpineAction {
     };
     this.index = 0;
     this.track = null;
+    this.waiting = null;
     this.finished = false;
     this.promise = new Promise((resolve) => { this.resolve = resolve; });
   }
 
-  /** In: none. Out: installs the next animation track, completes a finite run, or
-   *   wraps a looping set to its first step (it never completes on its own).
-   * Why: parts and bubbles occupy their sequence position without waiting a frame;
-   *   previewAction guarantees a looping set reaches an animation step each pass. */
+  /** In: none. Out: starts steps until one waits (its animation track, or its voice/bubble),
+   *   completes a finite run, or wraps a looping set to its first step (it never completes).
+   * Why: parts-only steps occupy their sequence position without waiting a frame;
+   *   previewAction guarantees a looping set reaches an animation step each pass.
+   * Side effects: parts, voice, bubble, track 0; a throwing media callback ends the run (false). */
   advance() {
     const { model, action } = this;
+    this.waiting = null;
     while (!this.finished && (this.index < action.steps.length || action.loop)) {
       if (this.index >= action.steps.length) this.index = 0;
-      const step = action.steps[this.index++];
-      if (step.type === "animation") {
-        model.state.timeScale = step.speed;
-        this.track = model.state.setAnimation(0, step.name, step.repeat > 1);
-        this.endTime = this.track.animation.duration * step.repeat;
-        if (!Number.isFinite(this.endTime / step.speed)) this.finish(false);
+      const { animation, voice, bubble, parts } = action.steps[this.index++];
+      if (parts) model._applySpineActionParts(parts.show, parts.hide);
+      let ends;
+      try {
+        ends = [voice && this.media.voice?.(voice), bubble && this.media.bubble?.(bubble)].filter(Boolean);
+      } catch {
+        return this.finish(false);
+      }
+      if (animation) {
+        model.state.timeScale = animation.speed;
+        this.track = model.state.setAnimation(0, animation.name, animation.repeat > 1);
+        this.endTime = this.track.animation.duration * animation.repeat;
+        if (!Number.isFinite(this.endTime / animation.speed)) this.finish(false);
         return;
       }
-      if (step.type === "parts") model._applySpineActionParts(step.show, step.hide);
-      else {
-        try {
-          this.showBubble?.();
-        } catch {
-          this.finish(false);
-        }
-      }
+      if (ends.length) return this._wait(ends);
     }
     if (!this.finished) this.finish(true);
   }
 
+  /** In: promises of the step's voice and bubble. Out: none; advances once all settle.
+   * Why: a step without an animation lasts as long as its longer voice or bubble; a
+   *   stale wait (the run finished or moved on meanwhile) does nothing. */
+  _wait(ends) {
+    const token = this.waiting = {};
+    Promise.allSettled(ends).then(() => {
+      if (!this.finished && this.waiting === token) this.advance();
+    });
+  }
+
   /** In: none (after model applies the updated Spine state). Out: none.
-   * Why: the animation's clock respects its speed and never relies on wall time. */
+   * Why: the animation's clock respects its speed and never relies on wall time; while a
+   *   step waits for its voice/bubble, the last animation's end must not advance again. */
   update() {
     if (!this.track) return;
     if (this.model.state.tracks[0] !== this.track) this.finish(false, false);
-    else if (this.track.trackTime >= this.endTime) this.advance();
+    else if (!this.waiting && this.track.trackTime >= this.endTime) this.advance();
   }
 
   /** In: completion boolean; whether to restore playback when cancelling.

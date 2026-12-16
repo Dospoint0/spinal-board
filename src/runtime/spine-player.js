@@ -1201,17 +1201,18 @@ export class SpineModel {
    * Playback controls
    * ------------------------------------------------------------------ */
 
-  /** In: action draft and optional bubble callback.
+  /** In: action draft and optional media { voice(voice), bubble(bubble) } callbacks (see
+   *   SpineAction; each returns a Promise settled when it ends, or null).
    * Out: Promise<boolean>: true when a finite set completes; false on rejection or cancellation
    *   (a looping set only ever settles false, when stopped or replaced).
    * Why: preview executes independently from configured playback and rejects overlapping Plays,
    *   except that a running looping set acts as an idle and gives way (owner, 2026-12-15). */
-  playSpineAction(raw, showBubble) {
+  playSpineAction(raw, media) {
     if (this.kind !== "spine" || !this.state || this._clickActive || this.spineActionActive) return Promise.resolve(false);
     const action = previewAction(raw, this.animationNames);
     if (!action) return Promise.resolve(false);
     this._spineAction?.finish(false);
-    const run = this._spineAction = new SpineAction(this, action, showBubble);
+    const run = this._spineAction = new SpineAction(this, action, media);
     run.advance();
     return run.promise;
   }
