@@ -13,7 +13,8 @@
  *   shared state                       scene records and flags several sub-modules read or set
  *   scene subscriptions                fan scene events out to the sub-modules (status objects
  *                                      become status-line text via ./status-text.js)
- *   factories                          sceneSettings, viewZoom, stageInteraction, configurerTarget + configurerDialog, guideTools, layers, inspector,
+ *   factories                          sceneSettings, viewZoom, stageInteraction, configurerTarget + configurerHelp
+ *                                      + configurerDialog, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
  *                                      exportControls, panelModes, statusStrip, shortcutHelp, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
@@ -52,7 +53,7 @@ import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
 import { createPanelModes } from "./panel-modes/panel-modes.js";
 import { createStatusStrip } from "./status-strip/status-strip.js";
-import { createShortcutHelp } from "./shortcut-help/shortcut-help.js";
+import { buildHelpPanel, createShortcutHelp } from "./shortcut-help/shortcut-help.js";
 import { createInspector } from "./inspector/inspector.js";
 import { createBubbleSelection } from "./bubble-selection/bubble-selection.js";
 import { createPicker } from "./picker/picker.js";
@@ -335,9 +336,14 @@ const assetSaving = createAssetSaving({
 const configurerTarget = createConfigurerTarget(scene, {
   onSpriteChanged: (sprite) => { if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive(); },
 });
+// B-076: the configurer view's shortcut help lives inside the modal dialog (keyboard only;
+// "?" and its Escape are routed by the dialog host). PLACEHOLDER: not designed.
+const configurerHelpElements = buildHelpPanel($("asset-configurer-dialog"), "asset-configurer-shortcut-help");
+const configurerHelp = createShortcutHelp({ context: "configurer", elements: configurerHelpElements });
 const configurerDialog = createConfigurerDialog({
   createAssetConfigurer,
   resolveTarget: configurerTarget.resolveConfigurerTarget,
+  help: configurerHelp,
   getActiveSprite,
   saveAdapter: assetSaving.adapter,
   elements: {
@@ -663,7 +669,7 @@ const chrome = createChrome({
     previewHint: $("preview-hint"),
     panelToggle: $("panel-toggle"),
     panelOpen: $("panel-open"),
-    popovers: [scenesPanel, shortcutHelpPanel, $("top-bar-more-panel")],
+    popovers: [scenesPanel, shortcutHelpPanel, configurerHelpElements.panel, $("top-bar-more-panel")],
     topBarOverflow: {
       bar: $("top-bar"),
       wrap: $("top-bar-more-wrap"),

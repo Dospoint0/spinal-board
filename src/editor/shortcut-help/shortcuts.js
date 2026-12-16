@@ -10,8 +10,9 @@
  *   Keep in step with the handlers: ../main.js onKeyDown, ../stage/sprite-keys.js,
  *   ../stage/rotate-handle.js (Shift snap), ../view-zoom/view-zoom.js,
  *   ../guide-tools/perspective/calibration-interaction.js, ../inspector/bubble-controls.js,
- *   ../chrome/site-chrome.js, ../asset-configurer-dialog.js (Shift+E) and the asset
- *   configurer (src/viewer/).
+ *   ../chrome/site-chrome.js, ../asset-configurer-dialog.js (Shift+E, the configurer's "?") and the
+ *   asset configurer (src/viewer/: part-selection.js, animation-combobox.js, animation-list.js,
+ *   action-steps-editor.js, action-step-row.js, hitbox-overlay.js, preview-navigation.js).
  */
 
 /** The views whose shortcut help can list a group: the scene editor and the open configurer. */
@@ -74,11 +75,14 @@ export const SHORTCUT_GROUPS = [
     title: "Asset configurer",
     contexts: ["configurer"],
     items: [
-      { keys: "Esc", action: "Clear the part box" },
-      { keys: "Esc (no part box)", action: "Close the asset configurer" },
+      { keys: "?", action: "Show or hide this list" },
+      { keys: "Esc", action: "Close this list, a step's animation picker or menu, or clear the part box" },
+      { keys: "Esc (nothing else open)", action: "Close the asset configurer" },
       { keys: "Shift + E", action: "Close the asset configurer" },
+      { keys: "Up / Down, Home / End (Animations list)", action: "Play the previous / next, first / last animation" },
+      { keys: "Up / Down (a step's drag handle)", action: "Move the action step up / down" },
       { keys: "Alt (while drawing a hitbox)", action: "Smooth the outline" },
-      { keys: "Ctrl + C / Ctrl + V", action: "Copy / paste action steps" },
+      { keys: "Ctrl + C / Ctrl + V", action: "Copy / paste the action's steps" },
       { keys: "Mouse wheel (over the preview)", action: "Zoom toward the pointer" },
     ],
   },
