@@ -2547,30 +2547,6 @@ button.danger {
   margin-top: 6px;
 }
 
-.bubble-options.hidden {
-  display: none;
-}
-
-.bubble-lines-field {
-  align-items: flex-start;
-}
-
-#bubble-lines {
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 64px;
-  resize: vertical;
-  font-family: var(--font-body);
-  font-size: 20px;
-  line-height: 1.05;
-  color: var(--ink);
-  background: var(--field);
-  border: var(--px) solid var(--line);
-  border-radius: 0;
-  padding: 2px 6px;
-  box-shadow: inset var(--px) var(--px) 0 var(--lav-300);
-}
-
 /* ===== Panel tabs + responsive layouts ======================================
    #ui-tabs (top-right of the board) shows/hides the top bar, the bottom bar
    and the settings panel; src/editor/main.js keeps one state per layout.

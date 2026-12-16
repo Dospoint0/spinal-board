@@ -105,13 +105,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    * In:   library entry or null; optional variant ID, animation, draft key,
    *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, Spine companion edits
    *       (spineEdits) and onSpineEdits(companion|null) -> Promise<boolean>, colour ("#rrggbb"|null)
-   *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save) and
-   *       onFileUndone() (after an in-place save of this asset is undone).
+   *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save),
+   *       onFileUndone() (after an in-place save of this asset is undone), and bubble (the opening
+   *       sprite's speech-bubble settings or null) with onBubble(settings|null) -> Promise<boolean> (B-056).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
    * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
   function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
-    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone } = {}) {
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble } = {}) {
     previewTools.clear();
     pointerTools.reset(false);
     scene.resetStage();
@@ -133,7 +134,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
     previewTools.show(sprite, character.url, draft,
-      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits });
+      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, bubble, onBubble });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
     active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone };

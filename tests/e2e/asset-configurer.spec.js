@@ -10,6 +10,8 @@ import { bootEditor, importSceneSprites } from "./helpers.js";
 
 const SPINE_TOOLS = ["animations", "parts", "hitboxes", "actions", "colour"];
 const PNG_TOOLS = ["crop", "resize", "rotate-flip", "colour-adjust", "colour-key", "fill"];
+// B-056: the embedded host also gets the Speech bubble menu, last, for every asset kind.
+const BUBBLE_TOOL = "bubble";
 const EXPORTS = join(process.cwd(), ".fixtures", "exports");
 
 /** In: the dialog. Out: ordered tool identifiers.
@@ -65,7 +67,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await open.click();
   await expect(dialog).toBeVisible();
   await expect(animation.locator("option")).toHaveCount(8); // cover, not the 11-animation normal variant
-  expect(await tools(dialog)).toEqual(SPINE_TOOLS);
+  expect(await tools(dialog)).toEqual([...SPINE_TOOLS, BUBBLE_TOOL]);
   const initialZoom = await zoom.inputValue();
   await expect(rotation).toHaveValue("0"); // not the scene's 37°
   const initialColour = await colour.inputValue();
@@ -87,7 +89,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await close.click();
   await row(png).locator(".element-edit").click();
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
-  expect(await tools(dialog)).toEqual(PNG_TOOLS);
+  expect(await tools(dialog)).toEqual([...PNG_TOOLS, BUBBLE_TOOL]);
   await close.click();
 
   await row(cover).locator(".element-edit").click();

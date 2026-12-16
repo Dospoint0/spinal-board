@@ -24,7 +24,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/group-flags.spec.js` | B-057/B-059/B-060 runtime layer and category hidden/locked (saved, element flags kept), editor-only view-only, effective lock refusing rotation, exported wallpaper still drawing hidden groups |
 | `e2e/zoom.spec.js` | View-only stage zoom: field, Fit, Ctrl keys, Ctrl+wheel around the pointer, preview, scene reset, unchanged scene file, drag and overlay alignment at 50%/200% |
 | `e2e/collapsible-sections.spec.js` | B-056: right-panel sections and configurer menus are native `<details>`, open by default, collapsible, not saved |
-| `e2e/bubbles.spec.js` | Speech bubbles in the editor and offline wallpaper, including layout size and placement-drag distance at 200% stage zoom |
+| `e2e/bubbles.spec.js` | Speech bubbles edited in the configurer's Speech bubble menu (B-056), placed in the inspector, and in the offline wallpaper, including layout size and placement-drag distance at 200% stage zoom |
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
 | `e2e/pixel-editing.spec.js`, `e2e/png-replay.spec.js`, `e2e/png-resize.spec.js` | DOM-free edit-list tests; real PNG tool submissions, reset and over-budget rejection; replay across import, reload and Character swaps; native resize edges and offline export |
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |

@@ -1,6 +1,6 @@
 /**
  * asset-configurer-target.js: resolve the source asset behind a scene sprite and
- * keep the configurer's edits on that one sprite (B-052).
+ * keep the configurer's edits (PNG, Spine, tint, speech bubble) on that one sprite (B-052, B-056).
  *
  * INDEX
  *   createConfigurerTarget       create a resolver for the editor session
@@ -9,6 +9,7 @@
  *     applyPngEdits              publish PNG edits to the originating sprite
  *     applySpineEdits            publish a Spine companion edit to the originating sprite
  *     applyColour                set the originating sprite's tint
+ *     applyBubble                set the originating sprite's speech-bubble content (B-056)
  *     clearFileEdits             drop the sprite's PNG / Spine edits once baked into the source file;
  *                                loaded sprites of that file switch to it (B-063)
  *     restoreFileEdits           undo of an in-place save: sprites switch back to the old file, the sprite gets its edits back
@@ -24,7 +25,7 @@
 const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
 
 /** In: the owning SceneController; onSpriteChanged(sprite) (optional; called after a tint
- *   change, which the runtime does not announce).
+ *   or bubble change, which the runtime does not announce).
  * Out: resolveConfigurerTarget(spriteId).
  * Why: the preview gets only asset data; writes can only target the captured sprite. */
 export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {}) {
@@ -61,6 +62,8 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
         onSpineEdits: (companion) => applySpineEdits(sprite, character, companion),
         colour: sprite.tint ?? null,
         onColour: (hex) => applyColour(sprite, character, hex),
+        bubble: sprite.bubble ? structuredClone(sprite.bubble) : null,
+        onBubble: (bubble) => applyBubble(sprite, character, bubble),
         onFileSaved: () => clearFileEdits(sprite, character),
         onFileUndone: () => restoreFileEdits(sprite, character),
       },
@@ -102,6 +105,18 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
     sprite.tint = hex.toLowerCase();
     scene.applySpriteColor(sprite);
     scene.persistStage();
+    onSpriteChanged(sprite);
+    return true;
+  }
+
+  /** In: captured sprite, source entry, bubble settings from the configurer (or null to remove).
+   * Out: promise of true when the same target took the settings.
+   * Why: B-056: bubble content is edited in the configurer, but the on-stage placement stays
+   *   the editor's (inspector "Position on stage"), so the sprite's current `place` is kept.
+   *   Same public path as the old inspector section (setSpriteBubble persists the stage). */
+  async function applyBubble(sprite, character, bubble) {
+    if (!isSameTarget(sprite, character)) return false;
+    scene.setSpriteBubble(sprite.id, bubble ? { ...bubble, place: sprite.bubble?.place ?? null } : null);
     onSpriteChanged(sprite);
     return true;
   }

@@ -1,120 +1,42 @@
 /**
- * bubble-controls.js: the inspector's speech-bubble section: shape, theme,
- * lines, order, size, duration, anchor bone, preview and on-stage positioning.
+ * bubble-controls.js: the inspector's speech-bubble placement: "Position on stage"
+ * (drag handles on the stage) and "Auto position". The bubble's content (shape,
+ * theme, lines, order, size, duration, anchor bone, preview) is edited in the asset
+ * configurer's Speech bubble menu (B-056, `src/viewer/bubble-menu.js`).
  *
  * INDEX
  *   createBubbleControls    build this part from the inspector context
- *   fillSelect              append [value, label] options to a select
- *   populateBubbleBones     fill the anchor menu with the sprite's bones
- *   syncBubbleControls      show a sprite's bubble settings
- *   applyBubbleControls     store the controls as the active sprite's bubble
+ *   syncBubbleControls      show the placement controls for a sprite with a bubble
  *   startBubblePlacement    pin the bubble on stage with drag handles
+ *   pin                     show the sprite's current bubble with drag handles
  *   stopBubblePlacement     leave bubble positioning
- *   initBubbleControls      fill the menus and connect the bubble listeners
+ *   initBubbleControls      connect the placement listeners
+ *
+ * NOTES
+ *   Placement stays on the editor side until bubble elements get stage selection (B-056).
  */
-import { BUBBLE_SHAPES, BUBBLE_THEMES, BUBBLE_SIZES } from "../../runtime/bubble-config.js";
-
-/** Sample line offered in the editor when a shape is first picked. */
-const BUBBLE_SAMPLE_TEXT = Object.freeze({
-  speech: "Hey there!",
-  box: "Welcome back.",
-  thought: "Hmm…",
-  shout: "WHAT?!",
-  whisper: "psst… over here",
-  sfx: "BAM!",
-});
 
 /** In: ctx (inspector context: scene, getActiveSprite, setPreview, elements).
- * Out: { fillSelect, populateBubbleBones, syncBubbleControls, applyBubbleControls,
- *   startBubblePlacement, stopBubblePlacement, initBubbleControls }
- * Why: the bubble shown when an element is clicked is one inspector section; it
- *   owns which sprite's bubble is being positioned. */
+ * Out: { syncBubbleControls, startBubblePlacement, stopBubblePlacement, initBubbleControls }
+ * Why: placing the bubble on the stage needs the stage; it owns which sprite's
+ *   bubble is being positioned. */
 export function createBubbleControls(ctx) {
   const { scene, getActiveSprite, setPreview } = ctx;
-  const {
-    bubbleShape, bubbleOptions, bubbleTheme, bubbleLines, bubbleOrder, bubbleSize, bubbleSeconds,
-    bubblePreview, bubblePlaceBtn, bubblePlaceReset, bubbleBoneField, bubbleBone, bubblePlaceHint,
-  } = ctx.elements;
+  const { bubbleSection, bubblePlaceBtn, bubblePlaceReset, bubblePlaceHint } = ctx.elements;
 
   let bubbleEditSprite = null; // sprite whose bubble is being positioned
-
-  /** In: select (HTMLSelectElement), entries ([value, label] pairs).
-   * Out: no return value; appends one option per entry.
-   * Why: the bubble menus are filled from the runtime's setting lists. */
-  function fillSelect(select, entries) {
-    for (const [value, label] of entries) {
-      const opt = document.createElement("option");
-      opt.value = value;
-      opt.textContent = label;
-      select.appendChild(opt);
-    }
-  }
-
-  /** In: sprite (the active Spine sprite, or null).
-   * Out: no return value; refills the anchor menu ("Element" = no bone) when the
-   *   bone list changed, and selects the sprite's bone.
-   * Why: bones are known only once the skeleton loaded; a missing bone stays visible. */
-  function populateBubbleBones(sprite) {
-    const bones = scene.spriteBones(sprite);
-    bubbleBoneField.classList.toggle("hidden", !bones.length);
-    const key = `${sprite?.id}|${bones.length}`;
-    if (bubbleBone.dataset.key !== key) {
-      bubbleBone.dataset.key = key;
-      bubbleBone.replaceChildren();
-      fillSelect(bubbleBone, [["", "Element"], ...bones.map((name) => [name, `Bone: ${name}`])]);
-    }
-    const bone = sprite?.bubble?.bone ?? "";
-    if (bone && !bones.includes(bone)) fillSelect(bubbleBone, [[bone, `Bone: ${bone} (missing)`]]);
-    bubbleBone.value = bone;
-  }
+  let pinnedBubble = null; // the bubble settings object the pinned bubble shows
 
   /** In: sprite (or null).
-   * Out: no return value; shows the sprite's bubble settings, or hides the options.
-   * Why: positioning stops when the sprite loses its bubble or another sprite is shown. */
+   * Out: no return value; shows the placement section only for a sprite with a bubble.
+   * Why: positioning stops when the sprite loses its bubble or another sprite is shown;
+   *   new settings from the configurer (a new object; drags only change `place`) re-pin it. */
   function syncBubbleControls(sprite) {
     const b = sprite?.bubble;
     if (bubbleEditSprite && (!b || bubbleEditSprite !== sprite?.id)) stopBubblePlacement();
-    bubbleShape.value = b?.shape ?? "";
-    bubbleOptions.classList.toggle("hidden", !b);
-    if (!b) return;
-    populateBubbleBones(sprite);
-    bubblePlaceReset.disabled = !b.place;
-    bubbleTheme.value = b.theme;
-    if (document.activeElement !== bubbleLines) bubbleLines.value = b.lines.join("\n");
-    bubbleOrder.value = b.order;
-    bubbleSize.value = b.size;
-    bubbleSeconds.value = [...bubbleSeconds.options].some((o) => Number(o.value) === b.seconds) ? String(b.seconds) : "0";
-  }
-
-  /** In: { preview } (true: show the bubble once after the change).
-   * Out: no return value; stores the controls as the active sprite's bubble (or clears it).
-   * Why: a new bubble without text gets the shape's sample line; while positioning,
-   *   the pinned bubble reflects every change. */
-  function applyBubbleControls({ preview = false } = {}) {
-    const sprite = getActiveSprite();
-    if (!sprite) return;
-    const shape = bubbleShape.value;
-    if (!shape) {
-      scene.setSpriteBubble(sprite.id, null);
-      syncBubbleControls(sprite);
-      return;
-    }
-    let lines = bubbleLines.value.split(/\r?\n/);
-    if (!sprite.bubble && !lines.some((l) => l.trim())) lines = [BUBBLE_SAMPLE_TEXT[shape] ?? "Hello!"];
-    scene.setSpriteBubble(sprite.id, {
-      shape,
-      theme: bubbleTheme.value,
-      lines,
-      order: bubbleOrder.value,
-      size: bubbleSize.value,
-      seconds: Number(bubbleSeconds.value),
-      place: sprite.bubble?.place ?? null,
-      bone: sprite.bubble ? bubbleBone.value : "",
-    });
-    syncBubbleControls(sprite);
-    // While positioning, the pinned bubble reflects every change.
-    if (bubbleEditSprite === sprite.id) scene.editSpriteBubble(sprite, BUBBLE_SAMPLE_TEXT[shape]);
-    else if (preview) scene.showSpriteBubble(sprite);
+    if (bubbleEditSprite && b !== pinnedBubble) pin(sprite);
+    bubbleSection.hidden = !b;
+    if (b) bubblePlaceReset.disabled = !b.place;
   }
 
   /** In: none (reads the active sprite).
@@ -129,7 +51,14 @@ export function createBubbleControls(ctx) {
     bubblePlaceBtn.setAttribute("aria-pressed", "true");
     bubblePlaceBtn.classList.add("active");
     bubblePlaceHint.classList.remove("hidden");
-    scene.editSpriteBubble(sprite, BUBBLE_SAMPLE_TEXT[sprite.bubble.shape]);
+    pin(sprite);
+  }
+
+  /** In: sprite with a bubble. Out: none; shows its current bubble with drag handles.
+   * Why: the pinned bubble must show the settings it will be saved with. */
+  function pin(sprite) {
+    pinnedBubble = sprite.bubble;
+    scene.editSpriteBubble(sprite);
   }
 
   /** In: none.
@@ -138,6 +67,7 @@ export function createBubbleControls(ctx) {
   function stopBubblePlacement() {
     if (!bubbleEditSprite) return;
     bubbleEditSprite = null;
+    pinnedBubble = null;
     scene.stopBubbleEdit();
     bubblePlaceBtn.textContent = "Position on stage";
     bubblePlaceBtn.setAttribute("aria-pressed", "false");
@@ -146,27 +76,10 @@ export function createBubbleControls(ctx) {
   }
 
   /** In: none (uses ctx.elements).
-   * Out: no return value; fills the shape/theme/size menus and adds the bubble listeners,
-   *   a scene "bubbleMoved" listener and an Escape key listener on window.
+   * Out: no return value; adds the placement listeners, a scene "bubbleMoved" listener
+   *   and an Escape key listener on window.
    * Why: called from wireEvents after onKeyDown is registered, as before. */
   function initBubbleControls() {
-    fillSelect(bubbleShape, BUBBLE_SHAPES);
-    fillSelect(bubbleTheme, BUBBLE_THEMES);
-    fillSelect(bubbleSize, BUBBLE_SIZES);
-    bubbleTheme.value = "comic";
-    bubbleSize.value = "m";
-    bubbleShape.addEventListener("change", () => applyBubbleControls({ preview: true }));
-    for (const el of [bubbleTheme, bubbleOrder, bubbleSize]) el.addEventListener("change", () => applyBubbleControls({ preview: true }));
-    bubbleSeconds.addEventListener("change", () => applyBubbleControls());
-    bubbleLines.addEventListener("input", () => applyBubbleControls());
-    bubbleLines.addEventListener("blur", () => syncBubbleControls(getActiveSprite()));
-    bubblePreview.addEventListener("click", () => {
-      const sprite = getActiveSprite();
-      if (!sprite?.bubble) return;
-      stopBubblePlacement();
-      scene.showSpriteBubble(sprite);
-    });
-    bubbleBone.addEventListener("change", () => applyBubbleControls({ preview: true }));
     bubblePlaceBtn.addEventListener("click", () => (bubbleEditSprite ? stopBubblePlacement() : startBubblePlacement()));
     bubblePlaceReset.addEventListener("click", () => {
       const sprite = getActiveSprite();
@@ -184,13 +97,5 @@ export function createBubbleControls(ctx) {
     });
   }
 
-  return {
-    fillSelect,
-    populateBubbleBones,
-    syncBubbleControls,
-    applyBubbleControls,
-    startBubblePlacement,
-    stopBubblePlacement,
-    initBubbleControls,
-  };
+  return { syncBubbleControls, startBubblePlacement, stopBubblePlacement, initBubbleControls };
 }
