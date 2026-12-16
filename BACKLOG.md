@@ -15,6 +15,7 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 #### Answered 2026-12-16 (B-087 hold trigger, questions 16–18)
 16. Hold threshold 450 ms. 17. A hold plays the sprite's voice/bubble like a click. 18. A looping hold action finishes its current loop after release, then returns to idle (runtime change, in progress).
 Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
+Design input (configurer wave 2026-12-16, placeholders): Spine Crop menu (name "Crop", place after Colour, number form in skeleton units, Apply / "Clear crop"; whether an on-canvas crop rectangle is wanted, for Spine and PNG); hold-action Press select (native "Press" Click/Hold next to Trigger); configurer shortcut help (dialog bottom-right, keyboard only, no "?" button inside the dialog).
 
 ### Design input needed: speech-bubble elements (B-056)
 Data available: per bubble `hidden`, `locked`, `visible` (sprite/group flags), `colour` (fill), `opacity`, `scale` (placeholder range 0.25–4), place; theme fill alpha (visual-novel 0.6–0.9); onomatopoeia shape has no body.
@@ -128,11 +129,12 @@ Checked 2026-12-16: taller and wider popover kept inside the window (placeholder
 
 ### B-076: Shortcut help shows only the shortcuts of the current view
 From TODO: "Dont show unrelated shortcuts in the menu (asset configurer shortcuts in editor view)"
-Type: improvement | Status: in-progress (editor view done 2026-12-16) | Size: S
+Type: improvement | Status: done 2026-12-16 | Size: S
 Modules: `src/editor/shortcut-help/` (`SHORTCUT_GROUPS` gains a context; `createShortcutHelp` filters)
 What: in the editor the "Asset configurer" group is hidden; while the configurer is open, "?" shows the configurer group (and the shortcuts that still work there).
 Done when: editor view lists no configurer shortcuts; with the configurer open the configurer group is listed; shortcut-help spec.
 Done 2026-12-16: groups name their view; the editor help no longer lists the configurer group (shortcut-help spec). Remaining: "?" never reaches the help while the configurer dialog is open, so the configurer-view list can't show yet.
+Checked 2026-12-16 (configurer view): with the configurer open, "?" (not while typing) shows a help inside the dialog listing only the configurer group (PLACEHOLDER: not designed: bottom-right of the dialog, keyboard only, no "?" button there); Escape closes the help first, the next Escape the configurer. The configurer group now matches the viewer's real key handlers (added "?", Escape for the step animation picker/menu, Up/Down/Home/End in the Animations list, Up/Down on a step's drag handle; "Copy / paste the action's steps"). shortcut-help spec.
 
 ### B-077: Keyboard shortcut to open the asset configurer
 From TODO: "add a shortcut to switch to asset configuration mode asw"
@@ -144,12 +146,13 @@ Checked 2026-12-16: Shift+E opens/closes (not while typing, in preview, with the
 
 ### B-078: Crop for Spine assets
 From TODO: "where is the crop tool for spines?"
-Type: feature | Status: in-progress (runtime done 2026-12-16; configurer tool in progress) | Size: M–L
+Type: feature | Status: done 2026-12-16 | Size: M–L
 Modules: `src/runtime/` (companion format: optional crop rect; Spine drawing clips to it; hit tests and bounds respect it), `src/viewer/` (crop tool for Spine, like the PNG crop), `.spinal.json` v2 (additive optional field)
 What: the configurer's crop tool also works on Spine models: the crop rectangle is stored in the `.spinal.json` companion (and in per-sprite Spine edits until saved, like other companion edits, B-052), so every sprite of the model draws only inside it. Rectangle space: the model's own (skeleton/setup) coordinates so it follows the sprite's position, scale and rotation.
 Done when: cropping in the configurer clips the preview and, after save, every sprite of the model on the stage and in exports; clicks outside the crop don't hit the model; reset removes it; specs (companion format, runtime pixels, viewer tool, export).
 Needs: nothing | Depends on: runtime wave (wip/b069) and configurer wave (wip/cfg) finishing
 Done 2026-12-16 (runtime): optional companion/spineEdits field `crop { x, y, width, height }` in skeleton units (`invalidCrop`; null = absent; encoded only when set); every sprite of the model draws inside it (depth mask, also rotated/mirrored and through the blend compositor); hit tests ignore points outside it; bounds/modelRect limited to it; draft preview `scene.setSpineDraftCrop` / `clearSpineDraftCrop` (`src/runtime/model-crop.js`). companion-format + spine-crop specs. Next: configurer crop tool (src/viewer/).
+Checked 2026-12-16 (configurer): Crop menu for Spine models after Colour (PLACEHOLDER: not designed: name "Crop", native number form X/Y/Width/Height in skeleton units, Apply and "Clear crop", no on-canvas rectangle, same as the PNG crop form); fields start from the crop in effect, else the setup bounds; Apply writes the draft companion crop, goes to `onSpineEdits` (per-sprite spineEdits) and saves; the preview clips via `setSpineDraftCrop`; Clear crop and Reset (B-066) remove it; a bad or refused rectangle reverts. viewer-crop spec (incl. ZIP save) + runtime spine-crop spec (stage, hit tests, export). Viewer restructure first: Actions coordination moved to `spine-action-authoring.js` (no behaviour change).
 
 ### B-079: Parts list uses several columns when there is room
 From TODO: "often the parts list takes up the whole right side, subdivide it into multiple columns if widht permits"
@@ -202,28 +205,32 @@ Checked 2026-12-16: picker with a popup list (`animation-combobox.js`, `animatio
 ### B-085: The sprite's animation controls also in the configurer
 From TODO: "base animations should also be able to be edited in the asset configuration menu"
 Owner 2026-12-16: "move the animation controls that are currently in the main wallpaper editing view into asset config as well, so picking the bas idle animation, default animation, etc. The simple stuff, as for editing the animation itself, that needs to be implemented as well, but table that for now" (animation editing → LONG_TERM_GOALS).
-Type: feature | Status: ready | Size: M
+Type: feature | Status: done 2026-12-16 | Size: M
 Modules: `src/viewer/` (a playback menu in the configurer, only when opened on a sprite from the editor), `src/editor/asset-configurer-target.js` (host hooks reading/writing the sprite's playback settings), `src/editor/inspector/playback-controls.js` (stays; both edit the same per-sprite values)
 What: the configurer, opened on a sprite, shows the inspector's playback settings (base/idle animation, default/click animation, hold-to-play, and the other simple playback options there), stored per sprite in the scene (B-086). Changes in either place show in the other. Absent in the standalone viewer (no sprite).
 Done when: changing the idle/click animation in the configurer updates the sprite on the stage and the inspector, survives save/reload; standalone viewer has no such menu; specs.
 Needs: nothing | Depends on: configurer wave (wip/cfg) and the B-056 editor step (src/editor/)
 Done 2026-12-16 (viewer): host-only collapsible Playback menu (Animation, Click, Loop, Speed; inspector wording) through the optional `playback: { get, set, onChange }` showCharacter hook; absent standalone; a refused change reverts; missing names listed as "(missing)". Left out: Variant (would switch the configurer's asset), Play/Pause/Restart (stage controls, not settings). viewer-playback spec; integrated full suite 332/332 (4 skipped).
 Next: editor wiring in `asset-configurer-target.js` (`playback` get/set/onChange applying like `playback-controls.js`, `persistStage`, `onSpriteChanged`) plus an inspector → configurer notification (`onPlaybackChanged`), since inspector playback changes emit no scene event.
+Checked 2026-12-16 (editor): `src/editor/asset-configurer-playback.js` applies Playback menu changes to the opening sprite like the inspector, saves the stage and refreshes the inspector; inspector changes, a sprite reload and Reset reach the open menu (`onPlaybackChanged` → `notifyPlaybackChanged`); stops writing if the sprite now shows another asset/variant; only for Spine/Live2D sprites; sibling sprites untouched; kept after save/reload; standalone has no menu. Question 15 answered: idle choice changes the stage sprite only. configurer-playback + viewer-playback specs (Live2D not covered by a spec; the modal dialog makes the inspector inert, so the inspector→menu direction is driven by script in the spec).
 
 ### B-086: Set the base/idle animation in the configurer
 From TODO: "the ability to set the bas/idle animation shoulf also be in asset config"
-Type: feature | Status: ready (folded into B-085) | Size: —
+Type: feature | Status: done 2026-12-16 (folded into B-085) | Size: —
 What: owner 2026-12-16: per sprite in the scene (Option A); done as part of B-085.
 
 ### B-087: Hold triggers in the configurer
 From TODO: "hold triggers in asset config"
 Owner 2026-12-16: "Both, if too complicated, table the complex option for now".
-Type: feature | Status: ready | Size: M
+Type: feature | Status: in-progress ((a) done; (b) configurer done; runtime Q18 in progress) | Size: M
 Modules: (a) as B-085; (b) `src/runtime/` (companion triggers: a hold trigger per hitbox/default; press-and-hold detection in scene presses), `src/viewer/` (trigger editing), `.spinal.json` v2 (additive)
 What: (a) today's per-sprite hold-to-play animation setting in the configurer: part of B-085. (b) a new "hold" trigger for actions: pressing and holding a hitbox (or the sprite, default) runs its hold action, built like click actions (combined steps); a short press still runs the click action. Not tabled for now: it reuses the trigger/step model; if the hold-vs-click timing turns out to need owner design, park (b) in LONG_TERM_GOALS.
 Done when: (a) with B-085; (b) a hold on a hitbox with a hold action plays it, a click plays the click action, the hold threshold is documented, survives save/export; specs.
-Needs: nothing (hold threshold: placeholder value, reported) | Depends on: (b) runtime wave (wip/b069)
+Needs: nothing (hold threshold 450 ms, owner Q16) | Depends on: (b) runtime wave (wip/b069)
 Done 2026-12-16 (b, runtime): companion fields hitbox `holdAction` and root `defaultHoldAction` (click-action shape; encoded only when set). A press with a hold action waits: release before `HOLD_THRESHOLD_MS` (450 ms, PLACEHOLDER: not designed) plays the click, holding past it plays the hold action; without one, presses are unchanged. Press handling moved word for word to `src/runtime/scene-press.js` first. hold-actions spec. Next: (b) authoring in the configurer (src/viewer/); (a) with B-085; runtime: a looping hold set ends after its current loop on release (owner Q18), threshold 450 ms and voice/bubble rule confirmed (Q16, Q17).
+Checked 2026-12-16 (a, with B-085): the Playback menu's Click (hold-to-play animation) edits the sprite from the configurer.
+Checked 2026-12-16 (b, configurer): a Press select (PLACEHOLDER: not designed: native select "Press" with Click/Hold next to Trigger) switches the action editor between click and hold actions for the default and each hitbox (`action`/`holdAction`, `defaultAction`/`defaultHoldAction`); Play plays the shown kind; Interact waits `HOLD_THRESHOLD_MS` like the stage; apply-to-all stays within a kind, copy/paste works across kinds; old one-type hold steps convert like click ones; drafts, spineEdits and saves round-trip. viewer-hold-actions spec; stage playback in the runtime hold-actions spec.
+In progress: runtime Q18 (looping hold ends after its current pass on release; wip/b069). Follow-up after it lands: the configurer Interact preview of a looping hold should end the same way.
 
 ### B-088: Configurer look: colour variants and layout options to choose from
 From TODO: "the ui for the asset config menu is quite bad," / "the asset config section is fully grey, use another colour for the panels; dark grey, crimson, etc. add a few (three) variants of each mode and add a toggle, Ill decide on which layour I like best" / "similarly, use best practices to improve UI layout for the section, besides the details Ive already given; and let me preview and select." / "the two ui changes above can be saved for later."
