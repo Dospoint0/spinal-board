@@ -22,6 +22,7 @@ How it works: both hosts mount `createAssetConfigurer`; standalone adds file/fol
 | `playback-menu.js` | Host-only Playback menu (B-085): the opening sprite's base animation, click (hold-to-play) animation, loop, speed via the `playback` hooks |
 | `bubble-menu.js` | Host-only Speech bubble menu (B-056): shape, theme, lines, order, size, duration, anchor bone, preview on the configurer's preview |
 | `spine-authoring.js`, `hitbox-drawing.js` | Companion draft coordination and the Spine Reset button (B-066); Draw hitboxes lifecycle and tool switching |
+| `spine-action-authoring.js` | Actions menu coordination: trigger picker, writing/applying the chosen action, Play and the Interact tool's audition |
 | `spine-part-controls.js`, `name-filter.js` | Slot list; text filter |
 | `part-finder.js`, `part-selection.js` | Combined box/animation/text part filters and picking; the click/box gesture |
 | `hitbox-controls.js`, `hitbox-overlay.js`, `hitbox-gesture.js` | Hitbox forms, bone-following SVG and capture, bone-local shapes |
