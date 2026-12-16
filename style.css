@@ -2917,6 +2917,15 @@ body[data-layout="desktop"] #shortcut-help-panel {
   right: 0;
 }
 
+/* B-075 (owner 2026-12-16): the help popover is taller and wider than the shared
+   260 x 300 popover so its text (size unchanged) fits; it stays inside the window
+   (the strip sits below it, the top bar above). PLACEHOLDER: not designed (the
+   exact width and height). */
+#shortcut-help-panel {
+  width: min(560px, calc(100vw - 16px));
+  max-height: min(720px, calc(100vh - 120px));
+}
+
 /* B-067: the top bar's overflow menu ("More", the last item) opens leftwards so it
    stays inside the window; it grows with the moved controls and does not clip a
    moved Scenes popover. PLACEHOLDER: not designed (trigger look, menu layout). */

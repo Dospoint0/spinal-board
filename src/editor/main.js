@@ -60,6 +60,7 @@ import { createScenes } from "./scenes/scenes.js";
 import { createSprites } from "./sprites/sprites.js";
 import { createExportControls } from "./export-controls/export-controls.js";
 import { createChrome } from "./chrome/chrome.js";
+import { isTypingTarget } from "./typing-target.js";
 
 // Dynamic manifest: prefers the local server's /api/manifest (scans the
 // current library folder on every request), falls back to the bundled
@@ -713,7 +714,10 @@ function wireEvents() {
  *  - Esc: exit preview, else close the shortcut help or the top bar's overflow menu
  *         if open, else close the picker.
  *  - F:   toggle preview (entering preview always leaves edit mode).
- *  - E:   toggle edit mode.
+ *  - E:   toggle edit mode (plain E only; Caps Lock "E" without Shift counts).
+ *  - Shift+E: open the asset configurer on the selected sprite, or close it (B-077;
+ *         ./asset-configurer-dialog.js handleToggleKey, which also closes it from
+ *         inside the dialog).
  *  - A:   open the picker in add/remove mode.
  *  - G:   cycle aspect-ratio guides.
  *  - H:   hide all panels (top bar, bottom bar, settings), or show them again.
@@ -723,13 +727,14 @@ function wireEvents() {
  *         ignored (but still blocked) in preview and while the picker is open.
  *  Stage keys (delete / arrows / plain +/- resize) act on the active sprite; they are
  *  handled last, by the stage sub-module (stageInteraction.handleSpriteKey).
- *  Guards: the asset configurer owns keys while open. The modal picker and
- *  preview allow only Esc/F; keys are ignored while typing in a field.
+ *  Guards: the asset configurer owns keys while open (only Shift+E closes it). The modal
+ *  picker and preview allow only Esc/F; keys are ignored while typing in a field.
  *  In: ev (keydown on window). Out: no return value.
  *  Why: one listener keeps the guard and shortcut order in one place. */
 function onKeyDown(ev) {
   if (configurerDialog.isOpen()) {
     ev.stopImmediatePropagation();
+    configurerDialog.handleToggleKey(ev);
     return;
   }
   if (ev.key === "Escape") {
@@ -743,10 +748,7 @@ function onKeyDown(ev) {
     return;
   }
   if (viewZoom.handleZoomKey(ev)) return;
-  const tag = (ev.target.tagName || "").toLowerCase();
-  const typing =
-    tag === "input" || tag === "textarea" || tag === "select" || ev.target.isContentEditable;
-  if (typing) return;
+  if (isTypingTarget(ev.target)) return;
 
   const inPreview = document.body.classList.contains("preview");
   const pickerOpen = !picker.classList.contains("hidden");
@@ -769,7 +771,8 @@ function onKeyDown(ev) {
   // The picker is a fullscreen modal — it owns the keyboard while open.
   if (pickerOpen) return;
 
-  if (ev.key === "e" || ev.key === "E") {
+  if (configurerDialog.handleToggleKey(ev)) return;
+  if ((ev.key === "e" || ev.key === "E") && !ev.shiftKey) {
     // preventDefault so the letter is never typed into a field that the
     // action itself focuses (A opens the picker and focuses its search box).
     ev.preventDefault();
