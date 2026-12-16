@@ -294,6 +294,7 @@ What: failed once in the full suite with Electron under Xvfb (difference 91 at 0
 Done when: root cause confirmed under load and the test compares the same frame (or pauses the video); 20 loaded isolated runs pass.
 Needs: nothing
 Checked 2026-12-16: reproduced 2/15 under CPU load; dumps showed the video paused on the right frame and WebGL correct, but the first CSS stage screenshot after `seeked` still showed an older frame (test race, no product bug). The test now freezes the video on a presented frame (`freezeVideoFrame`, requestVideoFrameCallback) and samples until two screenshots 250 ms apart agree (`settledScreenshotPixels`). 60/60 loaded repeats.
+Reopened 2026-12-16: failed again on the GitHub Pages deploy (run 49838521531, same 91 at 0.12,0.78), blocking the deploy. Reproduced locally with `--disable-gpu` (software compositing like the runner): 1/5 and 1/50; the stale frame stayed in screenshots for ~0.5–0.75 s, so "two samples agree" settled on it. WebGL was correct every time. The test now reads WebGL first, returns to CSS and polls the screenshot until it matches the WebGL readback (`cssDifference`); `settledScreenshotPixels` removed. 100/100 (50 image + 50 video) repeats with `--disable-gpu`.
 
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
