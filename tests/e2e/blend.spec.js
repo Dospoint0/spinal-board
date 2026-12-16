@@ -4,6 +4,8 @@
  *   openBlendScene   import a scene of solid test swatches over a backdrop
  *   rgbaAt           read a premultiplied WebGL pixel in stage coordinates
  *   screenshotPixels sample the painted CSS backdrop through a stage screenshot
+ *   settledScreenshotPixels  screenshotPixels once two samples in a row agree
+ *   freezeVideoFrame pause the backdrop video at a fixed frame and wait until it is presented
  *   setBlend         change the current sprite through the runtime test hook
  */
 import { test, expect } from "playwright/test";
@@ -67,6 +69,39 @@ async function screenshotPixels(page) {
     ctx.drawImage(image, 0, 0);
     return points.map(([x, y]) => [...ctx.getImageData(Math.floor(x * c.width), Math.floor(y * c.height), 1, 1).data]);
   }, { png: screenshot.toString("base64"), points: PROBES });
+}
+
+/** In: editor page. Out: screenshotPixels once two samples 250 ms apart agree (up to 20 tries).
+ * Why: a video frame reported presented by requestVideoFrameCallback can still be missing from
+ * the next stage screenshot under load (B-091); the stale frame clears within ~100 ms. */
+async function settledScreenshotPixels(page) {
+  let previous = await screenshotPixels(page);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await page.waitForTimeout(250);
+    const next = await screenshotPixels(page);
+    if (JSON.stringify(next) === JSON.stringify(previous)) return next;
+    previous = next;
+  }
+  return previous;
+}
+
+/** In: the backdrop <video> element (runs in the page via locator.evaluate).
+ * Out: resolves once the video is paused at duration / 3 AND that frame is on screen.
+ * Why: `seeked` can fire before the compositor presents the new frame (B-091); a screenshot
+ * taken then shows an older frame than the one WebGL uploads. The 0.1 s window is one frame
+ * of tests/fixtures/media/sample.webm (10 fps). */
+async function freezeVideoFrame(video) {
+  if (video.readyState < 2) await new Promise((resolve) => video.addEventListener("loadeddata", resolve, { once: true }));
+  video.pause();
+  const target = video.duration / 3;
+  const presented = new Promise((resolve) => {
+    const check = (now, meta) => (meta.mediaTime <= target + 1e-3 && target - meta.mediaTime < 0.1 ? resolve() : video.requestVideoFrameCallback(check));
+    video.requestVideoFrameCallback(check);
+  });
+  const seeked = new Promise((resolve) => video.addEventListener("seeked", resolve, { once: true }));
+  video.currentTime = target;
+  await Promise.all([seeked, presented]);
+  video.dataset.probeTime = video.currentTime;
 }
 
 /** In: editor page and requested mode. Out: whether it changed.
@@ -140,17 +175,9 @@ for (const kind of ["image", "video"]) {
       });
     } else {
       await input.setInputFiles("tests/fixtures/media/sample.webm");
-      await stage.locator("video.bg-video").evaluate(async (video) => {
-        if (video.readyState < 2) await new Promise((resolve) => video.addEventListener("loadeddata", resolve, { once: true }));
-        video.pause();
-        await new Promise((resolve) => {
-          video.addEventListener("seeked", resolve, { once: true });
-          video.currentTime = video.duration / 3;
-        });
-        video.dataset.probeTime = video.currentTime;
-      });
+      await stage.locator("video.bg-video").evaluate(freezeVideoFrame);
     }
-    const cssBefore = await screenshotPixels(page);
+    const cssBefore = await settledScreenshotPixels(page);
     expect(new Set(cssBefore.map((rgba) => rgba.join(","))).size).toBeGreaterThan(1);
     expect(await rgbaAt(page, ...PROBES[0])).toEqual([0, 0, 0, 0]);
     expect(await setBlend(page, "screen")).toBe(true);
@@ -166,7 +193,7 @@ for (const kind of ["image", "video"]) {
     expect(saved.blendMode).toBe("screen");
     expect(await setBlend(page, "normal")).toBe(true);
     expect(await rgbaAt(page, ...PROBES[0])).toEqual([0, 0, 0, 0]);
-    expect(await screenshotPixels(page)).toEqual(cssBefore);
+    expect(await settledScreenshotPixels(page)).toEqual(cssBefore);
     if (kind === "video") {
       const reused = await stage.locator("video.bg-video").evaluate((video) => video.dataset.probeTime === String(video.currentTime));
       expect(reused).toBe(true);
