@@ -16,6 +16,7 @@ import { createNameFilter, matchesFilter } from "./name-filter.js";
 export function createSpinePartControls({ onToggle }) {
   // PLACEHOLDER: not designed (native list, checkboxes and filter placement).
   const element = document.createElement("div");
+  element.dataset.viewerSpinePartsBox = ""; // style.css: bounded, scrolling list (B-080)
   const filter = createNameFilter("viewerSpinePartsFilter", applyFilter);
   const list = document.createElement("ul");
   list.dataset.viewerSpineParts = "";

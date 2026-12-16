@@ -1,7 +1,8 @@
 /** Embedded asset configurer: preview-only transforms, file draft identity and pointer tools;
  *  B-052 per-sprite Spine edits and tint (kept on the originating sprite, siblings untouched,
  *  stored in the scene, shown on the stage, kept after a reload and in an offline export) and
- *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted).
+ *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted); B-080/B-081
+ *  layout in the dialog (bounded Parts list, animation list on the left); B-084 picker Escape.
  *  The in-place save that clears a sprite's Spine edits is in asset-saving.spec.js. */
 import { test, expect } from "playwright/test";
 import { rmSync } from "node:fs";
@@ -66,7 +67,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
 
   await open.click();
   await expect(dialog).toBeVisible();
-  await expect(animation.locator("option")).toHaveCount(8); // cover, not the 11-animation normal variant
+  await expect(animation.getByRole("option")).toHaveCount(8); // cover, not the 11-animation normal variant
   expect(await tools(dialog)).toEqual([...SPINE_TOOLS, BUBBLE_TOOL]);
   const initialZoom = await zoom.inputValue();
   await expect(rotation).toHaveValue("0"); // not the scene's 37°
@@ -84,7 +85,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await expect(page.locator("#tint-color")).toHaveValue("#25a649"); // the inspector shows the active sprite's tint
 
   await row(normal).locator(".element-edit").click();
-  await expect(animation.locator("option")).toHaveCount(11);
+  await expect(animation.getByRole("option")).toHaveCount(11);
   await expect(colour).toHaveValue(initialColour);
   await close.click();
   await row(png).locator(".element-edit").click();
@@ -93,13 +94,54 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await close.click();
 
   await row(cover).locator(".element-edit").click();
-  await expect(animation.locator("option")).toHaveCount(8);
+  await expect(animation.getByRole("option")).toHaveCount(8);
   await expect(colour).toHaveValue("#25a649");
   await expect(zoom).toHaveValue(initialZoom);
   await expect(rotation).toHaveValue("0");
   await close.click();
   expect(await sceneState(page)).toEqual(tinted);
   expect(await page.evaluate(() => window.__spineViewer.activeId)).toBe(cover);
+});
+
+test("B-080/B-081 embedded at 1280×800: the Parts list scrolls in its box, Hitboxes and the Actions heading are on screen, animations on the left", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  const layout = await dialog.evaluate((node) => {
+    const box = (el) => el.getBoundingClientRect();
+    const side = node.querySelector("[data-viewer-tools]");
+    const list = side.querySelector("[data-viewer-spine-parts]");
+    return {
+      sideBottom: box(side).bottom, sideScroll: side.scrollTop, listOverflows: list.scrollHeight > list.clientHeight,
+      hitboxesBottom: box(side.querySelector('[data-viewer-tool="hitboxes"]')).bottom,
+      actionsHeadingBottom: box(side.querySelector('[data-viewer-tool="actions"] > summary')).bottom,
+      animationsRight: box(node.querySelector("[data-viewer-animation]")).right,
+      canvasLeft: box(node.querySelector("[data-viewer-stage] canvas")).left,
+    };
+  });
+  expect(layout.listOverflows).toBe(true);
+  expect(layout.sideScroll).toBe(0);
+  expect(layout.hitboxesBottom).toBeLessThanOrEqual(layout.sideBottom);
+  expect(layout.actionsHeadingBottom).toBeLessThanOrEqual(layout.sideBottom);
+  expect(layout.animationsRight).toBeLessThan(layout.canvasLeft);
+});
+
+test("B-084 embedded: Escape closes a step's animation picker first, then the configurer", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  await dialog.locator("[data-viewer-action-add]").click();
+  const combobox = dialog.locator("[data-viewer-action-animation]");
+  await combobox.click();
+  await expect(combobox).toHaveAttribute("aria-expanded", "true");
+  await dialog.locator("[data-viewer-action-animation-list] [data-viewer-action-animation-option=\"jump\"]").hover();
+  await page.keyboard.press("Escape");
+  await expect(combobox).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });
 
 test("Escape closes the configurer before it reaches a pending perspective tool", async ({ page }) => {

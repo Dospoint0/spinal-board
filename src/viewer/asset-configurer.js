@@ -3,7 +3,7 @@
  *
  * INDEX
  *   createAssetConfigurer   render into a host element and return its controls
- *     buildLayout           PLACEHOLDER DOM: bar, tools field, stage with canvas, tool area
+ *     buildLayout           PLACEHOLDER DOM: bar, left side (animations), tools field, stage with canvas, tool area
  *     statusText            PLACEHOLDER words for a runtime load status
  *     showCharacter         preview one exact library variant or clear the stage
  *     setMessage            show a message from the host
@@ -37,12 +37,12 @@ import { createSaveControls } from "./save-controls.js";
  */
 export function createAssetConfigurer({ host, saveAdapter = null }) {
   const pointerTools = createPointerTools({ onChange: (next, previous) => previewTools.toolChanged(next, previous) });
-  const { root, bar, stage, canvas, tools, status } = buildLayout();
+  const { root, bar, side, stage, canvas, tools, status } = buildLayout();
   host.appendChild(root);
 
   const scene = new SceneController(canvas, stage, [], { persist: false, audioNoDb: true });
   const getDraft = createAssetDrafts();
-  const previewTools = createPreviewTools({ tools, scene, stage, canvas, pointerTools });
+  const previewTools = createPreviewTools({ tools, side, scene, stage, canvas, pointerTools });
   const transform = createPreviewTransform({ bar, scene, canvas });
   createPreviewNavigation({ canvas, isPanning: () => pointerTools.current() === "pan", transform });
   const background = createBackgroundToggle({ bar, scene });
@@ -61,13 +61,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /**
    * In:   none.
-   * Out:  the root, bar, stage, canvas, tool area and status elements; the tools field is placed
-   *       left of the stage.
+   * Out:  the root, bar, left side, stage, canvas, tool area and status elements; the left side
+   *       (animation list, B-081) comes first, then the tools field directly left of the stage.
    * Why:  the standalone plumbing uses placeholder controls; inline styles give the
    *       canvas a size (the runtime sizes WebGL from the canvas's CSS box).
    */
   function buildLayout() {
-    // PLACEHOLDER: not designed (layout only: bar on top, tools field left (owner), stage, tools right).
+    // PLACEHOLDER: not designed (layout only: bar on top, animation list left (owner, B-081),
+    // tools field left of the stage (owner), stage, tools right).
     const rootEl = document.createElement("div");
     rootEl.dataset.viewer = "";
     rootEl.style.cssText = "display:flex;flex-direction:column;height:100%";
@@ -86,12 +87,15 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const toolsEl = document.createElement("aside");
     toolsEl.dataset.viewerTools = "";
     toolsEl.style.cssText = "overflow:auto;max-width:48%";
-    row.append(pointerTools.element, stageEl, toolsEl);
+    // PLACEHOLDER: not designed (left side; style.css bounds the list inside it).
+    const sideEl = document.createElement("div");
+    sideEl.dataset.viewerSide = "";
+    row.append(sideEl, pointerTools.element, stageEl, toolsEl);
     rootEl.append(barEl, row);
     // PLACEHOLDER: not designed (status line).
     const statusEl = document.createElement("output");
     statusEl.dataset.viewerStatus = "";
-    return { root: rootEl, bar: barEl, stage: stageEl, canvas: canvasEl, tools: toolsEl, status: statusEl };
+    return { root: rootEl, bar: barEl, side: sideEl, stage: stageEl, canvas: canvasEl, tools: toolsEl, status: statusEl };
   }
 
   /**
@@ -171,6 +175,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
       status: sprite?.status?.code ?? (missingVariant ? "variantMissing" : null),
       animations: model ? [...model.animationNames] : [],
       animation: model?.currentAnimation ?? null,
+      loop: model?.loop ?? null,
       zoom: (model?.layoutConfig.scale ?? 1) * 100,
       rotation: model?.rotation ?? 0,
       centre: transform.centre(),

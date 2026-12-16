@@ -11,6 +11,7 @@
  *     removeHitbox / renameHitbox            edit the selected trigger
  *     setAction / applyToAll / play          edit or play the chosen action
  *     resetEdits                             Reset: drop the draft (a sprite's Spine edits) for the file (B-066)
+ *     (audition: animation-audition.js plays a step's hovered animation, B-084)
  *     previewClick                           Interact tool: play a hitbox/default action in the preview
  *     ready / refresh / syncParts / inspect reflect the current draft in the preview
  *     update               apply one companion edit and refresh the tools
@@ -20,6 +21,7 @@
  *   The Draw hitboxes lifecycle and tool switching live in hitbox-drawing.js.
  */
 import { createActionStepsEditor } from "./action-steps-editor.js";
+import { createAnimationAudition } from "./animation-audition.js";
 import { createHitboxControls } from "./hitbox-controls.js";
 import { createHitboxDrawing } from "./hitbox-drawing.js";
 import { createHitboxOverlay, stagePoint } from "./hitbox-overlay.js";
@@ -33,19 +35,22 @@ import { createSpinePartControls } from "./spine-part-controls.js";
 export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   let active = null;
   const overlay = createHitboxOverlay({ stage, canvas, onShape: (tool, shape) => drawing.commit(tool, shape),
-    project: (bone) => active?.sprite.model.boneStageTransform(bone, canvas.clientWidth, canvas.clientHeight) });
+    pickBone: (points) => finder.boneAt(points), project: (bone) => active?.sprite.model.boneStageTransform(bone, canvas.clientWidth, canvas.clientHeight) });
   canvas.addEventListener("pointerdown", previewClick);
   const parts = createSpinePartControls({ onToggle: togglePart });
   const hitboxes = createHitboxControls({ onSelect: selectHitbox, onDraw: (tool) => drawing.begin(tool),
     onCancel: () => drawing.cancel(), onRemove: removeHitbox, onRename: renameHitbox });
   const drawing = createHitboxDrawing({ overlay, pointerTools, session: () => active, ready, refresh, update,
-    requestDraw: () => hitboxes.requestDraw() });
+    requestDraw: () => hitboxes.requestDraw(), chooseBone: (bone) => hitboxes.chooseBone(bone) });
   const finder = createPartFinder({ stage, canvas, parts, hitboxes, model: () => (ready() ? active.sprite.model : null),
     isSelecting: () => pointerTools.current() === "select" });
   // PLACEHOLDER: not designed (Parts section content: list, then the animation switch).
   const partsPanel = document.createElement("div");
+  partsPanel.dataset.viewerPartsPanel = ""; // style.css bounds the list's height (B-080)
   partsPanel.append(parts.element, finder.element);
-  const actions = createActionStepsEditor({ onChange: setAction, onPlay: play, onApplyToAll: applyToAll });
+  const audition = createAnimationAudition({ scene, sprite: () => (ready() ? active.sprite : null) });
+  const actions = createActionStepsEditor({ onChange: setAction, onPlay: play, onApplyToAll: applyToAll,
+    onAudition: audition.play });
   // PLACEHOLDER: not designed (native trigger picker and action feedback).
   const actionPanel = document.createElement("div");
   const label = document.createElement("label");
@@ -99,6 +104,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   /** In: none. Out: drops UI and pending pointer capture, keeping the stored variant draft.
    * Why: switching assets cannot carry another draft's trigger or outline state. */
   function clear() {
+    audition.play(null);
     active = null;
     actions.closeMenu();
     overlay.cancel();
@@ -270,7 +276,8 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   /** In: none. Out: current data, editable draft and selected trigger, or null for non-Spine.
    * Why: diagnostics distinguish loaded data from materialized edits that can later be saved. */
   function inspect() {
-    return active && { companion: active.file.read(), draft: active.draft.companion ?? null, selectedId: active.selectedId };
+    return active && { companion: active.file.read(), draft: active.draft.companion ?? null, selectedId: active.selectedId,
+      audition: audition.current() };
   }
 
   return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, resetButton, show, clear, inspect,

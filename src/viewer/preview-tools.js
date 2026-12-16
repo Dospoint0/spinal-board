@@ -4,22 +4,23 @@
  * INDEX
  *   createPreviewTools   prepare the reusable controls and show one set of tools
  *     show               attach only the sections for the current asset (plus the host's bubble menu)
- *     showKindTools      attach the sections for the asset kind (D4 order)
+ *     showKindTools      attach the sections for the asset kind (D4 order; Animations on the left side)
  *     clear              detach tools and clear the active control bindings
  *   toolSection          make a named placeholder menu (collapsible <details>)
  */
 import { isPngAsset } from "../runtime/png-replay.js";
-import { createAnimationSelect } from "./animation-select.js";
+import { createAnimationList } from "./animation-list.js";
 import { createBubbleMenu } from "./bubble-menu.js";
 import { createColourDraft } from "./colour-draft.js";
 import { createPngAuthoring } from "./png-authoring.js";
 import { createSpineAuthoring } from "./spine-authoring.js";
 
-/** In: tools host element, isolated preview scene, stage, canvas and pointer tools { current, select }.
+/** In: tools host element (right side), side host element (left side, B-081), isolated preview scene,
+ *   stage, canvas and pointer tools { current, select }.
  * Out: { prepareColour, show, clear, inspectPng, inspectSpine, toolChanged } for the asset lifecycle.
  * Why: override neither shared preview behavior nor the approved D4 section order by host. */
-export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }) {
-  const animation = createAnimationSelect({ scene, onChange: () => authoring.animationChanged() });
+export function createPreviewTools({ tools, side, scene, stage, canvas, pointerTools }) {
+  const animation = createAnimationList({ scene, onChange: () => authoring.animationChanged() });
   const colour = createColourDraft({ scene });
   const image = createPngAuthoring({ scene });
   const authoring = createSpineAuthoring({ scene, stage, canvas, pointerTools });
@@ -27,7 +28,6 @@ export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }
   const bubbleSection = toolSection("bubble", "Speech bubble", bubble.element);
   const animations = toolSection("animations", "Animations", animation.element);
   const spine = [
-    animations,
     toolSection("parts", "Parts", authoring.parts),
     toolSection("hitboxes", "Hitboxes", authoring.hitboxes),
     toolSection("actions", "Actions", authoring.actions),
@@ -52,14 +52,16 @@ export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }
     }
   }
 
-  /** In: as show, without the bubble options. Out: none; attaches the asset kind's sections.
+  /** In: as show, without the bubble options. Out: none; attaches the asset kind's sections; a model's
+   *   Animations menu goes on the left side (B-081, owner 2026-12-16), the rest on the right.
    * Why: keeps the per-kind D4 routing apart from the host-only bubble menu. */
   function showKindTools(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips }) {
     const kind = sprite?.kind;
+    side.replaceChildren(...(kind === "spine" || kind === "live2d" ? [animations] : []));
     if (kind === "spine") {
       tools.replaceChildren(...spine, authoring.resetButton);
       authoring.show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits, voiceClips });
-    } else if (kind === "live2d") tools.replaceChildren(animations);
+    } else if (kind === "live2d") tools.replaceChildren();
     else if (kind === "image" && isPngAsset(url)) {
       tools.replaceChildren(...png, image.resetButton, image.status);
       image.show(sprite, onImageEdits);
@@ -71,6 +73,7 @@ export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }
    * Why: closing or switching the preview cannot leave the previous tools active. */
   function clear() {
     tools.replaceChildren();
+    side.replaceChildren();
     animation.reset();
     colour.clear();
     image.clear();

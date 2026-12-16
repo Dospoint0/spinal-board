@@ -385,8 +385,135 @@ button:active {
 /* PLACEHOLDER: not designed. Collapsible sections and configurer menus are native
    <details> (B-056); the heading sits inside <summary>, on the disclosure marker's line. */
 .panel-section > summary > h3,
+[data-viewer-side] > details > summary > h2,
 [data-viewer-tools] > details > summary > h2 {
   display: inline-block;
+}
+
+/* B-081 (owner): the configurer's left side holds the animation list, which scrolls on its
+   own. Only the selection marking is styled so the listbox is usable.
+   PLACEHOLDER: not designed (side width, list look, selected-entry marking). */
+[data-viewer-side] {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  min-height: 0;
+  overflow: auto;
+}
+
+[data-viewer-side] > details[open] {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+[data-viewer-side] > details::details-content {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+[data-viewer-side] > details > summary {
+  flex: none;
+}
+
+[data-viewer-animation] {
+  flex: 0 1 auto;
+  min-height: 4em;
+  overflow: auto;
+}
+
+[data-viewer-animation] > [role="option"],
+[data-viewer-action-animation-list] > [role="option"] {
+  cursor: pointer;
+}
+
+/* B-084: the action step's animation picker marks its highlighted entry the same way.
+   PLACEHOLDER: not designed (popup look). */
+[data-viewer-animation] > [aria-selected="true"],
+[data-viewer-action-animation-list] > [aria-selected="true"] {
+  text-decoration: underline;
+}
+
+@supports not selector(::details-content) {
+  [data-viewer-animation] {
+    max-height: 60vh;
+  }
+}
+
+/* B-080 (owner): the Parts list is a bounded box that scrolls on its own, so the
+   Hitboxes and Actions menus stay on screen. The right side is a column where only an
+   open Parts menu shrinks (down to a minimum); the others keep their natural height and
+   the whole side still scrolls when even that does not fit.
+   PLACEHOLDER: not designed (minimum list height). */
+[data-viewer-tools] {
+  display: flex;
+  flex-direction: column;
+}
+
+[data-viewer-tools] > * {
+  flex: none;
+}
+
+[data-viewer-tools] > :not(details) {
+  align-self: flex-start;
+}
+
+[data-viewer-tools] > [data-viewer-tool="parts"][open],
+[data-viewer-parts-panel],
+[data-viewer-spine-parts-box] {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* Separate rule: a selector list with an unsupported pseudo-element is dropped whole. */
+[data-viewer-tool="parts"]::details-content {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+[data-viewer-tools] > [data-viewer-tool="parts"][open] {
+  min-height: 14em;
+}
+
+[data-viewer-parts-panel] > :not([data-viewer-spine-parts-box]),
+[data-viewer-spine-parts-box] > :not([data-viewer-spine-parts]) {
+  flex: none;
+}
+
+[data-viewer-spine-parts-box] > [data-viewer-spine-parts] {
+  flex: 0 1 auto;
+  min-height: 4em;
+  overflow: auto;
+}
+
+/* B-079 (owner): the Parts list flows into as many columns as the right side fits.
+   Rows fill left to right, then down, so the list still scrolls vertically in its box.
+   The column gap holds the next column's list markers.
+   PLACEHOLDER: not designed (minimum column width, gap, order). */
+[data-viewer-spine-parts] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+  column-gap: 2em;
+}
+
+[data-viewer-spine-parts] > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Browsers without ::details-content (e.g. Electron 33) cannot flex inside <details>;
+   there the list gets a fixed bound instead. */
+@supports not selector(::details-content) {
+  [data-viewer-spine-parts-box] > [data-viewer-spine-parts] {
+    max-height: 40vh;
+  }
 }
 
 .panel-section .field {

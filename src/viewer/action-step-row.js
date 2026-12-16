@@ -5,7 +5,7 @@
  *   newActionStep        make a new valid step for the available model names
  *   createActionStepRow  row with drag handle, the step's four parts and removal
  *     commit             replace one part of the step unless the step would be empty
- *   animationFields      edit the animation (or none), its finite repeat and speed
+ *   animationFields      edit the animation (or none; hover/arrow auditions it, B-084), its finite repeat and speed
  *   partsFields          edit show and hide slot lists (both empty = no parts)
  *
  * NOTES
@@ -18,6 +18,7 @@
 import { COMPANION_LIMITS as LIMITS } from "../runtime/companion-format.js";
 import { actionButton, actionSelect, labelField, numberField } from "./action-field-controls.js";
 import { bubbleFields, voiceFields } from "./action-step-speech.js";
+import { createAnimationCombobox } from "./animation-combobox.js";
 
 /** In: filtered model names { animations }. Out: a valid fresh combined step: the first
  *  animation, or the sprite's next bubble line when the model has no animation.
@@ -30,11 +31,11 @@ export function newActionStep({ animations }) {
 
 /**
  * In:   current combined step, names { animations, parts, clips }, and handlers for change,
- *       removal and reorder.
+ *       removal, reorder and onAudition(name|null) (preview a hovered animation, B-084).
  * Out:  native list item; change handlers commit only complete, non-empty steps.
  * Why:  the editor owns sequence state; the row owns the step's controls and validation.
  */
-export function createActionStepRow(initialStep, names, { onChange, onRemove, onDragStart, onDragEnd, onMove }) {
+export function createActionStepRow(initialStep, names, { onChange, onRemove, onDragStart, onDragEnd, onMove, onAudition }) {
   let step = initialStep;
   const row = document.createElement("li");
   row.dataset.viewerActionStep = "";
@@ -44,7 +45,7 @@ export function createActionStepRow(initialStep, names, { onChange, onRemove, on
   const remove = actionButton("Remove step", "viewerActionRemove");
   // PLACEHOLDER: not designed (per-step voice and bubble controls beside animation and parts, B-069).
   fields.append(
-    ...animationFields(step.animation, names.animations, commit),
+    ...animationFields(step.animation, names.animations, commit, onAudition),
     ...voiceFields(step.voice, names.clips, (voice) => commit("voice", voice)),
     ...bubbleFields(step.bubble, (bubble) => commit("bubble", bubble)),
     ...partsFields(step.parts, names.parts, commit),
@@ -74,12 +75,16 @@ export function createActionStepRow(initialStep, names, { onChange, onRemove, on
   }
 }
 
-/** In: the step's animation (or null), animation names, row commit(key, value).
- *  Out: animation select (with None), repeat and speed fields (hidden without an animation).
+/** In: the step's animation (or null), animation names, row commit(key, value), onAudition(name|null).
+ *  Out: animation combobox (with None; hovered/highlighted entries audition), repeat and speed fields
+ *    (hidden without an animation).
  *  Why: a step has name, repeat and speed only; looping belongs to the whole action (B-065). */
-function animationFields(initial, names, commit) {
+function animationFields(initial, names, commit, onAudition) {
   let animation = initial;
-  const name = actionSelect("viewerActionAnimation", names, animation ? [animation.name] : [], { emptyLabel: "None" });
+  const name = createAnimationCombobox({ key: "viewerActionAnimation", names, value: animation?.name ?? null,
+    emptyLabel: "None", onAudition, onChoose: (chosen) => {
+      set(chosen ? { name: chosen, repeat: repeat.valueAsNumber || 1, speed: speed.valueAsNumber || 1 } : null);
+    } });
   const repeat = numberField("viewerActionRepeat", animation?.repeat ?? 1, "1", LIMITS.maxRepeat, true,
     (value) => set({ ...animation, repeat: value }));
   const speed = numberField("viewerActionSpeed", animation?.speed ?? 1, "0", LIMITS.maxSpeed, false,
@@ -87,16 +92,13 @@ function animationFields(initial, names, commit) {
   const timing = document.createElement("span");
   timing.append(labelField("Repeat", repeat), labelField("Speed", speed));
   timing.hidden = !animation;
-  name.addEventListener("change", () => {
-    set(name.value ? { name: name.value, repeat: repeat.valueAsNumber || 1, speed: speed.valueAsNumber || 1 } : null);
-  });
-  return [labelField("Animation", name), timing];
+  return [labelField("Animation", name.element), timing];
 
   /** In: next animation or null. Out: none; publishes it unless the step would be empty,
    *  then shows the kept value. Why: removing the only part of a step must be refused. */
   function set(next) {
     if (commit("animation", next)) animation = next;
-    name.value = animation?.name ?? "";
+    name.setValue(animation?.name ?? null);
     timing.hidden = !animation;
   }
 }
