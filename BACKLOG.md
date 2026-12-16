@@ -26,6 +26,9 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 #### Open (B-056 editor step, 2026-12-16)
 11. "Position on stage" and "Auto position" now live only in the bubble panel (moved out of the sprite's panel). Keep, or show them in both?
 12. Reaching the bubble panel: today only by selecting the bubble's layer row, or the bubble on the stage in Edit mode (bubbles aren't on screen outside Edit mode). Keep; also select a bubble clicked while it shows in Preview; or add a "select bubble" entry to the sprite panel?
+#### Open (configurer wave, 2026-12-16)
+13. Changing a drawn hitbox's bone: no control (current), or a bone select for the selected hitbox that re-projects its shape?
+14. Hover preview on End idle: keep a plain dropdown (current), or the same preview picker as steps?
 Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
 
 ### Design input needed: speech-bubble elements (B-056)
@@ -164,27 +167,27 @@ Needs: nothing | Depends on: runtime wave (wip/b069) and configurer wave (wip/cf
 
 ### B-079: Parts list uses several columns when there is room
 From TODO: "often the parts list takes up the whole right side, subdivide it into multiple columns if widht permits"
-Type: improvement | Status: ready | Size: S
+Type: improvement | Status: done 2026-12-16 | Size: S
 Modules: `src/viewer/spine-part-controls.js`, `style.css`
 What: owner direction: the parts list flows into as many columns as the configurer's right side fits (CSS columns/grid, minimum column width from the longest typical slot name).
 Done when: at 1600 px wide the list shows ≥2 columns, at narrow widths 1; filter, box and animation filters still work; viewer spec.
-Needs: nothing | Depends on: B-074 (src/viewer/)
+Checked 2026-12-16: fills as many 12em columns as fit (2 at 1280 wide, 1 at 640), rows left to right; search, box and animation filters still work. viewer-layout spec; integrated full suite 329/329 (4 skipped).
 
 ### B-080: Parts box scrolls on its own; hitboxes and actions stay visible
 From TODO: "bound the box that contains the parts, you can scroll inside the box, but the hitboxes, actions, etc should all be visible asw"
-Type: improvement | Status: ready | Size: S
+Type: improvement | Status: done 2026-12-16 | Size: S
 Modules: `src/viewer/` (configurer right side), `style.css`
 What: owner direction: the parts list gets a bounded height with its own scroll; the Hitboxes and Actions menus below stay on screen without scrolling the whole side.
 Done when: with spineboy (many slots) open at 1280×800, the hitbox and action menus are visible while the parts list scrolls inside its box; viewer spec.
-Needs: nothing | Depends on: B-074 (src/viewer/)
+Checked 2026-12-16: the Parts list scrolls in its own box (min 14em; Electron 33 cap 40vh). At 1280×800 Hitboxes is fully visible but only the Actions heading and its top fit (showing all of Actions would leave the parts almost no room; see B-088). viewer-layout spec.
 
 ### B-081: Animation list on the configurer's left side
 From TODO: "in asset config, left side should ave animation list (scrollable element, can be cycled through w arrow keys when menu is focused); selected animation there plays onloop."
-Type: feature | Status: ready | Size: M
+Type: feature | Status: done 2026-12-16 | Size: M
 Modules: `src/viewer/` (`animation-select.js`, configurer layout), `style.css`
 What: owner direction: a scrollable animation list on the configurer's left; Up/Down move the selection while the list has focus; the selected animation loops in the preview. Replaces the animation select only where the configurer shows it (standalone viewer too unless a reason not to appears).
 Done when: list shows every animation; arrow keys cycle when focused (not when typing elsewhere); the selection loops in the preview; viewer spec.
-Needs: nothing (styling: placeholder until B-088) | Depends on: B-074 (src/viewer/)
+Checked 2026-12-16: listbox on the far left (editor dialog and /viewer.html), inside the collapsible Animations menu; Up/Down wrap, Home/End; keys only while focused; selection loops. `animation-list.js` replaces `animation-select.js`. viewer-layout + viewer specs.
 
 ### B-082: Perspective toggle says "Enable" while enabled
 From TODO: "in perspective menu, enable perspective should say disable, while enable"
@@ -196,19 +199,19 @@ Checked 2026-12-16: perspective spec failed on "Disable perspective" before the 
 
 ### B-083: Hitbox bone defaults to the bone under the drawing
 From TODO: "root bone of hitbox should automatically be set to the one underneath it."
-Type: improvement | Status: ready | Size: S
+Type: improvement | Status: done 2026-12-16 | Size: S
 Modules: `src/viewer/hitbox-controls.js`, `hitbox-drawing.js`, `part-finder.js` (parts at a point)
 What: when drawing a hitbox, the Bone select is set to the bone of the topmost visible part under the shape (start point, else centre); the user can still change it. No part under it → keep the current choice.
 Done when: drawing on the head picks the head bone; drawing off the artwork keeps the previous bone; viewer spec.
-Needs: nothing | Depends on: B-074 (src/viewer/)
+Checked 2026-12-16: a finished hitbox goes on the bone of the topmost visible part under its start point (else centre); off-artwork keeps the current bone; drawing on the head picks `head`. viewer spec. Open: no control to change a drawn hitbox's bone (question 13).
 
 ### B-084: Hovering an animation in the actions dropdown previews it
 From TODO: "hovering over an animation in the dropdown in actions should play that animation."
-Type: feature | Status: ready | Size: M
+Type: feature | Status: done 2026-12-16 | Size: M
 Modules: `src/viewer/action-field-controls.js` (animation control), preview playback
 What: browsers don't report hover over native `<select>` options, so the step's animation control becomes a minimal list-box (PLACEHOLDER: not designed) whose hovered/keyboard-highlighted entry plays in the preview; leaving or choosing returns to the chosen one.
 Done when: hovering an entry plays it in the preview; choosing sets the step; Escape/leave restores; viewer-action-steps spec.
-Needs: nothing (look: placeholder until B-088) | Depends on: B-074 (src/viewer/)
+Checked 2026-12-16: picker with a popup list (`animation-combobox.js`, `animation-audition.js`); hover/arrow plays the entry; leave, Escape, Tab, outside click or choosing restores; None kept. Limits: a preview replaces a running looping Play (not restored); no previews during a finite Play. viewer-action-steps spec. Open: End idle picker (question 14).
 
 ### B-085: The sprite's animation controls also in the configurer
 From TODO: "base animations should also be able to be edited in the asset configuration menu"
@@ -240,6 +243,7 @@ Modules: `style.css` (configurer panels), `src/viewer/` (layout), a temporary va
 What: owner asked for agent-made options: three panel-colour variants per theme mode (e.g. dark grey, crimson) with a toggle, plus layout variants following common practice, to preview and pick from. The chosen one becomes the design; the others and the toggle are removed after the owner picks.
 Done when: owner picks; then only the chosen variant remains.
 Needs: owner go-ahead to start (saved for later)
+Placeholders to cover (configurer wave 2026-12-16): left-side width and look of the animation list (selected entry only underlined); the step animation picker's popup look and direction; Parts list 14em minimum, 12em columns, gap, row order; whether all of Actions must fit at 1280×800.
 
 ### B-069: Voice line, speech bubble and hold stay part of clicks; steps mix animation, voice and bubble
 From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be part of the new workflow as well, I never gave instructions to remove those functionalities."; "for each action trigger, including default (but not idle), the actions can include voices, bubbles, AND animations; and the three types can coexist at one step").
