@@ -13,7 +13,19 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 #### Answered 2026-12-16 (questions 1–5, 11–15; DECISIONS "Open questions round 3"): keep current behaviour everywhere
 1. Converted old bubble steps wait for their bubble (uniform rule). 2. A stopped action leaves its voice and bubble running (stopping them: LONG_TERM_GOALS). 3. Old-step reading code stays (removal: LONG_TERM_GOALS). 4. Step editor line numbers from 1 (file stores 0). 5. Only a bubble's own lock blocks it. 11. "Position on stage"/"Auto position" only in the bubble panel. 12. Bubble panel reached as today (alternatives and a shortcut: LONG_TERM_GOALS). 13. No bone control for a drawn hitbox (redraw). 14. End idle stays a plain dropdown (hover preview: LONG_TERM_GOALS). 15. Playback idle changes only the stage sprite (preview follow: LONG_TERM_GOALS).
 #### Answered 2026-12-16 (B-087 hold trigger, questions 16–18)
-16. Hold threshold 450 ms. 17. A hold plays the sprite's voice/bubble like a click. 18. A looping hold action finishes its current loop after release, then returns to idle (runtime done; configurer Interact preview in progress).
+16. Hold threshold 450 ms. 17. A hold plays the sprite's voice/bubble like a click. 18. A looping hold action finishes its current loop after release, then returns to idle (stage done; configurer Interact preview waits on question 19).
+
+#### Open (B-087c, 2026-12-16): question 19
+19. Decision needed: how does the configurer's Interact preview end a held looping hold after its current pass (Q18)?
+Context: the stage does it inside the runtime (`releaseSprite` → the run's `endAfterPass()`). Interact plays the draft's hold action with `scene.playSpineAction` on its own timer, and no public runtime member can end a looping action after its pass (`stopSpineAction` cancels at once). A spec reproduces it (`viewer-hold-actions.spec.js`, `test.fixme`); a probe fix passed 15/15 but used a runtime-internal getter.
+| | A: new scene method | B: publish the run handle | C: option on playSpineAction | D: route Interact through press/release |
+|---|---|---|---|---|
+| What it is | `scene.endSpineActionAfterPass(spriteId) -> boolean` | make `model.spineActionRun` and `run.endAfterPass()` public as they are | `playSpineAction(id, action, { held: true })` returns a handle with `release()` | install the draft with `setSpriteSpineEdits` and use `pressSprite`/`releaseSprite` |
+| Effort | low | low | medium | medium |
+| Ongoing cost | one more scene member | exposes the action-run object | changes a public call's return shape | none in runtime |
+| Behaviour change | none | none | none | Interact also plays the sprite's default voice, bubble and hold-to-play animation; loses Playing/Played feedback |
+| Reversibility | easy | costly once used widely | medium | easy |
+Work done meanwhile: failing spec committed as fixme; probe diff at `.hermes/cache/scratch/cfg2-interact-loop-probe.diff`.
 Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
 Design input (configurer wave 2026-12-16, placeholders): Spine Crop menu (name "Crop", place after Colour, number form in skeleton units, Apply / "Clear crop"; whether an on-canvas crop rectangle is wanted, for Spine and PNG); hold-action Press select (native "Press" Click/Hold next to Trigger); configurer shortcut help (dialog bottom-right, keyboard only, no "?" button inside the dialog).
 
@@ -222,7 +234,7 @@ What: owner 2026-12-16: per sprite in the scene (Option A); done as part of B-08
 ### B-087: Hold triggers in the configurer
 From TODO: "hold triggers in asset config"
 Owner 2026-12-16: "Both, if too complicated, table the complex option for now".
-Type: feature | Status: in-progress ((a) done; (b) runtime and configurer done; configurer Interact preview of Q18 in progress) | Size: M
+Type: feature | Status: in-progress ((a), (b) done; B-087c configurer Interact preview of Q18 needs question 19) | Size: M
 Modules: (a) as B-085; (b) `src/runtime/` (companion triggers: a hold trigger per hitbox/default; press-and-hold detection in scene presses), `src/viewer/` (trigger editing), `.spinal.json` v2 (additive)
 What: (a) today's per-sprite hold-to-play animation setting in the configurer: part of B-085. (b) a new "hold" trigger for actions: pressing and holding a hitbox (or the sprite, default) runs its hold action, built like click actions (combined steps); a short press still runs the click action. Not tabled for now: it reuses the trigger/step model; if the hold-vs-click timing turns out to need owner design, park (b) in LONG_TERM_GOALS.
 Done when: (a) with B-085; (b) a hold on a hitbox with a hold action plays it, a click plays the click action, the hold threshold is documented, survives save/export; specs.
@@ -230,7 +242,7 @@ Needs: nothing (hold threshold 450 ms, owner Q16) | Depends on: (b) runtime wave
 Done 2026-12-16 (b, runtime): companion fields hitbox `holdAction` and root `defaultHoldAction` (click-action shape; encoded only when set). A press with a hold action waits: release before `HOLD_THRESHOLD_MS` (450 ms, PLACEHOLDER: not designed) plays the click, holding past it plays the hold action; without one, presses are unchanged. Press handling moved word for word to `src/runtime/scene-press.js` first. hold-actions spec. Next: (b) authoring in the configurer (src/viewer/); (a) with B-085; runtime: a looping hold set ends after its current loop on release (owner Q18), threshold 450 ms and voice/bubble rule confirmed (Q16, Q17).
 Checked 2026-12-16 (a, with B-085): the Playback menu's Click (hold-to-play animation) edits the sprite from the configurer.
 Checked 2026-12-16 (b, configurer): a Press select (PLACEHOLDER: not designed: native select "Press" with Click/Hold next to Trigger) switches the action editor between click and hold actions for the default and each hitbox (`action`/`holdAction`, `defaultAction`/`defaultHoldAction`); Play plays the shown kind; Interact waits `HOLD_THRESHOLD_MS` like the stage; apply-to-all stays within a kind, copy/paste works across kinds; old one-type hold steps convert like click ones; drafts, spineEdits and saves round-trip. viewer-hold-actions spec; stage playback in the runtime hold-actions spec.
-In progress: the configurer Interact preview of a looping hold should end the same way (wip/cfg).
+B-087c (parked on question 19): Interact still keeps looping a held looping hold after release; needs a public runtime member (options in question 19). Ready: `test.fixme` in viewer-hold-actions.spec.js (fails before the fix) and the probe diff. Done when the test passes without fixme. Configurer Play of a looping hold stays as is.
 Checked 2026-12-16 (runtime Q16–Q18): 450 ms threshold and the hold voice/bubble rule marked as owner-decided; a looping hold set loops while pressed and, once its press ends (release, cancel, blur or the next press), finishes its current pass through all steps, then returns to idle (endIdle, else the replaced track); a release after another action replaced it changes nothing; looping click sets unchanged. hold-actions spec (editor + offline export), 6/6 repeated.
 
 ### B-088: Configurer look: colour variants and layout options to choose from
