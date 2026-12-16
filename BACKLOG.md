@@ -10,6 +10,10 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 
+#### Open (B-069, asked 2026-12-16, no answer yet)
+1. Old one-type bubble steps now wait for their bubble (uniform rule). Keep, or let them move on at once until the action editor writes combined steps? Moot once B-069 (d) lands.
+2. Stopping a running action (Stop/Reset, a new action replacing a looping set, picking another animation): leave its voice and bubble playing (current), or stop the voice and hide the bubble?
+
 ### Design input needed: top bar overflow trigger and menu (B-067)
 Data available: the top-bar controls that don't fit, in the owner's order.
 Actions it must support: open/close the menu; use every moved control.
@@ -103,20 +107,25 @@ From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be par
 Type: feature | Status: in-progress | Size: L
 Modules: `src/runtime/` (companion-format, companion-encode, scene clicks/playback), `src/viewer/` (action editor), `scripts/` (export of companion audio)
 Done 2026-12-15: (a) sprite voice + bubble play on every accepted click, also with companion actions (an action bubble step wins); hold only without an action; (b) an empty hitbox falls through to the default action. click-actions spec; full suite 290/290.
-Next: (c) step model per DECISIONS 2026-12-15 "Trigger action step model": step = { animation?, voice?, bubble?, parts? }; next step when its animation ends; content = sprite line (number/next) or own companion content; an action voice/bubble replaces the matching sprite default. Runtime first, then the viewer action editor (after B-056's viewer work).
+Done 2026-12-16: (c) runtime: combined steps play together; advance on animation end, else on voice/bubble end; voice `{ line: n|"next" }` or `{ clip: name }` (scene audio library, own sprite first), bubble `{ line }` or `{ text }`; action voice/bubble replace the matching sprite default; ignored clicks silent; loop kept. action-steps + click-actions specs; integrated full suite 307/307 (4 skipped). Old one-type steps are still read (`_decodeLegacyStep`) until the viewer writes combined steps.
+Next: (d) viewer action editor writes combined steps, offering voice line/next/clip and bubble line/next/text; then remove the legacy step decoding and its tests.
 Confirmed 2026-12-16: a click ignored during a finite action plays no voice/bubble either (current behaviour).
-Needs: nothing.
-### B-070: Configurer preview shows the old PNG after an in-place save
-From: found by agent (B-063).
-Type: bug | Status: ready | Size: S
-Modules: `src/viewer/asset-configurer.js` (`markSaved`: call the preview scene's `reloadFileImage`)
-Done when: after an in-place PNG save the configurer preview shows the saved pixels; test in asset-saving spec.
+Needs: answers to the two B-069 questions (Questions for the owner) for the stop behaviour; (d) does not depend on them.
+
+### B-073: Configurer preview after save + undo builds on the saved file
+From: found by agent (B-070).
+Type: bug (unverified) | Status: ready | Size: S
+Modules: `src/viewer/asset-configurer.js`
+What: after an in-place PNG save and its undo, the configurer preview keeps showing the saved file with an empty edit list, while the stage returns to the old file plus its edits. They look alike, but later preview edits build on the saved bytes.
+Done when: after save + undo the preview shows the restored file with the restored edits; test in asset-saving spec.
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
-Type: feature | Status: ready (plan confirmed 2026-12-15, DECISIONS; starts after B-065 frees src/runtime/ and src/viewer/) | Size: L
+Type: feature | Status: in-progress (plan confirmed 2026-12-15, DECISIONS) | Size: L
 Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
+Done 2026-12-16: context-based right panel (none/sprite/background; the bubble entry stays unreachable until bubble elements exist), collapsible right-panel sections and configurer menus, configurer Bubble menu (shape, theme, lines, order, size, duration, anchor bone, preview) for the opening sprite, absent in the standalone viewer; the inspector keeps placement only.
+Next: runtime bubble elements (look: colour/opacity/scale; eye/lock; `bubbleAtPoint` + selection event; `bubbleElements` list; place/scale setters) and export, then layer rows, stage select/drag/resize, bubble panel.
 Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
 ## In progress
@@ -166,6 +175,13 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-070: Configurer preview shows the old PNG after an in-place save
+From: found by agent (B-063).
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/viewer/asset-configurer.js` (`markSaved`: call the preview scene's `reloadFileImage`)
+Done when: after an in-place PNG save the configurer preview shows the saved pixels; test in asset-saving spec.
+Checked 2026-12-16: `markSaved` also reloads the preview scene's file image; the asset-saving spec fails at the B-070 check without the fix and passes with it; integrated full suite 307/307 (4 skipped).
 
 ### B-071: A new `.spinal.json` saved into a browser folder is not in the library list
 From: found by agent (B-063).
