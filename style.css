@@ -439,6 +439,21 @@ button:active {
   overflow: auto;
 }
 
+/* B-079 (owner): the Parts list flows into as many columns as the right side fits.
+   Rows fill left to right, then down, so the list still scrolls vertically in its box.
+   The column gap holds the next column's list markers.
+   PLACEHOLDER: not designed (minimum column width, gap, order). */
+[data-viewer-spine-parts] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+  column-gap: 2em;
+}
+
+[data-viewer-spine-parts] > li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Browsers without ::details-content (e.g. Electron 33) cannot flex inside <details>;
    there the list gets a fixed bound instead. */
 @supports not selector(::details-content) {

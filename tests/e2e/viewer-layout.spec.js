@@ -6,6 +6,7 @@
  * INDEX
  *   openSpine   serve the static site, open viewer.html and drop the hero40 Spine files
  *   rects       bounding boxes and scroll state of the right side and its menus
+ *   partColumns column count and names of the visible Parts rows
  *   Tests: bounded Parts list with Hitboxes/Actions on screen; Parts columns by width
  */
 import { test, expect } from "playwright/test";
@@ -69,5 +70,35 @@ test("B-080: the Parts list scrolls inside its box and the Hitboxes and Actions 
   await page.mouse.wheel(0, 120);
   await expect.poll(async () => (await rects(page)).listTop).toBeGreaterThan(0);
   expect((await rects(page)).sideScroll).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+/** In: page. Out: { columns, names } — distinct left edges and slot names of the visible Parts rows.
+ *  Why: the column count is what the user sees, whatever CSS produces it. */
+const partColumns = (page) => page.locator("[data-viewer-spine-parts] > li").evaluateAll((rows) => {
+  const shown = rows.filter((row) => !row.hidden);
+  return {
+    columns: new Set(shown.map((row) => Math.round(row.getBoundingClientRect().left))).size,
+    names: shown.map((row) => row.querySelector("[data-viewer-spine-part]").dataset.viewerSpinePart),
+  };
+});
+
+test("B-079: the Parts list uses several columns when the right side is wide and one when narrow", async ({ page }) => {
+  const { errors } = await openSpine(page);
+  const wide = await partColumns(page);
+  expect(wide.columns).toBeGreaterThanOrEqual(2);
+
+  // The text filter still only hides rows; the rest keep flowing into columns.
+  const filter = page.locator("[data-viewer-spine-parts-filter]");
+  await filter.fill("portal");
+  const filtered = await partColumns(page);
+  expect(filtered.names.length).toBeGreaterThan(2);
+  expect(filtered.names.every((name) => name.includes("portal"))).toBe(true);
+  expect(filtered.columns).toBeGreaterThanOrEqual(2);
+  await filter.fill("");
+
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect.poll(async () => (await partColumns(page)).columns).toBe(1);
+  expect((await partColumns(page)).names).toEqual(wide.names);
   expect(errors).toEqual([]);
 });
