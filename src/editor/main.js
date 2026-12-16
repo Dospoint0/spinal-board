@@ -8,17 +8,21 @@
  *   shared DOM nodes, scene            nodes used by more than one concern or the test hook; the SceneController
  *                                      (applyHidden: hidden sprites/parts are not drawn or hit)
  *   getActiveSprite, getActivePlayer   shared accessors handed to sub-modules
+ *   bubbleSelection, onBubbleSelectionChanged  selected speech-bubble element (./bubble-selection/)
+ *                                      and its fan-out to the panel, inspector, strip, layers, stage
  *   shared state                       scene records and flags several sub-modules read or set
  *   scene subscriptions                fan scene events out to the sub-modules (status objects
  *                                      become status-line text via ./status-text.js)
- *   factories                          sceneSettings, viewZoom, stageInteraction, configurerDialog, guideTools, layers, inspector,
+ *   factories                          sceneSettings, viewZoom, stageInteraction, configurerTarget + configurerHelp
+ *                                      + configurerDialog, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
  *                                      exportControls, panelModes, statusStrip, shortcutHelp, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
  *   window.__spineViewer               test and automation hook (`elements`: flags, rotation and blend;
- *                                      `stage`: renderOnce/canvasPixels/pixelSignature/resize)
+ *                                      `stage`: renderOnce/canvasPixels/pixelSignature/resize;
+ *                                      `bubbles`: select/selected, B-056)
  *
  * NOTES
  *   Sub-modules never import this file; they get deps, getters, `shared`
@@ -49,13 +53,15 @@ import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
 import { createPanelModes } from "./panel-modes/panel-modes.js";
 import { createStatusStrip } from "./status-strip/status-strip.js";
-import { createShortcutHelp } from "./shortcut-help/shortcut-help.js";
+import { buildHelpPanel, createShortcutHelp } from "./shortcut-help/shortcut-help.js";
 import { createInspector } from "./inspector/inspector.js";
+import { createBubbleSelection } from "./bubble-selection/bubble-selection.js";
 import { createPicker } from "./picker/picker.js";
 import { createScenes } from "./scenes/scenes.js";
 import { createSprites } from "./sprites/sprites.js";
 import { createExportControls } from "./export-controls/export-controls.js";
 import { createChrome } from "./chrome/chrome.js";
+import { isTypingTarget } from "./typing-target.js";
 
 // Dynamic manifest: prefers the local server's /api/manifest (scans the
 // current library folder on every request), falls back to the bundled
@@ -104,6 +110,21 @@ const picker = $("picker");
 
 const charactersById = scene.charactersById;
 
+// Bubble selection (./bubble-selection/, B-056): which speech-bubble element is
+// selected (always the active sprite's). Created before the factories, which get
+// its functions; its change fan-out reaches them late-bound (called after boot).
+const bubbleSelection = createBubbleSelection({ scene, onChange: onBubbleSelectionChanged });
+
+/** In: none. Out: none; every part that shows the selection catches up.
+ * Why: selecting or dropping a bubble often changes no active sprite (no activeChanged). */
+function onBubbleSelectionChanged() {
+  panelModes.sync();
+  inspector.syncBubblePanel();
+  statusStrip.update();
+  layers.rebuildLayersPanel();
+  if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
+}
+
 /** In: none. Out: the active sprite, or null.
  * Why: handed to sub-modules as a getter, so none of them holds a stale sprite. */
 function getActiveSprite() {
@@ -141,6 +162,7 @@ scene.on("spriteAdded", () => {
 
 scene.on("spriteRemoved", (sprite) => {
   playSound("remove");
+  bubbleSelection.sync();
   stageInteraction.removeOverlay(sprite);
   sprites.updateSpriteCounter();
   statusStrip.update();
@@ -149,6 +171,7 @@ scene.on("spriteRemoved", (sprite) => {
 });
 
 scene.on("activeChanged", () => {
+  bubbleSelection.sync(); // another sprite: its bubble is not selected
   inspector.syncControlsToActive();
   panelModes.sync();
   statusStrip.update();
@@ -159,6 +182,22 @@ scene.on("activeChanged", () => {
 // B-007: the layers list's eye and lock buttons show the flags.
 scene.on("elementFlagsChanged", () => {
   layers.rebuildLayersPanel();
+  // A hidden sprite also hides its bubble (B-056); the bubble's edit box follows.
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
+});
+
+// B-056: bubble content, look, eye/lock or a bubble added/removed.
+scene.on("bubbleElementsChanged", () => {
+  bubbleSelection.sync(); // a bubble without lines is no element any more
+  if (bubbleSelection.selectedId() !== null) inspector.syncBubblePanel();
+  layers.rebuildLayersPanel();
+  // The bubble re-draws on the next frame; its edit box follows then.
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
+});
+
+// B-056: a bubble placed by a drag or Auto position; its edit box follows.
+scene.on("bubbleMoved", () => {
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
 });
 
 scene.on("status", (sprite, status) => {
@@ -168,14 +207,15 @@ scene.on("status", (sprite, status) => {
 scene.on("animationsChanged", (sprite, names, selected) => {
   if (sprite.id === scene.activeSpriteId) {
     inspector.onActiveAnimationsChanged(sprite, names, selected, { forceDefault: true });
-    if (sprite.bubble) inspector.populateBubbleBones(sprite); // bones are known once loaded
     // Fitting completes after this event.
     if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
   }
+  configurerTarget.notifyPlaybackChanged(sprite); // a reload can change its playback (B-085)
 });
 
 scene.on("settingsApplied", (sprite) => {
   if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive();
+  configurerTarget.notifyPlaybackChanged(sprite); // e.g. Reset edits (B-085)
   // Rotation from any control turns the edit box too (B-031b).
   if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
   layers.rebuildLayersPanel(); // a character change renames the element row
@@ -279,6 +319,7 @@ const stageInteraction = createStageInteraction({
   getPerspective: () => guideTools.getPerspective(),
   syncControlsToActive: () => inspector.syncControlsToActive(),
   clientToStage: viewZoom.clientToStage,
+  bubbleSelection,
   elements: { stageContent, stageCanvas, editToggleBtn: $("edit-btn") },
 });
 
@@ -290,12 +331,19 @@ const assetSaving = createAssetSaving({
   setLocalLibrary: (library) => { localLibrary = LIBRARY = library; },
 });
 
+// A configurer tint, bubble or playback change (B-052, B-085) has no scene event; refresh the
+// inspector if it shows that sprite. notifyPlaybackChanged goes the other way (inspector -> menu).
+const configurerTarget = createConfigurerTarget(scene, {
+  onSpriteChanged: (sprite) => { if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive(); },
+});
+// B-076: the configurer view's shortcut help lives inside the modal dialog (keyboard only;
+// "?" and its Escape are routed by the dialog host). PLACEHOLDER: not designed.
+const configurerHelpElements = buildHelpPanel($("asset-configurer-dialog"), "asset-configurer-shortcut-help");
+const configurerHelp = createShortcutHelp({ context: "configurer", elements: configurerHelpElements });
 const configurerDialog = createConfigurerDialog({
   createAssetConfigurer,
-  // A configurer tint (B-052) has no scene event; refresh the inspector if it shows that sprite.
-  resolveTarget: createConfigurerTarget(scene, {
-    onSpriteChanged: (sprite) => { if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive(); },
-  }),
+  resolveTarget: configurerTarget.resolveConfigurerTarget,
+  help: configurerHelp,
   getActiveSprite,
   saveAdapter: assetSaving.adapter,
   elements: {
@@ -329,6 +377,7 @@ const layers = createLayers({
   getActiveSprite,
   charactersById,
   openConfigurer: configurerDialog.openConfigurer,
+  bubbleSelection,
   elements: {
     layerSelect,
     layersPanel,
@@ -350,6 +399,7 @@ const inspector = createInspector({
   getPerspective: guideTools.getPerspective,
   getActiveSprite,
   getActivePlayer,
+  getSelectedBubble: bubbleSelection.selectedId,
   setSpriteScale: stageInteraction.setSpriteScale,
   updateEditOverlays: stageInteraction.updateEditOverlays,
   populateLayerSelect: layers.populateLayerSelect,
@@ -357,6 +407,8 @@ const inspector = createInspector({
   statusText,
   // B-037: samples the backdrop around the sprite, sets tint + light (one shot).
   autoMatchSprite: (id) => scene.autoMatchSprite(id),
+  // B-085: the configurer's Playback menu follows inspector playback changes.
+  onPlaybackChanged: configurerTarget.notifyPlaybackChanged,
   elements: {
     characterLabel: $("character-label"),
     variantSelect: $("variant-select"),
@@ -417,19 +469,17 @@ const inspector = createInspector({
     snippetPreviewBtn: $("snippet-preview"),
     snippetClearBtn: $("snippet-clear"),
     snippetHint: $("snippet-hint"),
-    bubbleShape: $("bubble-shape"),
-    bubbleOptions: $("bubble-options"),
-    bubbleTheme: $("bubble-theme"),
-    bubbleLines: $("bubble-lines"),
-    bubbleOrder: $("bubble-order"),
-    bubbleSize: $("bubble-size"),
-    bubbleSeconds: $("bubble-seconds"),
-    bubblePreview: $("bubble-preview"),
     bubblePlaceBtn: $("bubble-place"),
     bubblePlaceReset: $("bubble-place-reset"),
-    bubbleBoneField: $("bubble-bone-field"),
-    bubbleBone: $("bubble-bone"),
     bubblePlaceHint: $("bubble-place-hint"),
+    bubbleVisible: $("bubble-visible"),
+    bubbleLocked: $("bubble-locked"),
+    bubbleScaleRange: $("bubble-scale-range"),
+    bubbleScaleNumber: $("bubble-scale-number"),
+    bubbleColour: $("bubble-colour"),
+    bubbleColourReset: $("bubble-colour-reset"),
+    bubbleOpacityRange: $("bubble-opacity-range"),
+    bubbleOpacityValue: $("bubble-opacity-value"),
     statusEl,
   },
 });
@@ -496,6 +546,7 @@ const libraryPicker = createPicker({
  * Why: the scenes sub-module calls this after loading a scene, so it does not
  *   need to know about the inspector, layers panel, volume slider or view zoom. */
 function syncEditorToLoadedScene() {
+  bubbleSelection.sync();
   viewZoom.fit();
   sceneSettings.syncVolumeControl();
   layers.populateLayerSelect();
@@ -572,6 +623,7 @@ const exportControls = createExportControls({
 // mode, the empty message (B-039).
 const panelModes = createPanelModes({
   getActiveSprite,
+  getSelectedBubble: bubbleSelection.selectedId,
   elements: {
     modeSwitch: $("appearance-mode"),
     modeAssetBtn: $("mode-asset"),
@@ -579,6 +631,7 @@ const panelModes = createPanelModes({
     backgroundPanel: $("background-panel"),
     panelEmpty: $("panel-empty"),
     panelContent: $("panel-content"),
+    bubblePanel: $("bubble-panel"),
   },
 });
 
@@ -616,7 +669,7 @@ const chrome = createChrome({
     previewHint: $("preview-hint"),
     panelToggle: $("panel-toggle"),
     panelOpen: $("panel-open"),
-    popovers: [scenesPanel, shortcutHelpPanel, $("top-bar-more-panel")],
+    popovers: [scenesPanel, shortcutHelpPanel, configurerHelpElements.panel, $("top-bar-more-panel")],
     topBarOverflow: {
       bar: $("top-bar"),
       wrap: $("top-bar-more-wrap"),
@@ -673,7 +726,10 @@ function wireEvents() {
  *  - Esc: exit preview, else close the shortcut help or the top bar's overflow menu
  *         if open, else close the picker.
  *  - F:   toggle preview (entering preview always leaves edit mode).
- *  - E:   toggle edit mode.
+ *  - E:   toggle edit mode (plain E only; Caps Lock "E" without Shift counts).
+ *  - Shift+E: open the asset configurer on the selected sprite, or close it (B-077;
+ *         ./asset-configurer-dialog.js handleToggleKey, which also closes it from
+ *         inside the dialog).
  *  - A:   open the picker in add/remove mode.
  *  - G:   cycle aspect-ratio guides.
  *  - H:   hide all panels (top bar, bottom bar, settings), or show them again.
@@ -683,13 +739,14 @@ function wireEvents() {
  *         ignored (but still blocked) in preview and while the picker is open.
  *  Stage keys (delete / arrows / plain +/- resize) act on the active sprite; they are
  *  handled last, by the stage sub-module (stageInteraction.handleSpriteKey).
- *  Guards: the asset configurer owns keys while open. The modal picker and
- *  preview allow only Esc/F; keys are ignored while typing in a field.
+ *  Guards: the asset configurer owns keys while open (only Shift+E closes it). The modal
+ *  picker and preview allow only Esc/F; keys are ignored while typing in a field.
  *  In: ev (keydown on window). Out: no return value.
  *  Why: one listener keeps the guard and shortcut order in one place. */
 function onKeyDown(ev) {
   if (configurerDialog.isOpen()) {
     ev.stopImmediatePropagation();
+    configurerDialog.handleToggleKey(ev);
     return;
   }
   if (ev.key === "Escape") {
@@ -703,10 +760,7 @@ function onKeyDown(ev) {
     return;
   }
   if (viewZoom.handleZoomKey(ev)) return;
-  const tag = (ev.target.tagName || "").toLowerCase();
-  const typing =
-    tag === "input" || tag === "textarea" || tag === "select" || ev.target.isContentEditable;
-  if (typing) return;
+  if (isTypingTarget(ev.target)) return;
 
   const inPreview = document.body.classList.contains("preview");
   const pickerOpen = !picker.classList.contains("hidden");
@@ -729,7 +783,8 @@ function onKeyDown(ev) {
   // The picker is a fullscreen modal — it owns the keyboard while open.
   if (pickerOpen) return;
 
-  if (ev.key === "e" || ev.key === "E") {
+  if (configurerDialog.handleToggleKey(ev)) return;
+  if ((ev.key === "e" || ev.key === "E") && !ev.shiftKey) {
     // preventDefault so the letter is never typed into a field that the
     // action itself focuses (A opens the picker and focuses its search box).
     ev.preventDefault();
@@ -825,6 +880,16 @@ window.__spineViewer = {
     canvasPixels: () => scene.canvasPixels(),
     pixelSignature: () => scene.pixelSignature(),
     resize: () => scene.relayout(),
+  },
+  /** In: select(spriteId) / none. Out: select -> true if that bubble element is now
+   *   selected; selected -> the selected bubble's sprite id or null.
+   * Why: B-056 test setup and diagnostics for bubble selection (real controls: the
+   *   bubble's layer row and the stage in Edit mode). */
+  bubbles: {
+    select: (spriteId) => bubbleSelection.select(spriteId),
+    get selected() {
+      return bubbleSelection.selectedId();
+    },
   },
   /** Centre of the active sprite's on-screen rect, in canvas-relative CSS px. */
   get activeCenter() {

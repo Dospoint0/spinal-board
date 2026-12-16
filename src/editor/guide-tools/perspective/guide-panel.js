@@ -165,7 +165,8 @@ export function createGuidePanel(deps) {
       id: "persp-enabled",
       type: "button",
       "aria-pressed": String(enabled),
-      text: "Enable perspective",
+      // B-082: names what pressing it does (owner 2026-12-16).
+      text: enabled ? "Disable perspective" : "Enable perspective",
       onclick: () => {
         deps.setEnabled(!state.settings.enabled);
         panel.querySelector("#persp-enabled")?.focus();

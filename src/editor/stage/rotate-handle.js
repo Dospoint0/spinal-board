@@ -40,9 +40,9 @@ export function createRotateHandle(ctx, parts) {
   /** In: p { x, y } in stage px.
    * Out: the active sprite if p is in one of its corner zones, else null.
    * Why: only the selected, unlocked (scene.isSpriteLocked, group locks included) sprite
-   *   in edit mode can be rotated; cheap early returns keep idle hover moves free. */
+   *   in edit mode can be rotated, not while its bubble is selected; cheap early returns keep idle hover moves free. */
   function rotateZoneSprite(p) {
-    if (!state.editMode) return null;
+    if (!state.editMode || ctx.bubbleSelection.selectedId() !== null) return null; // bubbles never rotate (B-056)
     const sprite = getActiveSprite();
     if (!sprite || scene.isSpriteLocked(sprite)) return null;
     const { w, h } = parts.canvasSize();

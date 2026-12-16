@@ -5,6 +5,7 @@
  * INDEX
  *   createInspector        compose the inspector parts; return what main.js calls
  *   syncControlsToActive   show the active sprite's settings in every section (inside createInspector)
+ *   syncBubblePanel        show the selected bubble's placement, look and flags (inside createInspector)
  *   wireControls           connect every inspector control (inside createInspector)
  *
  * NOTES
@@ -16,6 +17,7 @@ import { createAppearanceControls } from "./appearance-controls.js";
 import { createAudioPanel } from "./audio-panel.js";
 import { createSnippetControls } from "./snippet-controls.js";
 import { createBubbleControls } from "./bubble-controls.js";
+import { createBubblePanelControls } from "./bubble-panel-controls.js";
 import { createLookControls } from "./look-controls.js";
 
 /** In: deps {
@@ -23,13 +25,16 @@ import { createLookControls } from "./look-controls.js";
  *     browserMode: true for the static editor without a library server;
  *     scaleControl: the shared scale slider (../scale-control.js);
  *     getPerspective(): the perspective tool or null; getActiveSprite(), getActivePlayer();
+ *     getSelectedBubble(): the selected bubble element's sprite id or null (../bubble-selection/);
  *     setSpriteScale(scale), updateEditOverlays(): stage editing (../stage/);
  *     populateLayerSelect(): layers (../layers/); setPreview(on): editor chrome (../chrome/);
  *     statusText(status): runtime status object -> status line text (../status-text.js);
  *     autoMatchSprite(id) (optional): one-shot Scene look auto-match (B-037);
+ *     onPlaybackChanged(sprite) (optional): the active sprite's animation, click animation,
+ *       loop or speed was changed here (B-085: an open configurer Playback menu follows);
  *     elements: inspector nodes keyed by their main.js names (see main.js) }
- * Out: { syncControlsToActive, onActiveAnimationsChanged, populateBubbleBones,
- *   rebuildAudioPanel, stopBubblePlacement, populateSpeedSelect, wireControls }
+ * Out: { syncControlsToActive, syncBubblePanel, onActiveAnimationsChanged, rebuildAudioPanel,
+ *   stopBubblePlacement, populateSpeedSelect, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
 export function createInspector(deps) {
   const ctx = { ...deps };
@@ -41,6 +46,7 @@ export function createInspector(deps) {
     createAudioPanel(ctx, parts),
     createSnippetControls(ctx),
     createBubbleControls(ctx),
+    createBubblePanelControls(ctx),
     createLookControls(ctx)
   );
   const { scene, charactersById, getActiveSprite, populateLayerSelect, statusText } = deps;
@@ -69,6 +75,7 @@ export function createInspector(deps) {
       layerSelect.innerHTML = "";
       layerSelect.disabled = true;
       statusEl.textContent = "";
+      parts.syncBubbleControls(null);
       return;
     }
     const character = charactersById.get(sprite.characterId);
@@ -96,10 +103,19 @@ export function createInspector(deps) {
     if (scene.layers.some((l) => l.id === sprite.layer)) layerSelect.value = sprite.layer;
     else layerSelect.value = scene.layers[0]?.id ?? "";
     audioVolumeRange.value = String(Math.round(scene.audioVolume * 100));
-    parts.syncBubbleControls(sprite);
+    syncBubblePanel();
     parts.rebuildAudioPanel();
     parts.updatePlayPauseLabel();
     statusEl.textContent = statusText(sprite.status);
+  }
+
+  /** In: none (reads the active sprite and the selected bubble).
+   * Out: no return value; refreshes the bubble panel (placement, look, eye/lock).
+   * Why: main.js calls it on bubble selection and bubble element changes, which need
+   *   no full inspector refresh (B-056). */
+  function syncBubblePanel() {
+    parts.syncBubbleControls(getActiveSprite());
+    parts.syncBubblePanel();
   }
 
   /** In: none (uses deps.elements).
@@ -112,14 +128,15 @@ export function createInspector(deps) {
     parts.wireAppearanceControls();
     parts.wireAudioControls();
     parts.initBubbleControls();
+    parts.wireBubblePanelControls();
     parts.wireSnippetControls();
     parts.wireLookControls();
   }
 
   return {
     syncControlsToActive,
+    syncBubblePanel,
     onActiveAnimationsChanged: parts.onActiveAnimationsChanged,
-    populateBubbleBones: parts.populateBubbleBones,
     rebuildAudioPanel: parts.rebuildAudioPanel,
     stopBubblePlacement: parts.stopBubblePlacement,
     populateSpeedSelect: parts.populateSpeedSelect,

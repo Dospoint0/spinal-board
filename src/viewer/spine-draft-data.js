@@ -8,8 +8,10 @@
  *     publish              hand one stored draft to the host; restore the previous one if rejected
  *   seedSpineDraft         start a draft from a host's per-sprite companion (or none)
  *   validDraft             internal: decode a v2 file-form or normalized companion, or null
+ *   combinedSteps          internal: replace LEGACY one-type steps with combined steps (B-069)
+ *   allActions             internal: every click and hold action of a companion (B-087)
  */
-import { COMPANION_VERSION, decodeCompanion } from "../runtime/companion-format.js";
+import { COMPANION_VERSION, decodeCompanion, stepContent } from "../runtime/companion-format.js";
 
 const EMPTY = decodeCompanion({ spinal: COMPANION_VERSION }).companion;
 
@@ -87,11 +89,33 @@ export function seedSpineDraft(draft, spineEdits) {
 }
 
 /** In: a writable companion object, either v2 file form or the normalized form drafts hold.
- * Out: the validated, frozen companion, or null if it has any issue.
+ * Out: the validated, frozen companion with combined steps only, or null if it has any issue.
  * Why: a normalized absent action is null (what onSpineEdits sends), but a v2 file represents
- *   absence by omission, so both edited and host-stored drafts must drop it before decoding. */
+ *   absence by omission, so both edited and host-stored drafts must drop it before decoding.
+ *   B-069: the viewer writes only combined steps, so LEGACY one-type steps become the combined
+ *   steps they mean (nothing is lost; the runtime plays both the same). */
 function validDraft(raw) {
   if (raw.defaultAction === null) delete raw.defaultAction;
   const { companion, issues } = decodeCompanion(raw);
-  return companion && !issues.length ? companion : null;
+  return companion && !issues.length ? combinedSteps(companion) : null;
+}
+
+/** In: a decoded, frozen companion. Out: the same companion, or a re-decoded copy whose LEGACY
+ *   one-type steps are replaced by their combined form (`stepContent`).
+ * Why: drafts are what saves and host edits write; old steps must not be written again (B-069). */
+function combinedSteps(companion) {
+  if (!allActions(companion).some((action) => action?.steps.some((step) => Object.hasOwn(step, "type")))) return companion;
+  const plain = structuredClone(companion);
+  for (const action of allActions(plain)) {
+    if (action) action.steps = action.steps.map((step) => ({ ...stepContent(step) }));
+  }
+  if (plain.defaultAction === null) delete plain.defaultAction;
+  return decodeCompanion(plain).companion;
+}
+
+/** In: a normalized companion. Out: its click and hold actions (B-087), each an Action or null.
+ * Why: every action a draft holds, whatever its press kind, is written with combined steps. */
+function allActions(companion) {
+  return [companion.defaultAction, companion.defaultHoldAction,
+    ...companion.hitboxes.flatMap(({ action, holdAction }) => [action, holdAction])];
 }

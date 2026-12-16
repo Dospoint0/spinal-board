@@ -10,7 +10,41 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 
-### Design input needed: top bar overflow trigger and menu (B-067)
+#### Answered 2026-12-16 (questions 1–5, 11–15; DECISIONS "Open questions round 3"): keep current behaviour everywhere
+1. Converted old bubble steps wait for their bubble (uniform rule). 2. A stopped action leaves its voice and bubble running (stopping them: LONG_TERM_GOALS). 3. Old-step reading code stays (removal: LONG_TERM_GOALS). 4. Step editor line numbers from 1 (file stores 0). 5. Only a bubble's own lock blocks it. 11. "Position on stage"/"Auto position" only in the bubble panel. 12. Bubble panel reached as today (alternatives and a shortcut: LONG_TERM_GOALS). 13. No bone control for a drawn hitbox (redraw). 14. End idle stays a plain dropdown (hover preview: LONG_TERM_GOALS). 15. Playback idle changes only the stage sprite (preview follow: LONG_TERM_GOALS).
+#### Answered 2026-12-16 (B-087 hold trigger, questions 16–18)
+16. Hold threshold 450 ms. 17. A hold plays the sprite's voice/bubble like a click. 18. A looping hold action finishes its current loop after release, then returns to idle (stage and configurer Interact done).
+
+#### Answered 2026-12-16 (B-087c): question 19
+19. Option A: new public `scene.endSpineActionAfterPass(spriteId) -> boolean`; the configurer Interact calls it on release (DECISIONS 2026-12-16). Done.
+<!-- question 19 options kept below for reference -->
+Decision was: how does the configurer's Interact preview end a held looping hold after its current pass (Q18)?
+Context: the stage does it inside the runtime (`releaseSprite` → the run's `endAfterPass()`). Interact plays the draft's hold action with `scene.playSpineAction` on its own timer, and no public runtime member can end a looping action after its pass (`stopSpineAction` cancels at once). A spec reproduces it (`viewer-hold-actions.spec.js`, `test.fixme`); a probe fix passed 15/15 but used a runtime-internal getter.
+| | A: new scene method | B: publish the run handle | C: option on playSpineAction | D: route Interact through press/release |
+|---|---|---|---|---|
+| What it is | `scene.endSpineActionAfterPass(spriteId) -> boolean` | make `model.spineActionRun` and `run.endAfterPass()` public as they are | `playSpineAction(id, action, { held: true })` returns a handle with `release()` | install the draft with `setSpriteSpineEdits` and use `pressSprite`/`releaseSprite` |
+| Effort | low | low | medium | medium |
+| Ongoing cost | one more scene member | exposes the action-run object | changes a public call's return shape | none in runtime |
+| Behaviour change | none | none | none | Interact also plays the sprite's default voice, bubble and hold-to-play animation; loses Playing/Played feedback |
+| Reversibility | easy | costly once used widely | medium | easy |
+Work done meanwhile: failing spec committed as fixme; probe diff at `.hermes/cache/scratch/cfg2-interact-loop-probe.diff`.
+Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
+Design input (configurer wave 2026-12-16, placeholders): Spine Crop menu (name "Crop", place after Colour, number form in skeleton units, Apply / "Clear crop"; whether an on-canvas crop rectangle is wanted, for Spine and PNG); configurer shortcut help (dialog bottom-right, keyboard only, no "?" button inside the dialog).
+Design answers 2026-12-16 (asked one at a time): B-067 top-bar overflow "More" menu: placeholder kept as the final design. B-087 Press select (Click/Hold beside Trigger): placeholder kept as the final design. Decide later (still placeholders): bubble panel and rows (B-056), per-step Voice/Bubble controls (B-069), Spine Crop menu and on-canvas rectangle (B-078), configurer help placement (B-076; a "?" button in the configurer tabled in LONG_TERM_GOALS). B-088 stays parked.
+
+### Design input needed: speech-bubble elements (B-056)
+Data available: per bubble `hidden`, `locked`, `visible` (sprite/group flags), `colour` (fill), `opacity`, `scale` (placeholder range 0.25–4), place; theme fill alpha (visual-novel 0.6–0.9); onomatopoeia shape has no body.
+Actions it must support: eye toggle, colour, opacity, scale.
+States to cover: hidden bubble in Edit mode (placeholder: not drawn at all); custom colour on a translucent theme (placeholder: keeps the theme alpha, opacity on top); colour on onomatopoeia (placeholder: no effect; alternative would tint the lettering); stacking (placeholder: bubbles above all sprites, on-screen order = order shown, hit-test order = sprite draw order).
+Placeholder in place: yes (`src/runtime/speech-bubble.js`).
+
+### Design input needed: per-step Voice and Bubble controls (B-069 d)
+Data available: the step's animation, voice, bubble, parts; model animation and slot names; the scene's clip names (editor only); line index up to 999; text up to 200 characters.
+Actions it must support: Voice none / line n / next / clip by name; Bubble none / line n / next / own text.
+States to cover: change that would empty a step (refused); Clip offered only with clip names from the host or an existing clip; Text or Clip with no value saves nothing until filled; Repeat/Speed hidden without an animation.
+Placeholder in place: yes (native selects and inputs in `src/viewer/action-step-speech.js`; wording "Voice", "Bubble", "Line", "Next", "Clip", "Text").
+
+### Answered 2026-12-16: top bar overflow trigger and menu (B-067): the placeholder is the final design
 Data available: the top-bar controls that don't fit, in the owner's order.
 Actions it must support: open/close the menu; use every moved control.
 States to cover: nothing overflowing (no trigger), some controls moved, most controls moved (≈700 px).
@@ -98,39 +132,179 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Evening 2026-12-15: B-062, B-065, B-066, B-067, B-068 done; backdrop drag rule and touch-only swipe applied. Next: B-063 PNG refresh (in progress), then B-056 (plan confirmed). Waiting on the owner: remaining confirmations, B-067 trigger/menu design.
 
+Triage 2026-12-16 (15 TODO notes → B-075–B-088). Order: B-082 (small fix), then configurer layout B-079/B-080/B-081 and B-083/B-084 (src/viewer/, after B-074), then editor B-075/B-076 (after the B-056 editor step frees src/editor/). Owner answered B-077, B-078, B-085–B-087 the same day; next waves: B-078 + B-087b (runtime, then viewer), B-085/B-087a (viewer + editor), B-075–B-077 (editor). Design for later: B-088 (owner: "the two ui changes above can be saved for later").
+
+### B-075: Shortcut help popover is too small for its text
+From TODO: "The text displayed in the help menu is huge, make the pop-up box taller and wider, currently too small."
+Type: improvement | Status: done 2026-12-16 | Size: S
+Modules: `src/editor/shortcut-help/`, `style.css` (`#shortcut-help-panel`)
+What: owner direction: the popover gets taller and wider so the list fits without cramped scrolling. Text size unchanged.
+Done when: at 1280×800 and 1600×900 the help shows each group without horizontal scrolling, and is taller and wider than now; shortcut-help spec checks the size against the viewport.
+Checked 2026-12-16: taller and wider popover kept inside the window (placeholder sizes); shortcut-help spec; integrated full suite 336/336 (4 skipped).
+
+### B-076: Shortcut help shows only the shortcuts of the current view
+From TODO: "Dont show unrelated shortcuts in the menu (asset configurer shortcuts in editor view)"
+Type: improvement | Status: done 2026-12-16 | Size: S
+Modules: `src/editor/shortcut-help/` (`SHORTCUT_GROUPS` gains a context; `createShortcutHelp` filters)
+What: in the editor the "Asset configurer" group is hidden; while the configurer is open, "?" shows the configurer group (and the shortcuts that still work there).
+Done when: editor view lists no configurer shortcuts; with the configurer open the configurer group is listed; shortcut-help spec.
+Done 2026-12-16: groups name their view; the editor help no longer lists the configurer group (shortcut-help spec). Remaining: "?" never reaches the help while the configurer dialog is open, so the configurer-view list can't show yet.
+Checked 2026-12-16 (configurer view): with the configurer open, "?" (not while typing) shows a help inside the dialog listing only the configurer group (PLACEHOLDER: not designed: bottom-right of the dialog, keyboard only, no "?" button there); Escape closes the help first, the next Escape the configurer. The configurer group now matches the viewer's real key handlers (added "?", Escape for the step animation picker/menu, Up/Down/Home/End in the Animations list, Up/Down on a step's drag handle; "Copy / paste the action's steps"). shortcut-help spec.
+
+### B-077: Keyboard shortcut to open the asset configurer
+From TODO: "add a shortcut to switch to asset configuration mode asw"
+Type: feature | Status: done 2026-12-16 | Size: S
+Modules: `src/editor/main.js` (`onKeyDown`), `src/editor/shortcut-help/shortcuts.js`
+What: Shift+E (owner 2026-12-16) opens the configurer on the selected sprite (same as the configurer button; nothing selected → nothing happens) and closes it again. Plain E stays Edit mode: `onKeyDown` today accepts "e" and "E" for Edit mode, so Shift+E must no longer toggle it.
+Done when: Shift+E opens/closes the configurer, E alone still toggles Edit mode, both guarded while typing, listed in the help; spec.
+Checked 2026-12-16: Shift+E opens/closes (not while typing, in preview, with the button disabled or nothing selected); plain and Caps Lock E toggle Edit mode; listed in the help. asset-configurer spec.
+
+### B-078: Crop for Spine assets
+From TODO: "where is the crop tool for spines?"
+Type: feature | Status: done 2026-12-16 | Size: M–L
+Modules: `src/runtime/` (companion format: optional crop rect; Spine drawing clips to it; hit tests and bounds respect it), `src/viewer/` (crop tool for Spine, like the PNG crop), `.spinal.json` v2 (additive optional field)
+What: the configurer's crop tool also works on Spine models: the crop rectangle is stored in the `.spinal.json` companion (and in per-sprite Spine edits until saved, like other companion edits, B-052), so every sprite of the model draws only inside it. Rectangle space: the model's own (skeleton/setup) coordinates so it follows the sprite's position, scale and rotation.
+Done when: cropping in the configurer clips the preview and, after save, every sprite of the model on the stage and in exports; clicks outside the crop don't hit the model; reset removes it; specs (companion format, runtime pixels, viewer tool, export).
+Needs: nothing | Depends on: runtime wave (wip/b069) and configurer wave (wip/cfg) finishing
+Done 2026-12-16 (runtime): optional companion/spineEdits field `crop { x, y, width, height }` in skeleton units (`invalidCrop`; null = absent; encoded only when set); every sprite of the model draws inside it (depth mask, also rotated/mirrored and through the blend compositor); hit tests ignore points outside it; bounds/modelRect limited to it; draft preview `scene.setSpineDraftCrop` / `clearSpineDraftCrop` (`src/runtime/model-crop.js`). companion-format + spine-crop specs. Next: configurer crop tool (src/viewer/).
+Checked 2026-12-16 (configurer): Crop menu for Spine models after Colour (PLACEHOLDER: not designed: name "Crop", native number form X/Y/Width/Height in skeleton units, Apply and "Clear crop", no on-canvas rectangle, same as the PNG crop form); fields start from the crop in effect, else the setup bounds; Apply writes the draft companion crop, goes to `onSpineEdits` (per-sprite spineEdits) and saves; the preview clips via `setSpineDraftCrop`; Clear crop and Reset (B-066) remove it; a bad or refused rectangle reverts. viewer-crop spec (incl. ZIP save) + runtime spine-crop spec (stage, hit tests, export). Viewer restructure first: Actions coordination moved to `spine-action-authoring.js` (no behaviour change).
+
+### B-079: Parts list uses several columns when there is room
+From TODO: "often the parts list takes up the whole right side, subdivide it into multiple columns if widht permits"
+Type: improvement | Status: done 2026-12-16 | Size: S
+Modules: `src/viewer/spine-part-controls.js`, `style.css`
+What: owner direction: the parts list flows into as many columns as the configurer's right side fits (CSS columns/grid, minimum column width from the longest typical slot name).
+Done when: at 1600 px wide the list shows ≥2 columns, at narrow widths 1; filter, box and animation filters still work; viewer spec.
+Checked 2026-12-16: fills as many 12em columns as fit (2 at 1280 wide, 1 at 640), rows left to right; search, box and animation filters still work. viewer-layout spec; integrated full suite 329/329 (4 skipped).
+
+### B-080: Parts box scrolls on its own; hitboxes and actions stay visible
+From TODO: "bound the box that contains the parts, you can scroll inside the box, but the hitboxes, actions, etc should all be visible asw"
+Type: improvement | Status: done 2026-12-16 | Size: S
+Modules: `src/viewer/` (configurer right side), `style.css`
+What: owner direction: the parts list gets a bounded height with its own scroll; the Hitboxes and Actions menus below stay on screen without scrolling the whole side.
+Done when: with spineboy (many slots) open at 1280×800, the hitbox and action menus are visible while the parts list scrolls inside its box; viewer spec.
+Checked 2026-12-16: the Parts list scrolls in its own box (min 14em; Electron 33 cap 40vh). At 1280×800 Hitboxes is fully visible but only the Actions heading and its top fit (showing all of Actions would leave the parts almost no room; see B-088). viewer-layout spec.
+
+### B-081: Animation list on the configurer's left side
+From TODO: "in asset config, left side should ave animation list (scrollable element, can be cycled through w arrow keys when menu is focused); selected animation there plays onloop."
+Type: feature | Status: done 2026-12-16 | Size: M
+Modules: `src/viewer/` (`animation-select.js`, configurer layout), `style.css`
+What: owner direction: a scrollable animation list on the configurer's left; Up/Down move the selection while the list has focus; the selected animation loops in the preview. Replaces the animation select only where the configurer shows it (standalone viewer too unless a reason not to appears).
+Done when: list shows every animation; arrow keys cycle when focused (not when typing elsewhere); the selection loops in the preview; viewer spec.
+Checked 2026-12-16: listbox on the far left (editor dialog and /viewer.html), inside the collapsible Animations menu; Up/Down wrap, Home/End; keys only while focused; selection loops. `animation-list.js` replaces `animation-select.js`. viewer-layout + viewer specs.
+
+### B-082: Perspective toggle says "Enable" while enabled
+From TODO: "in perspective menu, enable perspective should say disable, while enable"
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/editor/guide-tools/perspective/guide-panel.js` (`enableButton`)
+What: the button text was always "Enable perspective"; it now reads "Disable perspective" while perspective is on.
+Done when: text follows the state after each toggle; perspective spec.
+Checked 2026-12-16: perspective spec failed on "Disable perspective" before the fix, passes after; perspective + editor-layout specs 18/18.
+
+### B-083: Hitbox bone defaults to the bone under the drawing
+From TODO: "root bone of hitbox should automatically be set to the one underneath it."
+Type: improvement | Status: done 2026-12-16 | Size: S
+Modules: `src/viewer/hitbox-controls.js`, `hitbox-drawing.js`, `part-finder.js` (parts at a point)
+What: when drawing a hitbox, the Bone select is set to the bone of the topmost visible part under the shape (start point, else centre); the user can still change it. No part under it → keep the current choice.
+Done when: drawing on the head picks the head bone; drawing off the artwork keeps the previous bone; viewer spec.
+Checked 2026-12-16: a finished hitbox goes on the bone of the topmost visible part under its start point (else centre); off-artwork keeps the current bone; drawing on the head picks `head`. viewer spec. Open: no control to change a drawn hitbox's bone (question 13).
+
+### B-084: Hovering an animation in the actions dropdown previews it
+From TODO: "hovering over an animation in the dropdown in actions should play that animation."
+Type: feature | Status: done 2026-12-16 | Size: M
+Modules: `src/viewer/action-field-controls.js` (animation control), preview playback
+What: browsers don't report hover over native `<select>` options, so the step's animation control becomes a minimal list-box (PLACEHOLDER: not designed) whose hovered/keyboard-highlighted entry plays in the preview; leaving or choosing returns to the chosen one.
+Done when: hovering an entry plays it in the preview; choosing sets the step; Escape/leave restores; viewer-action-steps spec.
+Checked 2026-12-16: picker with a popup list (`animation-combobox.js`, `animation-audition.js`); hover/arrow plays the entry; leave, Escape, Tab, outside click or choosing restores; None kept. Limits: a preview replaces a running looping Play (not restored); no previews during a finite Play. viewer-action-steps spec. Open: End idle picker (question 14).
+
+### B-085: The sprite's animation controls also in the configurer
+From TODO: "base animations should also be able to be edited in the asset configuration menu"
+Owner 2026-12-16: "move the animation controls that are currently in the main wallpaper editing view into asset config as well, so picking the bas idle animation, default animation, etc. The simple stuff, as for editing the animation itself, that needs to be implemented as well, but table that for now" (animation editing → LONG_TERM_GOALS).
+Type: feature | Status: done 2026-12-16 | Size: M
+Modules: `src/viewer/` (a playback menu in the configurer, only when opened on a sprite from the editor), `src/editor/asset-configurer-target.js` (host hooks reading/writing the sprite's playback settings), `src/editor/inspector/playback-controls.js` (stays; both edit the same per-sprite values)
+What: the configurer, opened on a sprite, shows the inspector's playback settings (base/idle animation, default/click animation, hold-to-play, and the other simple playback options there), stored per sprite in the scene (B-086). Changes in either place show in the other. Absent in the standalone viewer (no sprite).
+Done when: changing the idle/click animation in the configurer updates the sprite on the stage and the inspector, survives save/reload; standalone viewer has no such menu; specs.
+Needs: nothing | Depends on: configurer wave (wip/cfg) and the B-056 editor step (src/editor/)
+Done 2026-12-16 (viewer): host-only collapsible Playback menu (Animation, Click, Loop, Speed; inspector wording) through the optional `playback: { get, set, onChange }` showCharacter hook; absent standalone; a refused change reverts; missing names listed as "(missing)". Left out: Variant (would switch the configurer's asset), Play/Pause/Restart (stage controls, not settings). viewer-playback spec; integrated full suite 332/332 (4 skipped).
+Next: editor wiring in `asset-configurer-target.js` (`playback` get/set/onChange applying like `playback-controls.js`, `persistStage`, `onSpriteChanged`) plus an inspector → configurer notification (`onPlaybackChanged`), since inspector playback changes emit no scene event.
+Checked 2026-12-16 (editor): `src/editor/asset-configurer-playback.js` applies Playback menu changes to the opening sprite like the inspector, saves the stage and refreshes the inspector; inspector changes, a sprite reload and Reset reach the open menu (`onPlaybackChanged` → `notifyPlaybackChanged`); stops writing if the sprite now shows another asset/variant; only for Spine/Live2D sprites; sibling sprites untouched; kept after save/reload; standalone has no menu. Question 15 answered: idle choice changes the stage sprite only. configurer-playback + viewer-playback specs (Live2D not covered by a spec; the modal dialog makes the inspector inert, so the inspector→menu direction is driven by script in the spec).
+
+### B-086: Set the base/idle animation in the configurer
+From TODO: "the ability to set the bas/idle animation shoulf also be in asset config"
+Type: feature | Status: done 2026-12-16 (folded into B-085) | Size: —
+What: owner 2026-12-16: per sprite in the scene (Option A); done as part of B-085.
+
+### B-087: Hold triggers in the configurer
+From TODO: "hold triggers in asset config"
+Owner 2026-12-16: "Both, if too complicated, table the complex option for now".
+Type: feature | Status: done 2026-12-16 | Size: M
+Modules: (a) as B-085; (b) `src/runtime/` (companion triggers: a hold trigger per hitbox/default; press-and-hold detection in scene presses), `src/viewer/` (trigger editing), `.spinal.json` v2 (additive)
+What: (a) today's per-sprite hold-to-play animation setting in the configurer: part of B-085. (b) a new "hold" trigger for actions: pressing and holding a hitbox (or the sprite, default) runs its hold action, built like click actions (combined steps); a short press still runs the click action. Not tabled for now: it reuses the trigger/step model; if the hold-vs-click timing turns out to need owner design, park (b) in LONG_TERM_GOALS.
+Done when: (a) with B-085; (b) a hold on a hitbox with a hold action plays it, a click plays the click action, the hold threshold is documented, survives save/export; specs.
+Needs: nothing (hold threshold 450 ms, owner Q16) | Depends on: (b) runtime wave (wip/b069)
+Done 2026-12-16 (b, runtime): companion fields hitbox `holdAction` and root `defaultHoldAction` (click-action shape; encoded only when set). A press with a hold action waits: release before `HOLD_THRESHOLD_MS` (450 ms, PLACEHOLDER: not designed) plays the click, holding past it plays the hold action; without one, presses are unchanged. Press handling moved word for word to `src/runtime/scene-press.js` first. hold-actions spec. Next: (b) authoring in the configurer (src/viewer/); (a) with B-085; runtime: a looping hold set ends after its current loop on release (owner Q18), threshold 450 ms and voice/bubble rule confirmed (Q16, Q17).
+Checked 2026-12-16 (a, with B-085): the Playback menu's Click (hold-to-play animation) edits the sprite from the configurer.
+Checked 2026-12-16 (b, configurer): a Press select (PLACEHOLDER: not designed: native select "Press" with Click/Hold next to Trigger) switches the action editor between click and hold actions for the default and each hitbox (`action`/`holdAction`, `defaultAction`/`defaultHoldAction`); Play plays the shown kind; Interact waits `HOLD_THRESHOLD_MS` like the stage; apply-to-all stays within a kind, copy/paste works across kinds; old one-type hold steps convert like click ones; drafts, spineEdits and saves round-trip. viewer-hold-actions spec; stage playback in the runtime hold-actions spec.
+B-087c (done 2026-12-16): public `scene.endSpineActionAfterPass(spriteId) -> boolean` (Q19 Option A; true only when a running looping set switches to its last pass); the configurer Interact ends a held looping hold after its current pass on release, cancel, blur or the next press (Q18); the Play button is unchanged. hold-actions spec (new method) + viewer-hold-actions spec (no longer fixme), 21/21 repeated; full suite 355 passed, 4 skipped.
+Checked 2026-12-16 (runtime Q16–Q18): 450 ms threshold and the hold voice/bubble rule marked as owner-decided; a looping hold set loops while pressed and, once its press ends (release, cancel, blur or the next press), finishes its current pass through all steps, then returns to idle (endIdle, else the replaced track); a release after another action replaced it changes nothing; looping click sets unchanged. hold-actions spec (editor + offline export), 6/6 repeated.
+
+### B-088: Configurer look: colour variants and layout options to choose from
+From TODO: "the ui for the asset config menu is quite bad," / "the asset config section is fully grey, use another colour for the panels; dark grey, crimson, etc. add a few (three) variants of each mode and add a toggle, Ill decide on which layour I like best" / "similarly, use best practices to improve UI layout for the section, besides the details Ive already given; and let me preview and select." / "the two ui changes above can be saved for later."
+Type: design | Status: parked (owner: later) | Size: L
+Modules: `style.css` (configurer panels), `src/viewer/` (layout), a temporary variant toggle
+What: owner asked for agent-made options: three panel-colour variants per theme mode (e.g. dark grey, crimson) with a toggle, plus layout variants following common practice, to preview and pick from. The chosen one becomes the design; the others and the toggle are removed after the owner picks.
+Done when: owner picks; then only the chosen variant remains.
+Needs: owner go-ahead to start (saved for later)
+Placeholders to cover (configurer wave 2026-12-16): left-side width and look of the animation list (selected entry only underlined); the step animation picker's popup look and direction; Parts list 14em minimum, 12em columns, gap, row order; whether all of Actions must fit at 1280×800.
+
 ### B-069: Voice line, speech bubble and hold stay part of clicks; steps mix animation, voice and bubble
 From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be part of the new workflow as well, I never gave instructions to remove those functionalities."; "for each action trigger, including default (but not idle), the actions can include voices, bubbles, AND animations; and the three types can coexist at one step").
 Type: feature | Status: in-progress | Size: L
 Modules: `src/runtime/` (companion-format, companion-encode, scene clicks/playback), `src/viewer/` (action editor), `scripts/` (export of companion audio)
 Done 2026-12-15: (a) sprite voice + bubble play on every accepted click, also with companion actions (an action bubble step wins); hold only without an action; (b) an empty hitbox falls through to the default action. click-actions spec; full suite 290/290.
-Next: (c) step model per DECISIONS 2026-12-15 "Trigger action step model": step = { animation?, voice?, bubble?, parts? }; next step when its animation ends; content = sprite line (number/next) or own companion content; an action voice/bubble replaces the matching sprite default. Runtime first, then the viewer action editor (after B-056's viewer work).
-Choices to confirm: a click ignored during a finite action plays no voice/bubble either.
-Needs: nothing.
-### B-070: Configurer preview shows the old PNG after an in-place save
-From: found by agent (B-063).
-Type: bug | Status: ready | Size: S
-Modules: `src/viewer/asset-configurer.js` (`markSaved`: call the preview scene's `reloadFileImage`)
-Done when: after an in-place PNG save the configurer preview shows the saved pixels; test in asset-saving spec.
+Done 2026-12-16: (c) runtime: combined steps play together; advance on animation end, else on voice/bubble end; voice `{ line: n|"next" }` or `{ clip: name }` (scene audio library, own sprite first), bubble `{ line }` or `{ text }`; action voice/bubble replace the matching sprite default; ignored clicks silent; loop kept. action-steps + click-actions specs; integrated full suite 307/307 (4 skipped). Old one-type steps are still read (`_decodeLegacyStep`) until the viewer writes combined steps.
+Next: (d) viewer action editor writes combined steps, offering voice line/next/clip and bubble line/next/text; then remove the legacy step decoding and its tests.
+Done 2026-12-16: (d) the viewer writes combined steps only (Animation with None, Voice, Bubble, parts per step; a change that would empty a step is refused); old steps are converted on load and in host drafts; copy/paste and apply-to-all carry the new shape; optional `voiceClips` viewer option (Clip offered only when given). viewer-action-steps spec.
+Done 2026-12-16: (e) `scene.voiceClipNames()` (runtime) and `voiceClips` wiring in `asset-configurer-target.js`; the step's Clip option lists the scene's clips (asset-configurer spec). Still open: configurer Play can't find a clip from another sprite's library (preview scene has one sprite). Legacy step code removal waits on question 3.
+Confirmed 2026-12-16: a click ignored during a finite action plays no voice/bubble either (current behaviour).
+Needs: nothing (questions 1–4 answered 2026-12-16: keep current behaviour; stop-on-stop and legacy removal tabled in LONG_TERM_GOALS).
 
-### B-071: A new `.spinal.json` saved into a browser folder is not in the library list
-From: found by agent (B-063).
-Type: bug | Status: ready | Size: S
-Modules: `src/editor/asset-saving/` (rescan keeps the old character list), `src/library/` (association)
-What: sprites use it now (`replaceFileCompanion`), but a later reload of that sprite in the session doesn't find it.
-Done when: after an in-place Spine save that creates the companion, removing and re-adding the sprite uses it.
+### B-089: Overlays category eye, lock and "only" don't apply to bubbles
+From: found by agent (B-056 editor step).
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/runtime/` (bubble visibility/pick vs group flags, `scene-bubbles.js`, `group-flags.js`)
+What: bubble rows sit in the Overlays category, but a bubble's visibility follows its sprite's category; Overlays' eye/lock/"only" don't reach bubbles, and opening the Overlays panel ("only" view) hides every sprite and with them every bubble.
+Done when: Overlays eye hides all bubbles (sprites stay), Overlays lock blocks bubble pick/move, Overlays "only" shows the bubbles and hides sprites; a hidden sprite still hides its bubble; specs.
+Needs: nothing
+Checked 2026-12-16: Overlays eye hides every bubble, lock blocks `bubbleAtPoint`/`setBubblePlace`/Position-on-stage drags, "only" shows bubbles with their sprites hidden; a sprite hidden by its own eye, layer or category still hides its bubble; exports ignore the flags. bubble-elements spec.
 
-### B-072: Check videos after a browser-folder rescan
-From: found by agent (B-063).
-Type: bug (unverified) | Status: ready | Size: S
-Modules: `src/editor/asset-saving/`, `src/runtime/asset-source.js`
-What: resetting the asset source revokes every blob URL, including those of playing videos.
-Done when: a looping video from a browser folder keeps playing (and survives a reload) after an in-place save of another asset; test added.
+### B-090: Flaky viewer test "Select parts: a click marks…"
+From: found by agent (B-074).
+Type: bug (tests) | Status: done 2026-12-16 | Size: S
+Modules: `tests/e2e/viewer.spec.js` (line ~572, `toContainEqual(["mouth","head"])`)
+What: failed once under heavy load; likely the same cause as B-074 (the click reads parts at an animated moment).
+Done when: root cause confirmed and the test checks invariants; 20 loaded isolated runs pass.
+Checked 2026-12-16: reproduced 8/20 under load (same clicks picked goggles/rear-thigh instead of mouth/rear-shin as the idle moved); the test now checks one marked row per click, different picks, bones in the list, and searches the head area for a face part on bone `head`. 20/20 loaded isolated runs, twice.
+
+### B-091: Flaky blend test "video backdrop keeps the CSS cover framing…"
+From: found by agent (PR full suite with Electron, 2026-12-16).
+Type: bug (tests) | Status: done 2026-12-16 | Size: S
+Modules: `tests/e2e/blend.spec.js` (~line 163, video cover pixel compare, tolerance 8)
+What: failed once in the full suite with Electron under Xvfb (difference 91 at 0.12,0.78); passes 10/10 isolated. Likely the CSS and WebGL samples come from different video frames under load.
+Done when: root cause confirmed under load and the test compares the same frame (or pauses the video); 20 loaded isolated runs pass.
+Needs: nothing
+Checked 2026-12-16: reproduced 2/15 under CPU load; dumps showed the video paused on the right frame and WebGL correct, but the first CSS stage screenshot after `seeked` still showed an older frame (test race, no product bug). The test now freezes the video on a presented frame (`freezeVideoFrame`, requestVideoFrameCallback) and samples until two screenshots 250 ms apart agree (`settledScreenshotPixels`). 60/60 loaded repeats.
+
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
-Type: feature | Status: ready (plan confirmed 2026-12-15, DECISIONS; starts after B-065 frees src/runtime/ and src/viewer/) | Size: L
+Type: feature | Status: in-progress (plan confirmed 2026-12-15, DECISIONS) | Size: L
 Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
+Done 2026-12-16: context-based right panel (none/sprite/background; the bubble entry stays unreachable until bubble elements exist), collapsible right-panel sections and configurer menus, configurer Bubble menu (shape, theme, lines, order, size, duration, anchor bone, preview) for the opening sprite, absent in the standalone viewer; the inspector keeps placement only.
+Done 2026-12-16 (editor): bubble panel in the context-based right panel (Visible, Locked, Position on stage / Auto position; Size, Colour + Theme colour, Opacity; collapsible); bubble rows (Overlays and All, in the sprite's layer, eye/lock/select/Edit); Edit mode pins bubbles, a click picks a bubble before a sprite, drag moves, corner handle resizes; `src/editor/bubble-selection/`. "Position on stage"/"Auto position" moved from the sprite panel to the bubble panel (to confirm). bubble-panel spec; integrated full suite 322/322 (4 skipped). Export applies the look (runtime step). Runtime follow-up: B-089.
+Remaining: design input below (questions 5, 11, 12 answered 2026-12-16: keep current behaviour).
+Done 2026-12-16 (runtime): `setSpriteBubbleLook` (colour fill / opacity / scale 0.25–4), `setBubbleHidden` / `setBubbleLocked`, `bubbleElements()` + `bubbleElementsChanged`, `pinBubbleElements(on)`, `bubbleAtPoint`, public `bubbleBox`, `setBubblePlace`; optional scene fields on `sprite.bubble`, no version bump (same as rotation/spineEdits); exports apply the look and ignore eye/lock. bubble-elements spec. Later the same day: a locked bubble no longer moves via "Position on stage" (`_bubbleMovable`, test kept); the bubble methods moved word for word to `src/runtime/scene-bubbles.js` and are installed on `SceneController` (same interface; scene.js ~1,980 lines).
 Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
 ## In progress
@@ -180,6 +354,45 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-074: Flaky viewer test "Select parts: a box narrows…"
+From: found by agent (B-069 d).
+Type: bug (tests) | Status: done 2026-12-16 | Size: S
+Modules: `tests/e2e/viewer.spec.js`
+What: the test compared two box selections taken at different animation moments (spineboy's idle moves the parts); under load they differed. Product correct.
+Done when: root cause found (test race vs product bug) and the test passes 20 repeats with `--workers 1`.
+Checked 2026-12-16: the second box now checks it narrows the list (>0, < all). Loaded isolated runs 8/20 failed before, 0/20 after; quiet 20/20; `--repeat-each 20 --workers 1` 20/20; tests/SUMMARY Gotchas line. Also fixed: editor-controls `activeHeight` flake after reload.
+
+### B-073: Configurer preview after save + undo builds on the saved file
+From: found by agent (B-070).
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/viewer/asset-configurer.js`
+What: after an in-place PNG save and its undo, the configurer preview kept the saved file with an empty edit list, while the stage returned to the old file plus its edits; later preview edits built on the saved bytes.
+Done when: after save + undo the preview shows the restored file with the restored edits; test in asset-saving spec.
+Checked 2026-12-16: `markSaved` keeps the pre-save edits; on undo `restorePreviewPng` reloads the file and re-applies them. asset-saving spec: a second edit after undo gives 2 edits (was 1) in desktop and static-folder tests. Limit: closing and reopening the asset between save and undo restores the file without its edits.
+
+### B-070: Configurer preview shows the old PNG after an in-place save
+From: found by agent (B-063).
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/viewer/asset-configurer.js` (`markSaved`: call the preview scene's `reloadFileImage`)
+Done when: after an in-place PNG save the configurer preview shows the saved pixels; test in asset-saving spec.
+Checked 2026-12-16: `markSaved` also reloads the preview scene's file image; the asset-saving spec fails at the B-070 check without the fix and passes with it; integrated full suite 307/307 (4 skipped).
+
+### B-071: A new `.spinal.json` saved into a browser folder is not in the library list
+From: found by agent (B-063).
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/editor/asset-saving/` (rescan keeps the old character list), `src/library/` (association)
+What: sprites use it now (`replaceFileCompanion`), but a later reload of that sprite in the session doesn't find it.
+Done when: after an in-place Spine save that creates the companion, removing and re-adding the sprite uses it.
+Checked 2026-12-16: the rescan after an in-place save/undo copies each kept Spine variant's `companion` URL from the fresh scan (`refreshCompanions`); asset-saving spec (created companion used after remove/re-add, dropped after undo); full suite 293/293 (4 skipped).
+
+### B-072: Check videos after a browser-folder rescan
+From: found by agent (B-063).
+Type: bug (unverified) | Status: done 2026-12-16 (no bug) | Size: S
+Modules: `src/editor/asset-saving/`, `src/runtime/asset-source.js`
+What: resetting the asset source revokes every blob URL, including those of playing videos.
+Done when: a looping video from a browser folder keeps playing (and survives a reload) after an in-place save of another asset; test added.
+Checked 2026-12-16: not a bug. Chromium keeps playing and looping a media element whose blob URL is revoked after it started loading; later loads get a new URL. Guard test in asset-saving spec (looping folder video across save + undo rescans, sprite re-add and editor reload).
 
 ### B-063: Stage keeps showing the old file after an in-place save
 From: found by agent (B-052 wiring).

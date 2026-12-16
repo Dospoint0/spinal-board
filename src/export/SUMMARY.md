@@ -18,8 +18,9 @@ How it works: the editor lazy-loads `exportBrowserWallpaper`, which gathers the 
 
 ## Gotchas
 - The final packaged registry drives both the HTML's Spine script tags and the ZIP's runtimes and licenses: all versions for any Spine entry, only 4.1.56 for media-only compositing (PNG, GIF, video, Live2D), and none for an empty registry.
-- Validate a Spine variant's companion before adding it. Keep usable bytes and the packaged `companion` URL; report unreadable, oversized or invalid files without dropping the skeleton (B-041).
+- Validate a Spine variant's companion before adding it. Keep usable bytes and the packaged `companion` URL; report unreadable, oversized or invalid files without dropping the skeleton (B-041). The bytes are copied unchanged, so a companion `crop` (B-078) travels with them; per-sprite `spineEdits` crops travel in the scene.
 - The ZIP writer has no compression and no ZIP64; it keeps input Blobs and reads them in chunks for CRC-32.
+- Sprite snapshots are copied as saved, so bubble look and eye/lock fields (B-056) travel unchanged; the packaged runtime applies the look and ignores eye/lock, including the Overlays category flags (B-089), because it runs without `applyHidden`.
 
 ## Tests
-`tests/e2e/export.spec.js`, `bundled-export.spec.js`, `browser.spec.js`, `companion.spec.js`
+`tests/e2e/export.spec.js`, `bundled-export.spec.js`, `browser.spec.js`, `companion.spec.js`, `bubble-elements.spec.js` (bubble look in a package)

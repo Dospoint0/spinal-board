@@ -13,10 +13,13 @@
  *   visibleParts / boneOptions   what the Parts list and bone select currently show
  *   drag            primary-button drag between two page points
  *   showAsHost      re-show the opened asset with embedded-host options (B-052)
+ *   chooseStepAnimation   pick a step's animation in its combobox (B-084)
  *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls,
- *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes, Select parts
+ *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes and its bone
+ *     under the shape (B-083), Select parts
  *     click/box, Pan, wheel zoom), the animation-parts switch combined with the other filters, and
- *     the B-052 host contract (spineEdits/onSpineEdits, colour/onColour, onFileSaved after in-place save)
+ *     the B-052 host contract (spineEdits/onSpineEdits, colour/onColour, onFileSaved after in-place save),
+ *     B-056: no Speech bubble menu standalone; the bubble/onBubble host contract
  */
 import { test, expect } from "playwright/test";
 import { mkdir, copyFile, readFile } from "node:fs/promises";
@@ -52,6 +55,13 @@ async function copyHero40(testInfo) {
   await mkdir(dir, { recursive: true });
   for (const file of HERO40_FILES) await copyFile(resolve(HERO40, file), resolve(dir, file));
   return dir;
+}
+
+/** In: an action step's animation combobox locator and a name ("" = None).
+ *  Out: none; opens the picker and clicks that entry (B-084 replaced the native select). */
+async function chooseStepAnimation(combobox, name) {
+  await combobox.click();
+  await combobox.page().locator(`[data-viewer-action-animation-list]:visible [data-viewer-action-animation-option="${name}"]`).click();
 }
 
 /** In: page, files [{ name, path, type }].
@@ -111,7 +121,7 @@ test("the local viewer opens files without loading the editor or saving its stat
   expect(requests.some((path) => path.startsWith("/api/"))).toBe(false);
 });
 
-test("Open folder shows a Spine model and its animation select switches animations", async ({ page }, testInfo) => {
+test("Open folder shows a Spine model and its animation list switches animations", async ({ page }, testInfo) => {
   const { errors } = await openViewer(page);
   const dir = await copyHero40(testInfo);
   const chooser = page.waitForEvent("filechooser");
@@ -121,14 +131,14 @@ test("Open folder shows a Spine model and its animation select switches animatio
   expect(shown.characterId).toBe("hero40");
   expect(shown.animations.length).toBeGreaterThan(1);
   expect(await page.locator("[data-viewer-tool]").evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerTool)))
-    .toEqual(["animations", "parts", "hitboxes", "actions", "colour"]);
+    .toEqual(["animations", "parts", "hitboxes", "actions", "colour", "crop"]);
   expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
 
-  const select = page.locator("[data-viewer-animation]");
-  await expect(select).toBeVisible();
-  await expect(select).toHaveValue(shown.animation);
+  const list = page.locator("[data-viewer-animation]");
+  await expect(list).toBeVisible();
+  await expect(list.locator('[aria-selected="true"]')).toHaveText(shown.animation);
   const other = shown.animations.find((name) => name !== shown.animation);
-  await select.selectOption(other);
+  await list.locator(`[data-viewer-animation-option="${other}"]`).click();
   expect(await page.evaluate(() => window.__spinalViewer.inspect().animation)).toBe(other);
   expect(errors).toEqual([]);
 });
@@ -195,7 +205,6 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   expect((await inspection()).draft.parts.hidden).toContain(part);
 
   const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
-  const bone = await field("bone").inputValue();
   await field("kind").selectOption("rect");
   await field("name").fill("Drawn region");
   await field("draw").click();
@@ -206,6 +215,7 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await page.mouse.down();
   await page.mouse.move(x + 90, y + 110);
   await page.mouse.up();
+  const bone = await field("bone").inputValue(); // the bone of the part under the shape (B-083)
   const { id, shape } = (await inspection()).draft.hitboxes[0];
   expect((await inspection()).draft.hitboxes[0]).toMatchObject({ id, bone, name: "Drawn region", shape: { type: "polygon" } });
   const outline = page.locator(`[data-viewer-hitbox="${id}"]`);
@@ -218,7 +228,7 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   const action = (name) => page.locator(`[data-viewer-action-${name}]`);
   await expect(action("trigger")).toHaveValue(id);
   await action("add").click();
-  await action("animation").selectOption("jump");
+  await chooseStepAnimation(action("animation"), "jump");
   await action("speed").fill("10");
   await action("speed").press("Tab");
   await action("end-idle").selectOption("idle");
@@ -239,26 +249,29 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("steps").focus();
   await action("steps").press("Control+v");
   await expect(action("animation")).toHaveValue("jump");
-  await action("animation").selectOption("walk");
+  // Owner 2026-12-15: paste carries the action's Loop and End idle with its steps.
+  await expect(action("end-idle")).toHaveValue("idle");
+  await chooseStepAnimation(action("animation"), "walk");
   const { defaultAction, hitboxes } = (await inspection()).draft;
-  expect(defaultAction).toMatchObject({ endIdle: null, steps: [{ name: "walk" }] });
-  expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "jump" }] });
+  expect(defaultAction).toMatchObject({ loop: false, endIdle: "idle", steps: [{ animation: { name: "walk" } }] });
+  expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ animation: { name: "jump" } }] });
   await action("drag").click({ button: "right" });
   await action("apply-all").click();
-  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "walk" }] });
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ animation: { name: "walk" } }] });
   await action("add").click();
-  await action("step-type").nth(1).selectOption("bubble");
+  // B-069: a step holds any of animation, voice, bubble and parts; this one only a bubble.
+  await action("bubble").nth(1).selectOption("next");
+  await chooseStepAnimation(action("animation").nth(1), "");
   await action("drag").nth(1).press("ArrowUp");
-  expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
+  expect((await inspection()).draft.defaultAction.steps).toEqual([
+    { animation: null, voice: null, bubble: { line: "next" }, parts: null },
+    { animation: { name: "walk", repeat: 1, speed: 1 }, voice: null, bubble: null, parts: null },
+  ]);
 
-  // B-065: loop belongs to the action (set), stays with its trigger, and a looping Play gives way.
+  // B-065: loop belongs to the action (set), and a looping Play gives way to a stage click.
   await action("loop").check();
-  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: null });
+  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: "idle" });
   expect((await inspection()).draft.hitboxes[0].action.loop).toBe(false);
-  await action("drag").first().click({ button: "right" });
-  await action("apply-all").click();
-  expect((await inspection()).draft.defaultAction.loop).toBe(true);
-  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: false, endIdle: "idle" });
   const status = page.locator("[data-viewer-spine-status]");
   await action("play").click();
   await expect(status).toHaveText("Playing");
@@ -267,6 +280,12 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   const looping = await outline.boundingBox();
   await page.mouse.click(looping.x + looping.width / 2, looping.y + looping.height / 2);
   await expect(status).toHaveText("Played");
+  // Owner 2026-12-15: apply to all copies Loop and End idle with the steps.
+  await action("trigger").selectOption("");
+  await action("drag").first().click({ button: "right" });
+  await action("apply-all").click();
+  expect((await inspection()).draft.defaultAction.loop).toBe(true);
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: true, endIdle: "idle" });
   expect(errors).toEqual([]);
 });
 
@@ -314,11 +333,12 @@ test("Spine Parts and bone filters narrow their lists without changing drafts or
   await field("kind").selectOption("rect");
   await field("draw").click();
   const stage = await page.locator("[data-viewer-stage] canvas").boundingBox();
-  const x = stage.x + stage.width * 0.36;
-  const y = stage.y + stage.height * 0.36;
+  // Off the artwork, so the chosen bone is kept (on a part the part's bone wins, B-083).
+  const x = stage.x + 5;
+  const y = stage.y + 5;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + 90, y + 110);
+  await page.mouse.move(x + 30, y + 40);
   await page.mouse.up();
   await expect.poll(async () => (await inspection()).draft?.hitboxes[0]?.bone).toBe(chosen);
   // Refreshing the form after the draw keeps the filter; clearing it restores every bone.
@@ -487,7 +507,7 @@ test("pointer tools: Interact is the default and only Interact auditions a draft
 
   const action = (name) => page.locator(`[data-viewer-action-${name}]`);
   await action("add").click(); // default action: plays on visible artwork
-  await action("animation").selectOption("jump");
+  await chooseStepAnimation(action("animation"), "jump");
   await action("speed").fill("10");
   await action("speed").press("Tab");
   const status = page.locator("[data-viewer-spine-status]");
@@ -538,6 +558,46 @@ test("Draw hitboxes tool: the Draw button selects it, choosing it arms the form,
   expect(errors).toEqual([]);
 });
 
+test("B-083: a drawn hitbox takes the bone of the part under it; off the artwork the chosen bone stays", async ({ page }) => {
+  const { errors, canvas, tool, inspect } = await openSpine(page);
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  // Find a point on the head with Select parts (spineboy's head parts sit on the "head" bone).
+  await tool("select").click();
+  let head = null;
+  for (const fy of [0.3, 0.25, 0.35, 0.45, 0.2]) {
+    const point = [canvas.x + canvas.width * 0.5, canvas.y + canvas.height * fy];
+    await page.mouse.click(...point);
+    if (await field("bone").inputValue() === "head") { head = point; break; }
+  }
+  expect(head).toBeTruthy();
+  await page.keyboard.press("Escape");
+  const hitboxes = async () => (await inspect()).spine.draft?.hitboxes ?? [];
+
+  // Start point on the head: the Bone select and the saved hitbox use "head".
+  await field("bone").selectOption("root");
+  await field("kind").selectOption("rect");
+  await tool("hitboxes").click();
+  await drag(page, head, [head[0] + 20, head[1] + 20]);
+  await expect.poll(async () => (await hitboxes()).length).toBe(1);
+  expect((await hitboxes())[0].bone).toBe("head");
+  await expect(field("bone")).toHaveValue("head");
+
+  // The user can still choose another bone; a shape off the artwork keeps it.
+  await field("bone").selectOption("root");
+  await tool("hitboxes").click();
+  await drag(page, [canvas.x + 5, canvas.y + 5], [canvas.x + 25, canvas.y + 25]);
+  await expect.poll(async () => (await hitboxes()).length).toBe(2);
+  expect((await hitboxes())[1].bone).toBe("root");
+  await expect(field("bone")).toHaveValue("root");
+
+  // Start off the artwork, centre on the head: the centre decides.
+  await tool("hitboxes").click();
+  await drag(page, [canvas.x + 5, head[1] - 5], [2 * head[0] - canvas.x - 5, head[1] + 5]);
+  await expect.poll(async () => (await hitboxes()).length).toBe(3);
+  expect((await hitboxes())[2].bone).toBe("head");
+  expect(errors).toEqual([]);
+});
+
 test("Select parts: a click marks and scrolls to the topmost part and chooses its bone", async ({ page }) => {
   const { errors, canvas, tool } = await openSpine(page);
   await page.locator("[data-viewer-tools]").evaluate((node) => { node.style.maxHeight = "200px"; });
@@ -548,19 +608,30 @@ test("Select parts: a click marks and scrolls to the topmost part and chooses it
   await expect(marked).toHaveCount(0);
   await tool("select").click();
   const bones = await boneOptions(page);
-  const points = [[0.5, 0.45], [0.5, 0.7], [0.5, 0.3]];
-  const picked = [];
-  for (const [fx, fy] of points) {
+  // B-090: spineboy's idle animation moves the parts, so what a click picks depends on timing
+  // (badly so under load). Check invariants, not exact picks (like B-074).
+  const pick = async (fx, fy) => {
     await page.mouse.click(canvas.x + canvas.width * fx, canvas.y + canvas.height * fy);
     await expect(marked).toHaveCount(1);
     await expect(marked).toBeInViewport();
     const slot = await marked.locator("[data-viewer-spine-part]").getAttribute("data-viewer-spine-part");
-    picked.push([slot, await page.locator('[data-viewer-hitbox-control="bone"]').inputValue()]);
-  }
+    return [slot, await page.locator('[data-viewer-hitbox-control="bone"]').inputValue()];
+  };
+  const picked = [];
+  for (const [fx, fy] of [[0.5, 0.45], [0.5, 0.7], [0.5, 0.3]]) picked.push(await pick(fx, fy));
   expect(new Set(picked.map(([slot]) => slot)).size).toBeGreaterThan(1);
-  // spineboy's "mouth" slot sits on the "head" bone: the bone comes from the slot, not its name.
-  expect(picked).toContainEqual(["mouth", "head"]);
   for (const [, bone] of picked) expect(bones).toContain(bone);
+  // spineboy's face slots sit on the "head" bone: the bone comes from the slot, not its name.
+  // Search the head area until a click lands on one of them.
+  const FACE = ["mouth", "goggles", "eye"];
+  let face = picked.find(([slot]) => FACE.includes(slot));
+  for (const fy of [0.3, 0.25, 0.35, 0.2, 0.4, 0.28, 0.32]) {
+    if (face) break;
+    const result = await pick(0.5, fy);
+    if (FACE.includes(result[0])) face = result;
+  }
+  expect(face, `no face part picked; picks: ${JSON.stringify(picked)}`).toBeTruthy();
+  expect(face[1]).toBe("head");
   // A click on empty stage picks nothing and keeps the mark.
   await page.mouse.click(canvas.x + 5, canvas.y + 5);
   await expect(marked).toHaveCount(1);
@@ -593,7 +664,12 @@ test("Select parts: a box narrows the Parts list and the bone select; Escape and
   expect(await boneOptions(page)).toEqual(allBones);
 
   await drag(page, [cx - 15, cy - 15], [cx + 15, cy + 15]);
-  expect(await visibleParts(page)).toEqual(boxed);
+  await expect(box).toBeVisible();
+  // The box takes the parts under it at release; the idle animation moves them, so the
+  // second box can differ from the first (B-074). Check that it narrows again, not equality.
+  const reboxed = await visibleParts(page);
+  expect(reboxed.length).toBeGreaterThan(0);
+  expect(reboxed.length).toBeLessThan(allParts.length);
   await page.mouse.click(cx, cy); // inside the box: picks, keeps the box
   await expect(box).toBeVisible();
   await page.mouse.click(canvas.x + 5, canvas.y + 5); // elsewhere: clears
@@ -661,18 +737,18 @@ test("the animation-parts switch narrows both lists, follows the animation and c
   const allBones = await boneOptions(page);
   const used = page.locator("[data-viewer-animation-parts]");
   await expect(used).not.toBeChecked();
-  const select = page.locator("[data-viewer-animation]");
+  const choose = (name) => page.locator(`[data-viewer-animation-option="${name}"]`).click();
   const { animations } = await inspect();
   await used.check();
   const counts = {};
   for (const name of animations) {
-    await select.selectOption(name);
+    await choose(name);
     counts[name] = { parts: await visibleParts(page), bones: await boneOptions(page) };
   }
   const narrow = animations.find((name) => counts[name].parts.length < allParts.length);
   expect(narrow).toBeTruthy();
   expect(new Set(animations.map((name) => counts[name].parts.length)).size).toBeGreaterThan(1);
-  await select.selectOption(narrow);
+  await choose(narrow);
   expect(await visibleParts(page)).toEqual(counts[narrow].parts);
   expect(counts[narrow].bones.length).toBeLessThanOrEqual(allBones.length);
 
@@ -745,8 +821,8 @@ test("B-052 host contract: spineEdits seed the draft and onSpineEdits gets each 
   // Actions (the new hitbox is the selected trigger).
   const action = (name) => page.locator(`[data-viewer-action-${name}]`);
   await action("add").click();
-  await action("animation").selectOption("jump");
-  await expect.poll(async () => (await last()).hitboxes[0].action.steps.map(({ name }) => name)).toEqual(["jump"]);
+  await chooseStepAnimation(action("animation"), "jump");
+  await expect.poll(async () => (await last()).hitboxes[0].action.steps.map(({ animation }) => animation?.name)).toEqual(["jump"]);
   expect(await last()).toEqual((await inspect()).spine.draft);
 
   // A host that refuses keeps the sprite's edits: the preview draft is restored.
@@ -813,5 +889,47 @@ test("B-052 host contract: an in-place Spine save calls onFileSaved so the host 
   expect(await page.evaluate(() => window.__fileSaved)).toBe(1);
   // The saved draft stays in the preview (it now matches the file) and can be saved again.
   expect(await page.evaluate(async () => !!(await window.__spinalViewer.getSaveData()))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("B-056: the standalone viewer has no Speech bubble menu", async ({ page }) => {
+  const { errors } = await openSpine(page);
+  await expect(page.locator("[data-viewer-tool]").first()).toBeVisible();
+  await expect(page.locator('[data-viewer-tool="bubble"]')).toHaveCount(0);
+  await expect(page.locator("[data-viewer-bubble-shape]")).toHaveCount(0);
+  // Re-shown without host options (standalone), still none.
+  await showAsHost(page, () => ({}));
+  await expect(page.locator('[data-viewer-tool="bubble"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("B-056 host contract: bubble seeds the Speech bubble menu and onBubble gets each change", async ({ page }) => {
+  const { errors } = await openSpine(page);
+  await showAsHost(page, () => ({
+    bubble: { shape: "box", theme: "vn", lines: ["Seeded"], order: "cycle", size: "m", seconds: 0, place: null, bone: "" },
+    onBubble: async (bubble) => { (window.__bubbles ??= []).push(bubble); return bubble?.theme !== "pixel"; },
+  }));
+  const menu = page.locator('[data-viewer-tool="bubble"]');
+  await expect(menu).toBeVisible();
+  const control = (name) => menu.locator(`[data-viewer-bubble-${name}]`);
+  await expect(control("shape")).toHaveValue("box");
+  await expect(control("lines")).toHaveValue("Seeded");
+  expect(await page.evaluate(() => window.__bubbles ?? [])).toEqual([]); // opening is not a change
+
+  await control("lines").fill("One\nTwo");
+  await expect.poll(() => page.evaluate(() => window.__bubbles.at(-1)?.lines)).toEqual(["One", "Two"]);
+  // Preview shows the next line on the configurer's own preview.
+  await control("preview").click();
+  await expect(page.locator("[data-viewer-stage] .sb-bubble:not(.sb-out) .sb-text")).toHaveText("One");
+  // Spine bones are offered as anchors.
+  expect(await control("bone").locator("option").count()).toBeGreaterThan(1);
+
+  // Refused by the host: the menu shows the previous settings again.
+  await control("theme").selectOption("pixel");
+  await expect(control("theme")).toHaveValue("vn");
+  // "No bubble" hands null to the host and hides the options.
+  await control("shape").selectOption("");
+  await expect.poll(() => page.evaluate(() => window.__bubbles.at(-1))).toBeNull();
+  await expect(control("theme")).toBeHidden();
   expect(errors).toEqual([]);
 });

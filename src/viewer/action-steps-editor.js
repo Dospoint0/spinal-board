@@ -2,7 +2,7 @@
  * action-steps-editor.js: edit one companion v2 action at a time. PLACEHOLDER: not designed.
  *
  * INDEX
- *   createActionStepsEditor  mount the action editor and its private steps clipboard
+ *   createActionStepsEditor  mount the action editor and its private action clipboard
  *     show                   replace the active target without clearing the clipboard
  *     renderRows             rebuild rows after structural changes
  *     publish                commit a detached action snapshot to the coordinator
@@ -13,26 +13,30 @@
  *     dropIndex              find the intended row or reject the drop
  *     openMenu / closeMenu   show step commands and dismiss without a right-up race
  *     handleShortcut         handle local copy/paste only outside native editing
- *     runCommand             copy, paste or apply detached steps
+ *     runCommand             copy, paste or apply a detached action (steps, Loop, End idle)
  *   modelNames               select only names valid in a companion
  *   nativeEditing            detect text selection or a native form editor
  *
  * NOTES
- *   The coordinator owns targets, persistence and playback. Apply to all publishes
- *   only source steps; the coordinator clones them per destination and keeps each
- *   loop and endIdle. The action-level Loop checkbox sits beside End idle (B-065).
+ *   The coordinator owns targets, persistence and playback. Copy/paste and Apply to
+ *   all carry the whole action: steps, loop and endIdle (owner 2026-12-15); the
+ *   coordinator clones it per destination. The Loop checkbox sits beside End idle (B-065).
+ *   Steps are combined { animation, voice, bubble, parts } (B-069); LEGACY one-type steps are
+ *   converted on show, so every published action holds combined steps only.
  */
 
-import { COMPANION_LIMITS as LIMITS } from "../runtime/companion-format.js";
-import { actionButton, actionSelect, createActionStepRow, defaultActionStep, labelField } from "./action-step-row.js";
+import { COMPANION_LIMITS as LIMITS, stepContent } from "../runtime/companion-format.js";
+import { actionButton, actionSelect, labelField } from "./action-field-controls.js";
+import { createActionStepRow, newActionStep } from "./action-step-row.js";
 
 /**
- * In:   { onChange(nextAction), onPlay(), onApplyToAll(steps) }.
- * Out:  { element, show({ action, animations, parts, enabled }), closeMenu }; starts disabled.
- * Why:  one mounted draft editor can switch triggers while keeping its steps clipboard.
+ * In:   { onChange(nextAction), onPlay(), onApplyToAll(action), onAudition(name|null) (B-084: preview
+ *       a step's hovered animation; null returns the preview) } (action: { loop, steps, endIdle }).
+ * Out:  { element, show({ action, animations, parts, clips, enabled }), closeMenu }; starts disabled.
+ * Why:  one mounted draft editor can switch triggers while keeping its action clipboard.
  * Side effects: native DOM events call the host with snapshots, never the editor's data.
  */
-export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
+export function createActionStepsEditor({ onChange, onPlay, onApplyToAll, onAudition = () => {} }) {
   let current = { loop: false, steps: [], endIdle: null };
   let names = { animations: [], parts: [] };
   let copied = null;
@@ -74,16 +78,19 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
   paste.addEventListener("click", () => runCommand("paste"));
   apply.addEventListener("click", () => runCommand("apply"));
 
-  /** In: normalized Action or null, model animation and slot name arrays, and enabled flag.
+  /** In: normalized Action or null, model animation and slot name arrays, the scene's voice clip
+   *    names (empty when the host has none), and enabled flag.
    *  Out: replaces the current target and its controls (steps, Loop, End idle); does not publish
-   *    or clear copied steps.
-   *  Why: target switches must not write drafts or share arrays from the source action. */
-  function show({ action, animations = [], parts = [], enabled: active = true }) {
+   *    or clear copied steps. LEGACY one-type steps are shown as the combined steps they mean.
+   *  Why: target switches must not write drafts or share arrays from the source action; B-069:
+   *    the editor only ever writes combined steps. */
+  function show({ action, animations = [], parts = [], clips = [], enabled: active = true }) {
     closeMenu();
     enabled = Boolean(active);
     controls.disabled = !enabled;
-    current = structuredClone(action ?? { loop: false, steps: [], endIdle: null });
-    names = { animations: modelNames(animations), parts: modelNames(parts) };
+    const source = action ?? { loop: false, steps: [], endIdle: null };
+    current = structuredClone({ ...source, steps: source.steps.map(stepContent) });
+    names = { animations: modelNames(animations), parts: modelNames(parts), clips: modelNames(clips) };
     const select = actionSelect("viewerActionEndIdle", names.animations, current.endIdle === null ? [] : [current.endIdle], {
       emptyLabel: "None",
     });
@@ -119,6 +126,7 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
         onDragStart: (event) => startDrag(event, row, index),
         onDragEnd: endDrag,
         onMove: (offset) => { if (row.parentNode === list) moveStep(index, index + offset, true); },
+        onAudition,
       });
       return row;
     }));
@@ -135,12 +143,12 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
     onChange(structuredClone(current));
   }
 
-  /** In: Add button click. Out: one appended animation or bubble step if within limits.
+  /** In: Add button click. Out: one appended combined step (first animation, else the next
+   *    bubble line) if within limits.
    *  Why: even the initial step must already be valid on disk. */
   function addStep() {
     if (!enabled || current.steps.length >= LIMITS.maxSteps) return;
-    const step = defaultActionStep("animation", names) ?? defaultActionStep("bubble", names);
-    publish({ ...current, steps: [...current.steps, step] }, true);
+    publish({ ...current, steps: [...current.steps, newActionStep(names)] }, true);
   }
 
   /** In: source and final row indices, optional keyboard-focus restoration.
@@ -244,13 +252,18 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
   }
 
   /** In: copy, paste or apply command. Out: clipboard update, edited action or host request.
-   *  Why: loop and endIdle belong to their trigger and must not travel with copied/replaced steps. */
+   *  Why: owner 2026-12-15: an action's Loop and End idle travel with its steps when copied,
+   *    pasted or applied to all, so the destination plays the same set. */
   function runCommand(command) {
     if (!enabled) return;
     closeMenu(true);
-    if (command === "copy") copied = structuredClone(current.steps);
-    else if (command === "paste" && copied !== null) publish({ ...current, steps: structuredClone(copied) }, true);
-    else if (command === "apply") onApplyToAll(structuredClone(current.steps));
+    const action = () => ({ loop: current.loop, steps: structuredClone(current.steps), endIdle: current.endIdle });
+    if (command === "copy") copied = action();
+    else if (command === "paste" && copied !== null) {
+      show({ action: copied, ...names, enabled }); // redraws Loop and End idle too
+      onChange(structuredClone(current));
+    }
+    else if (command === "apply") onApplyToAll(action());
   }
 
   return { element, show, closeMenu };

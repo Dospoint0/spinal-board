@@ -27,7 +27,7 @@ How it works: `main.js` calls `createChrome(deps)` last, because it calls into m
 - A popover's toggle button must stop its click's propagation, or the document click closes the popover it just opened.
 - B-045: the sound toggle's label is a fixed ♪ (U+266A) in the markup, which only Press Start 2P (`--font-head`) has, so `.sfx-toggle` uses that font; on/off is `aria-pressed` only, the name is `aria-label="Sound effects"`.
 - `restorePanelState` must run after `guideTools.restoreGuides` and before `guideTools.initPerspectiveTool` (boot order).
-- B-067: the overflow menu moves the existing controls (never clones), so ids, listeners and Theme/Sound state stay; it refits from a ResizeObserver on the bar and each control (window resize, layout switch, label changes) on the next frame. Compact layouts keep their scrolling bar (no menu). `PLACEHOLDER: not designed`: trigger label/look and menu layout.
+- B-067: the overflow menu moves the existing controls (never clones), so ids, listeners and Theme/Sound state stay; it refits from a ResizeObserver on the bar and each control (window resize, layout switch, label changes) on the next frame. Compact layouts keep their scrolling bar (no menu). `Design (owner 2026-12-16: the former placeholder is final)`: trigger label/look and menu layout.
 - Layout media queries must match the `@media` blocks at the end of `style.css`.
 - Entering preview leaves edit mode and bubble placement first; leaving it redraws overlays. `setPreview` calls `viewZoom.applyView()` after toggling `body.preview`: preview shows 100%, leaving it restores the zoom.
 

@@ -7,7 +7,7 @@
  *   handleSpriteKey    act on one keydown for the active sprite (locked: no nudge or resize)
  */
 
-/** In: ctx (stage context: scene, getPerspective, getActiveSprite); parts (filled by
+/** In: ctx (stage context: scene, getPerspective, getActiveSprite, bubbleSelection); parts (filled by
  *   stage.js; pinSprite, canvasSize, scaleActiveSprite, updateEditOverlays read at call time).
  * Out: { handleSpriteKey }
  * Why: main.js's onKeyDown keeps the global guards and shortcut order and hands the
@@ -20,8 +20,10 @@ export function createSpriteKeys(ctx, parts) {
    * Out: no return value; deletes, nudges (Shift: 10 px) or resizes the active sprite.
    * Why: stage keys act on the active sprite and obey perspective sizing when active.
    *   A locked sprite (scene.isSpriteLocked: own, layer or category lock) takes no nudge or
-   *   resize (the key is still consumed); Delete still acts. */
+   *   resize (the key is still consumed); Delete still acts. While its bubble is selected
+   *   (B-056) the sprite takes no key at all, so Delete never removes it by surprise. */
   function handleSpriteKey(ev) {
+    if (ctx.bubbleSelection.selectedId() !== null) return;
     const sprite = getActiveSprite();
     if (ev.key === "Delete" || ev.key === "Backspace") {
       ev.preventDefault();

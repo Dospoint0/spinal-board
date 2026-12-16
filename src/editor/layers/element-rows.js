@@ -57,11 +57,12 @@ export function elementsKey(scene, charactersById, category = null) {
   ]);
 }
 
-/** In: sprite record, deps { scene, charactersById, openConfigurer(spriteId, trigger) }.
+/** In: sprite record, deps { scene, charactersById, openConfigurer(spriteId, trigger),
+ *   selectSprite(spriteId) (selects the sprite itself, dropping a selected bubble) }.
  * Out: the row element (`.layer-item.element-item`, `data-sprite-id`, `data-layer-id`).
  * Why: one place builds an element row; buttons read the sprite's current
  *   flags at click time; Edit opens the asset without selecting the sprite. */
-export function elementRow(sprite, { scene, charactersById, openConfigurer }) {
+export function elementRow(sprite, { scene, charactersById, openConfigurer, selectSprite }) {
   const row = document.createElement("div");
   row.className = "layer-item element-item";
   row.dataset.spriteId = sprite.id;
@@ -72,7 +73,7 @@ export function elementRow(sprite, { scene, charactersById, openConfigurer }) {
 
   // PLACEHOLDER: not designed: titles and glyphs below.
   const name = rowButton("element-name", elementName(sprite, charactersById), "Select");
-  name.addEventListener("click", () => scene.activateSprite(sprite.id));
+  name.addEventListener("click", () => selectSprite(sprite.id));
 
   const eye = rowButton("element-eye", "👁", "Hide");
   eye.addEventListener("click", () => {
@@ -96,7 +97,7 @@ export function elementRow(sprite, { scene, charactersById, openConfigurer }) {
   return row;
 }
 
-/** In: row (from elementRow), sprite record, activeId (string or null).
+/** In: row (from elementRow), sprite record, activeId (string or null; null while a bubble is selected).
  * Out: no return value; sets the eye/lock `aria-pressed` and the row's `aria-current`.
  * Why: flags and selection change often; updating in place keeps focus on the clicked button. */
 export function syncElementRow(row, sprite, activeId) {

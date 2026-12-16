@@ -1,14 +1,16 @@
 /**
  * asset-configurer-target.js: resolve the source asset behind a scene sprite and
- * keep the configurer's edits on that one sprite (B-052).
+ * keep the configurer's edits (PNG, Spine, tint, speech bubble) on that one sprite (B-052, B-056).
  *
  * INDEX
- *   createConfigurerTarget       create a resolver for the editor session
- *     resolveConfigurerTarget    read the current character, variant, animation and the sprite's edits
+ *   createConfigurerTarget       create a resolver (and playback notifier) for the editor session
+ *     resolveConfigurerTarget    read the current character, variant, animation, the sprite's edits,
+ *                                the scene's voice-clip names (B-069 e) and the Playback hooks (B-085)
  *     isSameTarget               internal: whether a captured sprite still shows the captured asset
  *     applyPngEdits              publish PNG edits to the originating sprite
  *     applySpineEdits            publish a Spine companion edit to the originating sprite
  *     applyColour                set the originating sprite's tint
+ *     applyBubble                set the originating sprite's speech-bubble content (B-056)
  *     clearFileEdits             drop the sprite's PNG / Spine edits once baked into the source file;
  *                                loaded sprites of that file switch to it (B-063)
  *     restoreFileEdits           undo of an in-place save: sprites switch back to the old file, the sprite gets its edits back
@@ -19,16 +21,20 @@
  *   saving to the file or a ZIP stays optional. The draftKey stays per asset + variant, so
  *   the source-file save baseline is shared by every sprite of that asset; the sprite's
  *   own values (seeded through the callbacks) replace the retained draft on every open.
+ *   B-085: the Playback menu hooks come from asset-configurer-playback.js.
  */
+import { createConfigurerPlayback } from "./asset-configurer-playback.js";
 
 const HEX_COLOUR = /^#[0-9a-f]{6}$/i;
 
-/** In: the owning SceneController; onSpriteChanged(sprite) (optional; called after a tint
- *   change, which the runtime does not announce).
- * Out: resolveConfigurerTarget(spriteId).
+/** In: the owning SceneController; onSpriteChanged(sprite) (optional; called after a tint,
+ *   bubble or playback change, which the runtime does not announce).
+ * Out: { resolveConfigurerTarget(spriteId), notifyPlaybackChanged(sprite) } (the latter: the
+ *   inspector changed a sprite's playback settings; an open Playback menu re-reads them, B-085).
  * Why: the preview gets only asset data; writes can only target the captured sprite. */
 export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {}) {
   const { sprites, charactersById } = scene;
+  const playback = createConfigurerPlayback(scene, { onSpriteChanged });
   const assetKeys = new WeakMap();
   const saveHistory = new WeakMap(); // sprite -> pre-save states, newest last (B-064)
   let nextAssetKey = 0;
@@ -36,7 +42,10 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
   /** In: a scene sprite ID.
    * Out: { character, options } for the shared configurer, or null.
    * Why: layers can target an unselected sprite; newly mounted libraries can
-   *   have the same IDs/paths but must not inherit another source's drafts. */
+   *   have the same IDs/paths but must not inherit another source's drafts.
+   *   `voiceClips` lists the scene's uploaded voice clips (B-069 e) for action steps.
+   *   `playback` (Spine/Live2D only, B-085) edits the sprite's own playback settings while it
+   *   still shows the same asset variant. */
   function resolveConfigurerTarget(spriteId) {
     const sprite = sprites.get(spriteId);
     if (!sprite) return null;
@@ -61,8 +70,16 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
         onSpineEdits: (companion) => applySpineEdits(sprite, character, companion),
         colour: sprite.tint ?? null,
         onColour: (hex) => applyColour(sprite, character, hex),
+        bubble: sprite.bubble ? structuredClone(sprite.bubble) : null,
+        onBubble: (bubble) => applyBubble(sprite, character, bubble),
+        // B-069 (e): the scene's uploaded voice clips, offered as an action step's Clip.
+        // Guarded: scene.voiceClipNames is a runtime addition that may not exist yet.
+        voiceClips: typeof scene.voiceClipNames === "function" ? scene.voiceClipNames() : [],
         onFileSaved: () => clearFileEdits(sprite, character),
         onFileUndone: () => restoreFileEdits(sprite, character),
+        ...((sprite.kind === "spine" || sprite.kind === "live2d") && {
+          playback: playback.hooksFor(sprite, () => isSameTarget(sprite, character) && sprite.variant === variantId),
+        }),
       },
     };
   }
@@ -102,6 +119,18 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
     sprite.tint = hex.toLowerCase();
     scene.applySpriteColor(sprite);
     scene.persistStage();
+    onSpriteChanged(sprite);
+    return true;
+  }
+
+  /** In: captured sprite, source entry, bubble settings from the configurer (or null to remove).
+   * Out: promise of true when the same target took the settings.
+   * Why: B-056: bubble content is edited in the configurer, but the on-stage placement stays
+   *   the editor's (inspector "Position on stage"), so the sprite's current `place` is kept.
+   *   Same public path as the old inspector section (setSpriteBubble persists the stage). */
+  async function applyBubble(sprite, character, bubble) {
+    if (!isSameTarget(sprite, character)) return false;
+    scene.setSpriteBubble(sprite.id, bubble ? { ...bubble, place: sprite.bubble?.place ?? null } : null);
     onSpriteChanged(sprite);
     return true;
   }
@@ -152,5 +181,5 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
     return stack;
   }
 
-  return resolveConfigurerTarget;
+  return { resolveConfigurerTarget, notifyPlaybackChanged: playback.notifyPlaybackChanged };
 }

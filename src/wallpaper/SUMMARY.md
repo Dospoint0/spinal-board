@@ -14,10 +14,10 @@ How it works: both entries use `wallpaper-core` to create the canvas and a `Scen
 | `wallpaper-core.js` | Shared boot helpers for both entries |
 
 ## Depends on
-`src/runtime/` (public `SceneController` only: `applyState`, `spriteForPress`, `pressSprite`, `releaseSprite`, `relayout`; test probe `window.__lwpg.stage` uses `renderOnce`, `canvasPixels`, `spriteDrawOrder`), `src/library/` (live entry only).
+`src/runtime/` (public `SceneController` only: `applyState`, `spriteForPress`, `pressSprite`, `releaseSprite`, `relayout`; test probe `window.__lwpg.stage` uses `renderOnce`, `canvasPixels`, `spriteDrawOrder`, `bubbleBox`), `src/library/` (live entry only).
 
 ## Gotchas
 - `export-wallpaper.js` must not import the manifest, storage or URL-override code; exports must stay self-contained.
 
 ## Tests
-`tests/e2e/export.spec.js`, `bundled-export.spec.js`, `degradation.spec.js`, `click-actions.spec.js` (live page and export clicks)
+`tests/e2e/export.spec.js`, `bundled-export.spec.js`, `degradation.spec.js`, `click-actions.spec.js` (live page and export clicks), `bubble-elements.spec.js` (bubble look in a package)

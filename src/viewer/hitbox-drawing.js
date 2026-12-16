@@ -9,10 +9,10 @@
  */
 
 /** In: { overlay, pointerTools, session() -> active session or null, ready(), refresh(opts),
- *   update(mutate, opts), requestDraw() } from spine-authoring.js.
+ *   update(mutate, opts), requestDraw(), chooseBone(name) } from spine-authoring.js.
  * Out: { begin, cancel, commit, toolChanged }.
  * Why: drawing state and tool switching are one concern, separate from companion editing. */
-export function createHitboxDrawing({ overlay, pointerTools, session, ready, refresh, update, requestDraw }) {
+export function createHitboxDrawing({ overlay, pointerTools, session, ready, refresh, update, requestDraw, chooseBone }) {
   let hitboxSeq = 0;
   let returnTool = null;
 
@@ -60,7 +60,8 @@ export function createHitboxDrawing({ overlay, pointerTools, session, ready, ref
   }
 
   /** In: completed drawing tool and saved polygon/stroke, or null.
-   * Out: adds and selects the new hitbox if validation accepts it.
+   * Out: adds and selects the new hitbox if validation accepts it; the Bone select shows the
+   *   bone it was saved on (the overlay may have picked the part's bone, B-083).
    * Why: each drawn hitbox follows its bone and owns its own action. */
   function commit(tool, shape) {
     const active = session();
@@ -72,6 +73,7 @@ export function createHitboxDrawing({ overlay, pointerTools, session, ready, ref
       let id;
       do id = `hitbox-${++hitboxSeq}`; while (ids.has(id));
       active.selectedId = id;
+      chooseBone(tool.bone);
       update((file) => file.hitboxes.push({ id, name: tool.name, bone: tool.bone, shape,
         action: { loop: false, steps: [], endIdle: null } }));
     }

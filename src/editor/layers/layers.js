@@ -20,11 +20,12 @@ import { createPanels } from "./panels.js";
  *     scene: SceneController; getActiveSprite(): the active sprite or null;
  *     charactersById: Map id -> library entry (element names);
  *     openConfigurer(spriteId, trigger): opens an element's asset configurer and remembers the edit button;
+ *     bubbleSelection: { selectedId(), select(spriteId), clear() } (../bubble-selection/; bubble rows, B-056);
  *     elements: { layerSelect, layersPanel, layersBtn, layersList, layersNewName, layersAddBtn } }
  * Out: { populateLayerSelect, rebuildLayersPanel, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
 export function createLayers(deps) {
-  const { scene, getActiveSprite, charactersById, openConfigurer } = deps;
+  const { scene, getActiveSprite, charactersById, openConfigurer, bubbleSelection } = deps;
   const { layerSelect, layersPanel, layersBtn, layersList, layersNewName, layersAddBtn } = deps.elements;
 
   /** In: none (reads scene.layers).
@@ -43,7 +44,7 @@ export function createLayers(deps) {
   const panels = createPanels({ scene, swipeArea: layersList, onChange: () => rebuildLayersPanel() });
   layersList.before(panels.node); // PLACEHOLDER: not designed: indicators sit above the list
   const layersListView = createLayersList({
-    scene, charactersById, openConfigurer, layersList, getCategory: panels.category,
+    scene, charactersById, openConfigurer, layersList, getCategory: panels.category, bubbleSelection,
   });
 
   /** In: none.

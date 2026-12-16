@@ -109,10 +109,12 @@
           <button type="button" id="mode-background" aria-pressed="false">Background</button>
         </div>
 
-        <!-- Background mode of the appearance panel (also shown when nothing is selected). -->
+        <!-- Background mode of the appearance panel (also shown when nothing is selected).
+             PLACEHOLDER: not designed. Right-panel sections are native <details> (open by
+             default, collapse state view-only, B-056); the heading is the <summary>. -->
         <div id="background-panel" class="panel-content background-panel">
-          <section class="panel-section">
-            <h3>Background</h3>
+          <details class="panel-section" open>
+            <summary><h3>Background</h3></summary>
             <label class="field">
               <span>Background</span>
               <select id="background-select">
@@ -132,11 +134,11 @@
               <span>Vol</span>
               <input type="range" id="audio-volume" min="0" max="100" value="100" title="Global audio volume" />
             </label>
-          </section>
+          </details>
           <!-- PLACEHOLDER: not designed. Backdrop image adjustments (B-033b); shown for
                image backdrops only. In edit mode the backdrop can also be dragged on the stage. -->
-          <section class="panel-section" id="backdrop-adjust-section" hidden>
-            <h3>Backdrop image</h3>
+          <details class="panel-section" id="backdrop-adjust-section" hidden open>
+            <summary><h3>Backdrop image</h3></summary>
             <label class="field">
               <span>Tint</span>
               <input type="color" id="bg-tint-color" value="#ffffff" title="Backdrop tint colour" />
@@ -181,15 +183,16 @@
               <input type="range" id="bg-rotation-range" min="-180" max="180" step="1" value="0" title="Backdrop rotation (degrees)" />
               <output id="bg-rotation-value">0°</output>
             </label>
-          </section>
+          </details>
         </div>
 
         <div id="panel-empty" class="panel-empty">Select an item to begin editing</div>
 
+        <!-- PLACEHOLDER: not designed. Collapsible sections as in the background panel (B-056). -->
         <div id="panel-content" class="panel-content hidden">
           <!-- Quick edit (D2): scale, tint, opacity, blend mode, rotation. -->
-          <section class="panel-section" id="quick-edit-section">
-            <h3>Quick edit</h3>
+          <details class="panel-section" id="quick-edit-section" open>
+            <summary><h3>Quick edit</h3></summary>
             <div class="field slider-field">
               <label for="scale-range">Scale</label>
               <input type="range" id="scale-range" min="0.1" max="10" step="0.01" value="1" title="Scale the sprite (0.1–10×)" />
@@ -222,10 +225,10 @@
             </div>
             <!-- PLACEHOLDER: not designed. Selected asset configurer entry (B-008/B-010). -->
             <button id="asset-configurer-btn" type="button" aria-haspopup="dialog" aria-controls="asset-configurer-dialog">Configure asset</button>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3>Element</h3>
+          <details class="panel-section" open>
+            <summary><h3>Element</h3></summary>
             <label class="field">
               <span>Character</span>
               <button id="character-btn" type="button" class="picker-button" title="Change this element's character">
@@ -233,10 +236,10 @@
                 <span class="caret">▾</span>
               </button>
             </label>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3>Animation</h3>
+          <details class="panel-section" open>
+            <summary><h3>Animation</h3></summary>
             <label class="field">
               <span>Variant</span>
               <select id="variant-select"></select>
@@ -261,68 +264,10 @@
                 <select id="speed-select"></select>
               </label>
             </div>
-          </section>
+          </details>
 
-          <section class="panel-section" id="bubble-section">
-            <h3>Speech bubble</h3>
-            <label class="field">
-              <span>On click</span>
-              <select id="bubble-shape" title="Show a speech bubble when this element is clicked">
-                <option value="">No bubble</option>
-              </select>
-            </label>
-            <div id="bubble-options" class="bubble-options hidden">
-              <label class="field">
-                <span>Look</span>
-                <select id="bubble-theme" title="Comic, visual-novel or pixel-art styling"></select>
-              </label>
-              <label class="field bubble-lines-field">
-                <span>Lines</span>
-                <textarea id="bubble-lines" rows="3" maxlength="6000" placeholder="One line per click" title="Each line is shown on its own click"></textarea>
-              </label>
-              <div class="field-row">
-                <label class="field">
-                  <span>Order</span>
-                  <select id="bubble-order" title="Show lines in turn or at random">
-                    <option value="cycle">In turn</option>
-                    <option value="random">Random</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span>Size</span>
-                  <select id="bubble-size"></select>
-                </label>
-              </div>
-              <div class="field-row">
-                <label class="field">
-                  <span>Show for</span>
-                  <select id="bubble-seconds" title="How long the bubble stays up">
-                    <option value="0">Auto</option>
-                    <option value="2">2 s</option>
-                    <option value="3">3 s</option>
-                    <option value="5">5 s</option>
-                    <option value="8">8 s</option>
-                    <option value="12">12 s</option>
-                  </select>
-                </label>
-                <button id="bubble-preview" type="button" title="Show the next line now">▶ Preview</button>
-              </div>
-              <div class="field-row">
-                <button id="bubble-place" type="button" aria-pressed="false" title="Drag the bubble on the stage, and the pink dot to point its tail">Position on stage</button>
-                <button id="bubble-place-reset" type="button" title="Go back to automatic placement above the head">Auto position</button>
-              </div>
-              <label class="field" id="bubble-bone-field">
-                <span>Moves with</span>
-                <select id="bubble-bone" title="Spine only: the bubble also follows this bone while the character animates">
-                  <option value="">Element</option>
-                </select>
-              </label>
-              <div id="bubble-place-hint" class="panel-hint hidden">Drag the bubble to move it and the pink dot to the mouth. Its position is saved relative to the element, so it moves, scales and mirrors with it.</div>
-            </div>
-          </section>
-
-          <section class="panel-section">
-            <h3>Transform</h3>
+          <details class="panel-section" open>
+            <summary><h3>Transform</h3></summary>
             <label class="field checkbox-field">
               <input type="checkbox" id="mirror-check" title="Mirror the sprite horizontally" />
               <span>Mirror</span>
@@ -347,18 +292,18 @@
               <input type="range" id="color-b-range" min="0" max="200" step="1" value="100" title="Blue channel multiplier of the sprite (0–200%)" />
               <output id="color-b-value">100%</output>
             </label>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3>Layer</h3>
+          <details class="panel-section" open>
+            <summary><h3>Layer</h3></summary>
             <label class="field">
               <span>Layer</span>
               <select id="layer-select" title="Layer the active sprite belongs to"></select>
             </label>
-          </section>
+          </details>
 
-          <section class="panel-section">
-            <h3 id="audio-title">Audio</h3>
+          <details class="panel-section" open>
+            <summary><h3 id="audio-title">Audio</h3></summary>
             <div class="audio-actions">
               <button type="button" id="audio-add-btn" title="Upload a custom audio file for this element — stored next to the asset with the asset's name">Add audio…</button>
               <input type="file" id="audio-upload" accept="audio/*,.wav,.mp3,.ogg,.m4a" hidden />
@@ -397,12 +342,12 @@
               <input type="checkbox" id="audio-mute" />
               <span>Mute this element</span>
             </label>
-          </section>
+          </details>
 
           <!-- PLACEHOLDER: not designed. Scene look (B-034b–B-037): per-sprite effects
                that fit the sprite into the scene. -->
-          <section class="panel-section" id="scene-look-section">
-            <h3>Scene look</h3>
+          <details class="panel-section" id="scene-look-section" open>
+            <summary><h3>Scene look</h3></summary>
             <button type="button" id="look-auto-match" title="Set tint and light from the backdrop around this sprite (one time; adjust afterwards)">Auto-match colour</button>
             <label class="field">
               <span>Light</span>
@@ -453,7 +398,54 @@
                 <output id="look-shadow-direction-value">0°</output>
               </label>
             </div>
-          </section>
+          </details>
+        </div>
+
+        <!-- Bubble panel (B-056): shown while a speech-bubble element is selected
+             (src/editor/panel-modes/). The bubble's content is edited in the asset
+             configurer's Speech bubble menu. PLACEHOLDER: not designed: section names,
+             the Visible / Locked / Size / Colour / Theme colour / Opacity labels and titles. -->
+        <div id="bubble-panel" class="panel-content hidden">
+          <details class="panel-section" id="bubble-section" open>
+            <summary><h3>Speech bubble</h3></summary>
+            <div class="bubble-options">
+              <div class="field-row">
+                <label class="field checkbox-field">
+                  <input type="checkbox" id="bubble-visible" title="Show or hide this bubble in the editor" />
+                  <span>Visible</span>
+                </label>
+                <label class="field checkbox-field">
+                  <input type="checkbox" id="bubble-locked" title="Lock this bubble against moves on the stage" />
+                  <span>Locked</span>
+                </label>
+              </div>
+              <div class="field-row">
+                <button id="bubble-place" type="button" aria-pressed="false" title="Drag the bubble on the stage, and the pink dot to point its tail">Position on stage</button>
+                <button id="bubble-place-reset" type="button" title="Go back to automatic placement above the head">Auto position</button>
+              </div>
+              <div id="bubble-place-hint" class="panel-hint hidden">Drag the bubble to move it and the pink dot to the mouth. Its position is saved relative to the element, so it moves, scales and mirrors with it.</div>
+            </div>
+          </details>
+          <details class="panel-section" id="bubble-look-section" open>
+            <summary><h3>Bubble look</h3></summary>
+            <div class="field slider-field">
+              <label for="bubble-scale-range">Size</label>
+              <input type="range" id="bubble-scale-range" min="0.25" max="4" step="0.01" value="1" title="Bubble size (×)" />
+              <input type="number" id="bubble-scale-number" aria-label="Size" min="0.25" max="4" step="0.01" value="1.00" />
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>Colour</span>
+                <input type="color" id="bubble-colour" value="#ffffff" title="Bubble fill colour" />
+              </label>
+              <button id="bubble-colour-reset" type="button" title="Use the theme's fill colour">Theme colour</button>
+            </div>
+            <label class="field slider-field">
+              <span>Opacity</span>
+              <input type="range" id="bubble-opacity-range" min="0" max="100" value="100" title="Bubble transparency" />
+              <output id="bubble-opacity-value">100%</output>
+            </label>
+          </details>
         </div>
 
         <!-- Layers list docked below the properties (B-039). -->

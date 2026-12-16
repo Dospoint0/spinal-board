@@ -15,15 +15,21 @@
  *   normaliseViewOnly        { layerId } / { category } target, or null
  *   effectiveHidden          sprite own / layer / category / view-only hidden
  *   effectiveLocked          sprite own / layer / category locked
+ *   effectiveBubbleHidden    bubble own / Overlays / its sprite's own groups / view-only (B-089)
+ *   effectiveBubbleLocked    bubble own / Overlays locked (B-089)
+ *   _ownGroupsHidden         internal: sprite own / layer / category hidden, without view-only
  *
  * NOTES
- *   "overlays" (speech bubbles, drawings) has no sprite kind yet, so no sprite
- *   maps there today; its flags are still stored so the editor can show them.
+ *   "overlays" (speech bubbles, drawings) has no sprite kind, so no sprite maps
+ *   there. Speech bubbles belong to it (B-089): Overlays hidden/locked/only act
+ *   on bubbles, while a bubble still hides with its sprite's own eye, layer and
+ *   category. Under a view-only target a bubble is inside when its sprite's
+ *   layer is the target layer, or when the target is the Overlays category.
  *   Effective hidden is only evaluated when flags change: the scene folds it
  *   into `model.hidden`, so the per-frame draw check stays one boolean.
  */
 
-/** Category ids (B-060): media = image/gif/video, models = spine/live2d, overlays = none yet. */
+/** Category ids (B-060): media = image/gif/video, models = spine/live2d, overlays = speech bubbles (B-089). */
 export const SPRITE_CATEGORIES = Object.freeze(["media", "models", "overlays"]);
 
 const MEDIA_KINDS = new Set(["image", "gif", "video"]);
@@ -84,11 +90,34 @@ export function normaliseViewOnly(target, layers) {
  * Out: true if the sprite or any group it belongs to is hidden, or it is outside viewOnly.
  * Why: one rule for drawing, hit-testing and the editor (B-059/B-060). */
 export function effectiveHidden(sprite, layer, categoryFlags, viewOnly) {
-  if (sprite.hidden || layer?.hidden) return true;
-  const cat = spriteCategory(sprite);
-  if (categoryFlags[cat].hidden) return true;
+  if (_ownGroupsHidden(sprite, layer, categoryFlags)) return true;
   if (!viewOnly) return false;
-  return viewOnly.layerId !== undefined ? sprite.layer !== viewOnly.layerId : cat !== viewOnly.category;
+  return viewOnly.layerId !== undefined ? sprite.layer !== viewOnly.layerId : spriteCategory(sprite) !== viewOnly.category;
+}
+
+/** In: sprite, its layer record (or undefined), category map. Out: true if the sprite's own eye,
+ *   its layer or its category hides it (view-only left out).
+ * Why: shared by sprites and their bubbles; bubbles answer view-only by their own category. */
+function _ownGroupsHidden(sprite, layer, categoryFlags) {
+  return !!(sprite.hidden || layer?.hidden || categoryFlags[spriteCategory(sprite)].hidden);
+}
+
+/** In: sprite with a bubble, its layer record (or undefined), category map, viewOnly target or null.
+ * Out: true if the bubble's own eye or the Overlays eye hides it, its sprite is hidden by its own
+ *   eye / layer / category, or it is outside viewOnly (another category, or another layer).
+ * Why: B-089: bubbles sit in the Overlays category, so Overlays "only" shows them even though
+ *   the same view hides their sprites, and Models/Media "only" hides them. */
+export function effectiveBubbleHidden(sprite, layer, categoryFlags, viewOnly) {
+  if (sprite.bubble?.hidden || categoryFlags.overlays.hidden) return true;
+  if (_ownGroupsHidden(sprite, layer, categoryFlags)) return true;
+  if (!viewOnly) return false;
+  return viewOnly.layerId !== undefined ? sprite.layer !== viewOnly.layerId : viewOnly.category !== "overlays";
+}
+
+/** In: sprite (bubble owner), category map. Out: true if its bubble or the Overlays category is locked.
+ * Why: B-089: the Overlays lock blocks bubble picking and moving; the sprite's own lock does not (B-056). */
+export function effectiveBubbleLocked(sprite, categoryFlags) {
+  return !!(sprite.bubble?.locked || categoryFlags.overlays.locked);
 }
 
 /** In: sprite, its layer record (or undefined), category map.

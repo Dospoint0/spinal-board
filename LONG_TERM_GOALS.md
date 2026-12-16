@@ -63,3 +63,31 @@ Current: auto-match colour and tint ignore the lock (it blocks move, scale, rota
 ## Tabled: browser-folder library refreshes written paths (B-063, Option A)
 From: owner, 2026-12-15 ("for now, table implementing A for later").
 Current: after an in-place save/undo the editor rescans the whole browser folder library. Later: `src/library` refreshes the File snapshot of each written/restored path (`assets.refresh(path)`, optional `assets` on `undoBrowserAsset`), avoiding the rescan.
+
+## Tabled: edit animations in the configurer (B-085)
+From: owner, 2026-12-16 ("as for editing the animation itself, that needs to be implemented as well, but table that for now").
+What: create new animations from existing ones (cut a range, reverse, change speed) and save them as new animations; also the original B-009 note ("customize animations by cutting them, reversing them, etc,. in order to save as a new animation").
+
+## Tabled: stop an action's voice and bubble when the action stops (B-069, question 2)
+From: owner, 2026-12-16 ("leave them for now, but table the feature of stopping them immediately for later").
+Current: Stop/Reset, a new action replacing a looping set, or picking another animation leaves the voice playing and the bubble showing until each ends. Later: stop the voice and hide the bubble together with the action.
+
+## Tabled: remove the old one-type step reading code (B-069, question 3)
+From: owner, 2026-12-16 ("keep it for now, table removal in a future update").
+Current: the runtime reads and converts old steps (`_decodeLegacyStep`, legacy `stepContent`). Later options: delete it (old steps lost on load), or migrate stored files and scenes once, then delete it.
+
+## Tabled: more ways to reach the bubble panel (B-056, question 12)
+From: owner, 2026-12-16 ("keep as is, table alternates and a shortcut for future updates").
+Current: the bubble's layer row, or clicking the bubble on the stage in Edit mode. Later: select a bubble clicked while it shows in Preview; a "select bubble" entry in the sprite panel; a keyboard shortcut.
+
+## Tabled: hover preview on the End idle picker (B-084, question 14)
+From: owner, 2026-12-16 ("same as now for now, table the alternative for later").
+Current: plain dropdown. Later: the step animation picker (hover plays the animation in the preview).
+
+## Tabled: Playback idle choice also drives the configurer preview (B-085, question 15)
+From: owner, 2026-12-16 ("1 for now, table 2 for later").
+Current: choosing the idle in the configurer's Playback menu changes only the stage sprite; the left Animations list drives the preview. Later: also play it in the preview and move the Animations list selection to it.
+
+## Tabled: a "?" button inside the asset configurer (B-076)
+From: owner, 2026-12-16 ("table adding the ? button").
+Current: the configurer's shortcut help opens only with the "?" key. Later: a "?" button inside the configurer, like the editor's bottom strip.

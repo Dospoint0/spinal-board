@@ -22,9 +22,12 @@ import { assetUrl } from "./asset-source.js";
  *
  * Events emitted (subscribe with `on`): status, animationsChanged,
  * settingsApplied, spriteAdded, spriteRemoved, activeChanged, audioReady,
- * editsReset, bgChanged, layersChanged, bubbleMoved, elementFlagsChanged.
+ * editsReset, bgChanged, layersChanged, bubbleMoved, elementFlagsChanged,
+ * bubbleElementsChanged.
  * `elementFlagsChanged` passes the sprite, or null when a group flag (layer,
  * category) or the view-only target changed (refresh every element).
+ * `bubbleElementsChanged` (B-056) passes the sprite, or null when a sprite with a
+ * bubble was removed: re-read `bubbleElements()` (content, look or bubble eye/lock).
  * `status` passes (sprite, { code, ...data }); error statuses carry an
  * `errorCode` with data, not an editor-formatted message.
  *
@@ -47,12 +50,17 @@ import { assetUrl } from "./asset-source.js";
  *     getSpriteSpineEdits, setSpriteSpineEdits, _applySpineEdits   per-sprite Spine edits (B-052)
  *     replaceFileCompanion   loaded sprites of a variant act on a just-saved file (B-063)
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
- *       playAudioUrl, _playSnippet            voice audio
- *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (voice + bubble, then companion action or hold animation)
- *     setSpineDraftParts, playSpineAction, stopSpineAction   non-persisting Spine previews
- *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
- *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
- *       _bubbleSource, _bubblePlaceFrom       speech bubbles
+ *       playAudioUrl, _playActionVoice, _voiceLine, _libraryClip, voiceClipNames,
+ *       _playVoiceClip, _playSnippet          voice audio (defaults and action voices, B-069)
+ *     (press handling: pressSprite, releaseSprite and their helpers, click and hold (B-087),
+ *       in scene-press.js, installed
+ *       onto SceneController by installScenePress at the end of this file)
+ *     setSpineDraftParts, setSpineDraftCrop, clearSpineDraftCrop (B-078),
+ *       playSpineAction, _showActionBubble, stopSpineAction,
+ *       endSpineActionAfterPass               Spine drafts and action runs
+ *     _spriteRect                             a sprite's on-stage box (bubbles, backdrop sampling)
+ *     (speech bubbles and bubble elements: methods in scene-bubbles.js, installed
+ *       onto SceneController by installSceneBubbles at the end of this file)
  *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, setSpriteHaze,
  *       setSpriteHazeDepth, setSpriteShadow, resetEdits,
  *       applySpriteColor                      sprite appearance
@@ -81,7 +89,8 @@ import { classifyCharacter, loadSpriteMedia } from "./sprite-adapters.js";
 import { isPngAsset } from "./png-replay.js";
 import { normaliseEdits } from "../pixel-editing/edit-list.js";
 import { normaliseBubble } from "./bubble-config.js";
-import { BubbleLayer } from "./speech-bubble.js";
+import { installSceneBubbles } from "./scene-bubbles.js";
+import { installScenePress } from "./scene-press.js";
 import { blendMode } from "./blend-compositor.js";
 import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
 import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUniform, normaliseShadow } from "./scene-look.js";
@@ -93,6 +102,7 @@ import {
   normaliseViewOnly, effectiveHidden, effectiveLocked, SPRITE_CATEGORIES,
 } from "./group-flags.js";
 import { normaliseSpineEdits, serialiseSpineEdits } from "./sprite-spine-edits.js";
+import { decodeCompanion, COMPANION_VERSION } from "./companion-format.js";
 
 export const MAX_SPRITES = 30;
 
@@ -206,10 +216,13 @@ export class SceneController {
     this.activeSpriteId = null;
     this.spriteSeq = 0;
     this.holdingSprite = null; // sprite with an active click animation
+    this._holdWait = null; // B-087 press waiting for its hold threshold (scene-press.js)
+    this._heldLoop = null; // B-087 Q18 looping hold run still pressed (scene-press.js)
     /** Speech bubbles shown on click (created on first use). Exported
      *  wallpapers load the bubble fonts from their own fonts/ folder. */
     this.bubbles = null;
     this.bubbleEditId = null; // sprite whose bubble is being positioned
+    this.bubblesPinned = false; // B-056: every visible bubble element stays up (pinBubbleElements)
     this.bubbleFontBase = options.bubbleFontBase ?? "assets/fonts/";
 
     // Background state: "transparent" | "#hex" | "custom" | "image".
@@ -307,8 +320,8 @@ export class SceneController {
 
   /**
    * In:   canvas-relative CSS-pixel point.
-   * Out:  the topmost sprite with an effective-companion hitbox (active bone) at the
-   *       point, else spriteAtPoint(x, y); hidden sprites are skipped like spriteAtPoint.
+   * Out:  the topmost sprite with an effective-companion hitbox (active bone; click or hold
+   *       steps, B-087) at the point, else spriteAtPoint(x, y); hidden sprites are skipped like spriteAtPoint.
    * Why:  B-061: hitboxes may reach outside the artwork; Preview and wallpaper clicks
    *       use this, editor selection keeps spriteAtPoint. Clicks only (not per frame).
    */
@@ -316,7 +329,7 @@ export class SceneController {
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
     const order = this.stageRenderer.drawOrder();
     for (let i = order.length - 1; i >= 0; i--) {
-      if (order[i].companionHitboxAt(x, y, w, h)) return this.findSpriteByModel(order[i]);
+      if (order[i].companionHitboxAt(x, y, w, h, undefined, "any")) return this.findSpriteByModel(order[i]);
     }
     return this.spriteAtPoint(x, y);
   }
@@ -405,6 +418,10 @@ export class SceneController {
        *  of the line shown last. */
       bubble: normaliseBubble(settings?.bubble),
       bubbleIndex: -1,
+      /** Index of the voice line an action's `{ line: "next" }` voice played last. */
+      voiceIndex: -1,
+      /** Settles the running action voice's wait (see _playVoiceClip); null otherwise. */
+      audioDone: null,
       /** Perspective auto-sizing: character scale (0.1–2, 1 = standing at
        *  full height) and an optional real-height override in cm for this
        *  sprite (null = the character's / scene default height). */
@@ -494,9 +511,11 @@ export class SceneController {
         this.emit("settingsApplied", sprite);
       }
       this.stageRenderer.resize(); // bounds are ready — position the sprite
+      if (this.bubblesPinned) this._refreshPinnedBubbles(); // a pinned bubble needs the sprite box
     };
 
     this.emit("spriteAdded", sprite);
+    if (sprite.bubble) this.emit("bubbleElementsChanged", sprite);
     if (opts.activate !== false) this.activateSprite(id);
     this.loadSprite(sprite);
     if (kind === "spine") this.loadSpriteAudio(sprite);
@@ -509,6 +528,8 @@ export class SceneController {
     if (!sprite) return;
     this._stopSpriteAudio(sprite);
     if (this.holdingSprite === sprite) this.holdingSprite = null;
+    if (this._holdWait?.sprite === sprite) this._cancelHoldWait();
+    if (this._heldLoop?.sprite === sprite) this._heldLoop = null;
     // Revoke object URLs of IndexedDB audio uploads.
     for (const line of sprite.audioEntry?.custom || []) {
       if (line.idb && line.url) {
@@ -524,6 +545,7 @@ export class SceneController {
     this.sprites.delete(id);
     if (this.activeSpriteId === id) this.activeSpriteId = null;
     this.emit("spriteRemoved", sprite);
+    if (sprite.bubble) this.emit("bubbleElementsChanged", null);
     if (this.activeSpriteId) {
       // Another sprite is still active — nothing to resync (already current).
       this.activateSprite(this.activeSpriteId);
@@ -742,6 +764,7 @@ export class SceneController {
 
   async loadSpriteAudio(sprite) {
     sprite.audioEntry = await this.audioCatalog.load(sprite.characterId);
+    sprite.voiceIndex = -1;
     if (!sprite.audioEntry) {
       sprite.audioCategories = new Set();
     } else if (sprite.savedAudioCategories) {
@@ -807,8 +830,10 @@ export class SceneController {
     return sprite.audioSnippet;
   }
 
-  /** Stop whatever audio a sprite is playing (also used before a new play). */
+  /** In: sprite. Out: none; stops its audio and ends a waiting action voice.
+   * Why: also used before a new play; a stopped voice must not hold its action step. */
   _stopSpriteAudio(sprite) {
+    sprite.audioDone?.();
     if (sprite.audio) {
       try {
         sprite.audio.pause();
@@ -829,11 +854,84 @@ export class SceneController {
     try {
       const audio = new Audio(assetUrl(url));
       audio.volume = this.audioVolume;
-      audio.play().catch(() => {});
+      audio.play().catch(() => { if (sprite.audio === audio) sprite.audioDone?.(); });
       sprite.audio = audio;
     } catch {
       // Audio blocked or unavailable — ignore.
     }
+  }
+
+  /**
+   * In:   sprite record, a decoded step voice ({ line: int | "next" } or { clip: name }).
+   * Out:  Promise settled when the clip ends (or stops, fails, is blocked), or null when
+   *       nothing plays (muted sprite, volume 0, missing line or clip).
+   * Why:  B-069: an action voice plays the sprite's own line or a clip of the scene's audio
+   *       library (owner 2026-12-15, Option C); a step without an animation waits for it.
+   * Side effects: stops the sprite's current audio; `next` advances `voiceIndex`.
+   */
+  _playActionVoice(sprite, voice) {
+    if (sprite.muted || this.audioVolume <= 0) return null;
+    const url = Object.hasOwn(voice, "clip") ? this._libraryClip(sprite, voice.clip) : this._voiceLine(sprite, voice.line);
+    return url ? this._playVoiceClip(sprite, url) : null;
+  }
+
+  /** In: sprite, line (0-based index or "next"). Out: that voice line's URL, or null.
+   * Why: "next" walks the sprite's lines in order, independent of the random default voice. */
+  _voiceLine(sprite, line) {
+    const entry = sprite.audioEntry;
+    const lines = entry?.custom?.length
+      ? entry.custom.map((clip) => clip.url)
+      : [...sprite.audioCategories].flatMap((c) => entry?.categories.get(c) ?? []).map((l) => l.url);
+    if (line !== "next") return lines[line] ?? null;
+    if (!lines.length) return null;
+    sprite.voiceIndex = (sprite.voiceIndex + 1) % lines.length;
+    return lines[sprite.voiceIndex];
+  }
+
+  /** In: sprite, clip file name. Out: URL of that clip among the scene's uploaded voice
+   *   clips (the sprite's own first, then the other sprites' in scene order), or null.
+   * Why: own action voices reference the scene audio library by name (B-069 Option C). */
+  _libraryClip(sprite, name) {
+    for (const owner of [sprite, ...this.sprites.values()]) {
+      const clip = owner.audioEntry?.custom?.find((c) => c.name === name);
+      if (clip) return clip.url;
+    }
+    return null;
+  }
+
+  /** In: none. Out: unique file names of the scene's voice clips (each sprite's
+   *   `audioEntry.custom`), in scene sprite order, then each sprite's clip order.
+   * Why: B-069 (e): the names `{ clip: name }` steps resolve against (`_libraryClip`),
+   *   for the editor's clip picker. Empty until sprite audio has loaded (`audioReady`). */
+  voiceClipNames() {
+    const names = new Set();
+    for (const sprite of this.sprites.values()) {
+      for (const clip of sprite.audioEntry?.custom ?? []) if (clip?.name) names.add(clip.name);
+    }
+    return [...names];
+  }
+
+  /** In: sprite, clip URL. Out: Promise settled when the clip ends, errors, is stopped or
+   *   its play is refused (fallback: duration + 1 s after metadata), or null if it cannot start.
+   * Why: an action step without an animation waits for its voice; it must never hang. */
+  _playVoiceClip(sprite, url) {
+    this.playAudioUrl(sprite, url);
+    const audio = sprite.audio;
+    if (!audio) return null;
+    return new Promise((resolve) => {
+      let timer = 0;
+      const done = () => {
+        clearTimeout(timer);
+        if (sprite.audioDone === done) sprite.audioDone = null;
+        resolve();
+      };
+      sprite.audioDone = done;
+      audio.addEventListener("ended", done, { once: true });
+      audio.addEventListener("error", done, { once: true });
+      audio.addEventListener("loadedmetadata", () => {
+        if (Number.isFinite(audio.duration)) timer = setTimeout(done, (audio.duration + 1) * 1000);
+      }, { once: true });
+    });
   }
 
   /**
@@ -879,38 +977,6 @@ export class SceneController {
     }
   }
 
-  /** In: sprite; the pressed canvas CSS-px point (x, y). Out: none.
-   * Why: every click plays the sprite's voice line and speech bubble; the companion action at
-   *   that point (B-009) replaces only the hold-to-play click animation (owner, 2026-12-15).
-   *   An action with its own bubble step shows that bubble instead of the click's. A click while
-   *   a finite companion action runs is ignored; a running looping set gives way to the clicked action.
-   * Side effects: audio, bubble, animation tracks; may stop a looping set. */
-  pressSprite(sprite, x, y) {
-    if (!sprite) return;
-    if (sprite.model.spineActionActive) return;
-    const action = this._clickAction(sprite, x, y);
-    this.playSpriteAudio(sprite);
-    if (!action?.steps.some((step) => step.type === "bubble")) this.showSpriteBubble(sprite);
-    if (action) {
-      this.playSpineAction(sprite.id, action);
-      return;
-    }
-    const name = sprite.clickAnimation;
-    if (name && name !== "none") {
-      this.holdingSprite = sprite;
-      sprite.model.startClickAnimation(name);
-    }
-  }
-
-  /** In: sprite and the pressed canvas CSS-px point (non-finite = unknown).
-   * Out: the companion action (finite or looping set) a click there plays, or null for the click animation.
-   * Why: a resolved action replaces the hold-to-play click animation; no companion or no point keeps it. */
-  _clickAction(sprite, x, y) {
-    const model = sprite.model;
-    if (!model.effectiveCompanion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
-  }
-
   /** In: sprite id and draft hidden slot names. Out: true if installed on loaded Spine.
    * Why: authoring previews asset visibility without touching scene flags or storage. */
   setSpineDraftParts(id, names) {
@@ -919,14 +985,49 @@ export class SceneController {
       ? sprite.model.setSpineDraftParts(names) : false;
   }
 
+  /**
+   * In:   sprite id; crop draft { x, y, width, height } (companion `crop` rules, skeleton units)
+   *       or null to preview without a crop.
+   * Out:  true if installed on a loaded Spine sprite; false for an invalid crop or another sprite.
+   * Why:  B-078 crop authoring previews drawing, hit tests and bounds like the saved crop,
+   *       without scene or file writes; `clearSpineDraftCrop` (or the next load) ends it.
+   *       The sprite's modelRect changes, so callers re-read it (no event is emitted).
+   */
+  setSpineDraftCrop(id, crop) {
+    const sprite = this.sprites.get(id);
+    if (sprite?.status?.code !== "loaded" || sprite.status.kind !== "spine") return false;
+    if (crop === null) return sprite.model.setSpineDraftCrop(null);
+    const { companion, issues } = decodeCompanion({ spinal: COMPANION_VERSION, crop });
+    return !issues.length && !!companion.crop && sprite.model.setSpineDraftCrop(companion.crop);
+  }
+
+  /** In: sprite id. Out: true if a draft crop was dropped.
+   * Why: B-078: leaving crop authoring shows the sprite's effective companion crop again. */
+  clearSpineDraftCrop(id) {
+    return this.sprites.get(id)?.model.clearSpineDraftCrop() ?? false;
+  }
+
   /** In: sprite id and a companion-format action draft.
    * Out: Promise<boolean>; true on completion; false for rejection or cancellation
-   *   (a looping set never completes; it settles false when stopped or replaced).
-   * Why: authoring Play shares the runtime's animation, visibility and bubble handling. */
+   *   (a looping set settles false when stopped or replaced; a released looping hold set
+   *   completes, true, after its current pass, B-087 Q18).
+   * Why: authoring Play shares the runtime's animation, visibility, voice and bubble handling. */
   playSpineAction(id, action) {
     const sprite = this.sprites.get(id);
     if (sprite?.status?.code !== "loaded" || sprite.status.kind !== "spine") return Promise.resolve(false);
-    return sprite.model.playSpineAction(action, () => this.showSpriteBubble(sprite));
+    return sprite.model.playSpineAction(action, {
+      voice: (voice) => this._playActionVoice(sprite, voice),
+      bubble: (bubble) => this._showActionBubble(sprite, bubble),
+    });
+  }
+
+  /** In: sprite, a decoded step bubble ({ line } or { text }).
+   * Out: Promise settled when that bubble goes, or null when none shows.
+   * Why: a step without an animation waits for its bubble (B-069). */
+  _showActionBubble(sprite, bubble) {
+    let hidden;
+    const gone = new Promise((resolve) => { hidden = resolve; });
+    return this.showSpriteBubble(sprite, { ...bubble, onHidden: hidden }) ? gone : null;
   }
 
   /** In: sprite id. Out: true if a running action was cancelled.
@@ -935,137 +1036,20 @@ export class SceneController {
     return this.sprites.get(id)?.model.stopSpineAction() ?? false;
   }
 
-  /** Pop up the sprite's next speech-bubble line, if it has a bubble. */
-  showSpriteBubble(sprite) {
-    const bubble = sprite?.bubble;
-    if (!bubble || !bubble.lines.length) return null;
-    if (this.bubbleEditId === sprite.id) return null; // being positioned
-    const n = bubble.lines.length;
-    let index = (sprite.bubbleIndex + 1) % n;
-    if (bubble.order === "random" && n > 1) {
-      index = Math.floor(Math.random() * (n - 1));
-      if (index >= sprite.bubbleIndex) index++;
-    }
-    sprite.bubbleIndex = index;
-    return this._bubbleLayer().show(sprite.id, this._bubbleSource(sprite), bubble, bubble.lines[index], {
-      name: this.charactersById.get(sprite.characterId)?.name ?? "",
-    });
+  /** In: sprite id. Out: true when a running looping action set on that sprite was told to
+   *   finish its current pass; false for no sprite, no running action, a finite action, or a
+   *   set already ending.
+   * Why: callers with their own press handling (the configurer's Interact) end a held looping
+   *   hold like the stage does (owner 2026-12-16, Q18/Q19 Option A).
+   * Side effects: the set completes after its pass: endIdle, else the prior track. */
+  endSpineActionAfterPass(id) {
+    return this.sprites.get(id)?.model.spineActionRun?.endAfterPass() ?? false;
   }
 
-  /** Keep the sprite's bubble up with drag handles so it can be positioned. */
-  editSpriteBubble(sprite, sampleText = "…") {
-    const bubble = sprite?.bubble;
-    if (!bubble) return null;
-    this.bubbleEditId = sprite.id;
-    const text = bubble.lines[Math.max(0, sprite.bubbleIndex)] ?? bubble.lines[0] ?? sampleText;
-    return this._bubbleLayer().show(sprite.id, this._bubbleSource(sprite), bubble, text, {
-      name: this.charactersById.get(sprite.characterId)?.name ?? "",
-      editing: {
-        onMove: ({ body, tip }) => {
-          if (!sprite.bubble) return;
-          const place = this._bubblePlaceFrom(sprite, body, tip);
-          if (place) sprite.bubble.place = place;
-        },
-        onEnd: () => {
-          this.persistStage();
-          this.emit("bubbleMoved", sprite);
-        },
-      },
-    });
-  }
-
-  /** Leave bubble positioning (removes the handles and the bubble). */
-  stopBubbleEdit() {
-    const id = this.bubbleEditId;
-    this.bubbleEditId = null;
-    if (id) this.bubbles?.hide(id, { immediate: true });
-  }
-
-  /**
-   * In:   none.
-   * Out:  sprite ids currently showing a bubble; [] before any bubble layer exists.
-   * Why:  tests and diagnostics read bubble state without reaching into BubbleLayer.
-   */
-  bubbleKeys() {
-    return this.bubbles?.keys ?? [];
-  }
-
-  /**
-   * In:   spriteId.
-   * Out:  { x, y, hx, hy, tip: { x, y } } of that sprite's bubble (BubbleLayer.boxOf), or null.
-   * Why:  tests and diagnostics check bubble placement without reaching into BubbleLayer.
-   */
-  bubbleBox(spriteId) {
-    return this.bubbles?.boxOf(spriteId) ?? null;
-  }
-
-  _bubbleLayer() {
-    this.bubbles ??= new BubbleLayer(this.stage, { fontBase: this.bubbleFontBase });
-    return this.bubbles;
-  }
-
+  /** In: sprite. Out: its unrotated on-stage box { left, top, right, bottom } in canvas CSS px, or null.
+   * Why: shared by bubble placement (scene-bubbles.js) and backdrop sampling. */
   _spriteRect(sprite) {
     return sprite.model.modelRect?.(this.canvas.clientWidth || 1, this.canvas.clientHeight || 1) ?? null;
-  }
-
-  /** Live geometry of a sprite's bubble: placed points follow the sprite box
-   *  (and mirror with it); a followed Spine bone adds its motion. */
-  _bubbleSource(sprite) {
-    return {
-      geo: () => {
-        const rect = this._spriteRect(sprite);
-        if (!rect || !this.sprites.has(sprite.id)) return null;
-        const place = sprite.bubble?.place;
-        const at = (p) => p && {
-          x: rect.left + (sprite.model.mirror ? 1 - p.u : p.u) * (rect.right - rect.left),
-          y: rect.top + p.v * (rect.bottom - rect.top),
-        };
-        return { rect, body: at(place?.body), tip: at(place?.tip) };
-      },
-      offset: () => sprite.bubble?.bone
-        ? sprite.model.boneScreenOffset?.(sprite.bubble.bone, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1) ?? null
-        : null,
-    };
-  }
-
-  /** Stage points -> a bubble place in fractions of the sprite box. */
-  _bubblePlaceFrom(sprite, body, tip) {
-    const rect = this._spriteRect(sprite);
-    if (!rect) return null;
-    const w = rect.right - rect.left || 1;
-    const h = rect.bottom - rect.top || 1;
-    const frac = (p) => {
-      if (!p) return null;
-      const u = (p.x - rect.left) / w;
-      return { u: sprite.model.mirror ? 1 - u : u, v: (p.y - rect.top) / h };
-    };
-    return normaliseBubble({ shape: "speech", place: { body: frac(body), tip: frac(tip) } }).place;
-  }
-
-  /** Set (or clear with null) a sprite's speech bubble. */
-  setSpriteBubble(spriteId, bubble) {
-    const sprite = this.sprites.get(spriteId);
-    if (!sprite) return;
-    sprite.bubble = normaliseBubble(bubble);
-    sprite.bubbleIndex = -1;
-    if (!sprite.bubble) {
-      if (this.bubbleEditId === spriteId) this.bubbleEditId = null;
-      this.bubbles?.hide(spriteId, { immediate: true });
-    }
-    this.persistStage();
-  }
-
-  /** Bone names a bubble can follow (Spine sprites only). */
-  spriteBones(sprite) {
-    return sprite?.kind === "spine" ? sprite.model.boneNames ?? [] : [];
-  }
-
-  /** Release the held sprite: finish the click animation gracefully. */
-  releaseSprite() {
-    if (!this.holdingSprite) return;
-    const sprite = this.holdingSprite;
-    this.holdingSprite = null;
-    sprite.model.stopClickAnimation();
   }
 
   /** In: sprite ID and finite clockwise degrees. Out: true if the angle changed.
@@ -1274,6 +1258,7 @@ export class SceneController {
   _applySpriteFlags(sprite) {
     sprite.model.hidden = this.applyHidden && this.isSpriteHidden(sprite);
     sprite.model.setHiddenParts(this.applyHidden ? sprite.hiddenParts : []);
+    this._syncBubbleVisibility(sprite);
   }
 
   /** In: sprite record. Out: true if it, its layer or its category is hidden, or it is outside viewOnly.
@@ -1988,3 +1973,7 @@ export class SceneController {
     return this.stageRenderer.pixelSignature();
   }
 }
+
+// Speech-bubble and press methods live in scene-bubbles.js / scene-press.js; they become SceneController methods here.
+installSceneBubbles(SceneController);
+installScenePress(SceneController);
