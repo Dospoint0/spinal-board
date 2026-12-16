@@ -50,8 +50,8 @@ import { assetUrl } from "./asset-source.js";
  *     getSpriteSpineEdits, setSpriteSpineEdits, _applySpineEdits   per-sprite Spine edits (B-052)
  *     replaceFileCompanion   loaded sprites of a variant act on a just-saved file (B-063)
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
- *       playAudioUrl, _playActionVoice, _voiceLine, _libraryClip, _playVoiceClip,
- *       _playSnippet                          voice audio (defaults and action voices, B-069)
+ *       playAudioUrl, _playActionVoice, _voiceLine, _libraryClip, voiceClipNames,
+ *       _playVoiceClip, _playSnippet          voice audio (defaults and action voices, B-069)
  *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (voice + bubble, then companion action or hold animation)
  *     setSpineDraftParts, playSpineAction, _showActionBubble, stopSpineAction   Spine action runs
  *     showSpriteBubble, _nextBubbleIndex, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
@@ -892,6 +892,18 @@ export class SceneController {
       if (clip) return clip.url;
     }
     return null;
+  }
+
+  /** In: none. Out: unique file names of the scene's voice clips (each sprite's
+   *   `audioEntry.custom`), in scene sprite order, then each sprite's clip order.
+   * Why: B-069 (e): the names `{ clip: name }` steps resolve against (`_libraryClip`),
+   *   for the editor's clip picker. Empty until sprite audio has loaded (`audioReady`). */
+  voiceClipNames() {
+    const names = new Set();
+    for (const sprite of this.sprites.values()) {
+      for (const clip of sprite.audioEntry?.custom ?? []) if (clip?.name) names.add(clip.name);
+    }
+    return [...names];
   }
 
   /** In: sprite, clip URL. Out: Promise settled when the clip ends, errors, is stopped or
