@@ -11,8 +11,8 @@
  *   wireControls           trigger button and the observers that refit (inside createTopBarOverflow)
  *
  * NOTES
- *   PLACEHOLDER: not designed: the "More" trigger (label and look) and the menu
- *   layout (the moved controls stacked in a Scenes-style popover).
+ *   Design (owner 2026-12-16: the former placeholder is final): the "More" trigger (label and
+ *   look) and the menu layout (the moved controls stacked in a Scenes-style popover).
  *   The existing elements are moved, never cloned, so their ids, listeners and
  *   state (Theme label, Sound aria-pressed, Open folder disabled) stay correct.
  *   Only the desktop layout overflows; the compact layouts keep their scrolling

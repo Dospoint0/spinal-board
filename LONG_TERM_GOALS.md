@@ -87,3 +87,7 @@ Current: plain dropdown. Later: the step animation picker (hover plays the anima
 ## Tabled: Playback idle choice also drives the configurer preview (B-085, question 15)
 From: owner, 2026-12-16 ("1 for now, table 2 for later").
 Current: choosing the idle in the configurer's Playback menu changes only the stage sprite; the left Animations list drives the preview. Later: also play it in the preview and move the Animations list selection to it.
+
+## Tabled: a "?" button inside the asset configurer (B-076)
+From: owner, 2026-12-16 ("table adding the ? button").
+Current: the configurer's shortcut help opens only with the "?" key. Later: a "?" button inside the configurer, like the editor's bottom strip.

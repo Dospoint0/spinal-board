@@ -29,7 +29,8 @@ Context: the stage does it inside the runtime (`releaseSprite` → the run's `en
 | Reversibility | easy | costly once used widely | medium | easy |
 Work done meanwhile: failing spec committed as fixme; probe diff at `.hermes/cache/scratch/cfg2-interact-loop-probe.diff`.
 Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
-Design input (configurer wave 2026-12-16, placeholders): Spine Crop menu (name "Crop", place after Colour, number form in skeleton units, Apply / "Clear crop"; whether an on-canvas crop rectangle is wanted, for Spine and PNG); hold-action Press select (native "Press" Click/Hold next to Trigger); configurer shortcut help (dialog bottom-right, keyboard only, no "?" button inside the dialog).
+Design input (configurer wave 2026-12-16, placeholders): Spine Crop menu (name "Crop", place after Colour, number form in skeleton units, Apply / "Clear crop"; whether an on-canvas crop rectangle is wanted, for Spine and PNG); configurer shortcut help (dialog bottom-right, keyboard only, no "?" button inside the dialog).
+Design answers 2026-12-16 (asked one at a time): B-067 top-bar overflow "More" menu: placeholder kept as the final design. B-087 Press select (Click/Hold beside Trigger): placeholder kept as the final design. Decide later (still placeholders): bubble panel and rows (B-056), per-step Voice/Bubble controls (B-069), Spine Crop menu and on-canvas rectangle (B-078), configurer help placement (B-076; a "?" button in the configurer tabled in LONG_TERM_GOALS). B-088 stays parked.
 
 ### Design input needed: speech-bubble elements (B-056)
 Data available: per bubble `hidden`, `locked`, `visible` (sprite/group flags), `colour` (fill), `opacity`, `scale` (placeholder range 0.25–4), place; theme fill alpha (visual-novel 0.6–0.9); onomatopoeia shape has no body.
@@ -43,7 +44,7 @@ Actions it must support: Voice none / line n / next / clip by name; Bubble none 
 States to cover: change that would empty a step (refused); Clip offered only with clip names from the host or an existing clip; Text or Clip with no value saves nothing until filled; Repeat/Speed hidden without an animation.
 Placeholder in place: yes (native selects and inputs in `src/viewer/action-step-speech.js`; wording "Voice", "Bubble", "Line", "Next", "Clip", "Text").
 
-### Design input needed: top bar overflow trigger and menu (B-067)
+### Answered 2026-12-16: top bar overflow trigger and menu (B-067): the placeholder is the final design
 Data available: the top-bar controls that don't fit, in the owner's order.
 Actions it must support: open/close the menu; use every moved control.
 States to cover: nothing overflowing (no trigger), some controls moved, most controls moved (≈700 px).

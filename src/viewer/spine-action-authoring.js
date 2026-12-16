@@ -40,7 +40,8 @@ export function createSpineActionAuthoring({ scene, canvas, pointerTools, sessio
   const audition = createAnimationAudition({ scene, sprite: () => (ready() ? session().sprite : null) });
   const actions = createActionStepsEditor({ onChange: setAction, onPlay: play, onApplyToAll: applyToAll,
     onAudition: audition.play });
-  // PLACEHOLDER: not designed (native trigger picker and B-087 press-kind select, label "Press").
+  // PLACEHOLDER: not designed (native trigger picker). The B-087 press-kind select (native, label
+  // "Press", Click/Hold, beside Trigger) is the owner's final design (2026-12-16).
   const element = document.createElement("div");
   const label = document.createElement("label");
   const triggers = document.createElement("select");

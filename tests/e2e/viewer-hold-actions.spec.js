@@ -1,6 +1,6 @@
 /**
  * Configurer hold actions (B-087 b): each trigger (hitbox or default) has a click and a hold action,
- * chosen with the Press select (PLACEHOLDER); drafts, host per-sprite edits and save data carry
+ * chosen with the Press select (owner's final design); drafts, host per-sprite edits and save data carry
  * `holdAction` / `defaultHoldAction`; the Interact tool plays the hold action on a press held past
  * the runtime threshold and the click on a quick release. Standalone viewer on a simulated static site.
  *
