@@ -30,12 +30,13 @@ import { actionButton, actionSelect, labelField } from "./action-field-controls.
 import { createActionStepRow, newActionStep } from "./action-step-row.js";
 
 /**
- * In:   { onChange(nextAction), onPlay(), onApplyToAll(action) } (action: { loop, steps, endIdle }).
+ * In:   { onChange(nextAction), onPlay(), onApplyToAll(action), onAudition(name|null) (B-084: preview
+ *       a step's hovered animation; null returns the preview) } (action: { loop, steps, endIdle }).
  * Out:  { element, show({ action, animations, parts, clips, enabled }), closeMenu }; starts disabled.
  * Why:  one mounted draft editor can switch triggers while keeping its action clipboard.
  * Side effects: native DOM events call the host with snapshots, never the editor's data.
  */
-export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
+export function createActionStepsEditor({ onChange, onPlay, onApplyToAll, onAudition = () => {} }) {
   let current = { loop: false, steps: [], endIdle: null };
   let names = { animations: [], parts: [] };
   let copied = null;
@@ -125,6 +126,7 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
         onDragStart: (event) => startDrag(event, row, index),
         onDragEnd: endDrag,
         onMove: (offset) => { if (row.parentNode === list) moveStep(index, index + offset, true); },
+        onAudition,
       });
       return row;
     }));

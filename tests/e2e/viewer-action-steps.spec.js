@@ -7,8 +7,9 @@
  * INDEX
  *   openSpine      serve the static site, open viewer.html and drop the hero40 Spine files
  *   showAsHost     re-show the opened asset with embedded-host options
+ *   chooseStepAnimation   pick a step's animation in its combobox (B-084)
  *   Tests: standalone combined step (no Clip option, empty steps refused), host voice clips,
- *     LEGACY steps converted on load and written combined
+ *     LEGACY steps converted on load and written combined, B-084 animation picker auditions
  */
 import { test, expect } from "playwright/test";
 import { readFile } from "node:fs/promises";
@@ -45,6 +46,13 @@ async function openSpine(page) {
   };
 }
 
+/** In: an action step's animation combobox locator and a name ("" = None).
+ *  Out: none; opens the picker and clicks that entry (B-084 replaced the native select). */
+async function chooseStepAnimation(combobox, name) {
+  await combobox.click();
+  await combobox.page().locator(`[data-viewer-action-animation-list]:visible [data-viewer-action-animation-option="${name}"]`).click();
+}
+
 /** In: page. Out: none; resolves once the shown Spine asset reports "loaded". */
 async function waitLoaded(page) {
   await page.waitForFunction(() => {
@@ -63,7 +71,7 @@ async function showAsHost(page, build) {
 test("standalone: one step holds animation, voice line, own bubble text and parts; an empty step is refused", async ({ page }) => {
   const { errors, slots, inspection, action } = await openSpine(page);
   await action("add").click();
-  await action("animation").selectOption("jump");
+  await chooseStepAnimation(action("animation"), "jump");
   // No scene audio library standalone: voice offers line and next only.
   expect(await action("voice").locator("option").evaluateAll((o) => o.map((n) => n.value))).toEqual(["", "line", "next"]);
   await action("voice").selectOption("line");
@@ -84,7 +92,7 @@ test("standalone: one step holds animation, voice line, own bubble text and part
   await expect(page.locator("[data-viewer-spine-status]")).toHaveText("Played", { timeout: 15000 });
 
   // Removing parts one by one: the last remaining part cannot be removed.
-  await action("animation").selectOption("");
+  await chooseStepAnimation(action("animation"), "");
   await expect(action("repeat")).toBeHidden();
   await action("voice").selectOption("");
   await action("bubble").selectOption("");
@@ -149,5 +157,65 @@ test("LEGACY one-type steps show as combined steps and are written back combined
   // Any edit writes combined steps only.
   await action("loop").check();
   await expect.poll(() => page.evaluate(() => window.__last?.defaultAction)).toEqual({ loop: true, steps: combined, endIdle: "idle" });
+  expect(errors).toEqual([]);
+});
+
+test("B-084: hovering or arrowing through a step's animation picker auditions it; leaving, Escape or choosing restores", async ({ page }) => {
+  const { errors, inspection, action } = await openSpine(page);
+  const viewer = () => page.evaluate(() => window.__spinalViewer.inspect());
+  const { animation: playing, animations } = await viewer();
+  await action("add").click();
+  const combobox = action("animation");
+  const step = () => inspection().then((s) => s.draft.defaultAction.steps[0].animation?.name ?? null);
+  const first = await step();
+  const option = (name) => page.locator(`[data-viewer-action-animation-list]:visible [data-viewer-action-animation-option="${name}"]`);
+  const audition = () => inspection().then((s) => s.audition);
+
+  await combobox.click();
+  await expect(combobox).toHaveAttribute("aria-expanded", "true");
+  // Every model animation plus None; opening alone plays nothing new.
+  expect(await page.locator("[data-viewer-action-animation-list]:visible [role=option]")
+    .evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerActionAnimationOption))).toEqual(["", ...animations]);
+  expect(await audition()).toBeNull();
+
+  // Hover plays the entry in the preview; the selected animation and the step stay.
+  await option("death").hover();
+  await expect.poll(audition).toBe("death");
+  await option("jump").hover();
+  await expect.poll(audition).toBe("jump");
+  expect((await viewer()).animation).toBe(playing);
+  expect(await step()).toBe(first);
+  // Leaving the list returns the preview; the list stays open.
+  await page.mouse.move(2, 2);
+  await expect.poll(audition).toBeNull();
+  await expect(combobox).toHaveAttribute("aria-expanded", "true");
+
+  // Keyboard highlight auditions too; Escape closes and restores without changing the step.
+  await page.keyboard.press("ArrowDown");
+  const highlighted = await page.locator(`#${await combobox.getAttribute("aria-activedescendant")}`).getAttribute("data-viewer-action-animation-option");
+  expect(highlighted).not.toBe(first);
+  await expect.poll(audition).toBe(highlighted);
+  await page.keyboard.press("Escape");
+  await expect(combobox).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(audition).toBeNull();
+  expect(await step()).toBe(first);
+
+  // Choosing sets the step and restores the preview.
+  await combobox.click();
+  await option("jump").hover();
+  await expect.poll(audition).toBe("jump");
+  await option("jump").click();
+  await expect.poll(step).toBe("jump");
+  await expect(combobox).toHaveValue("jump");
+  await expect.poll(audition).toBeNull();
+  // Keyboard choice: open, End (the last animation), Enter.
+  await combobox.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  await expect.poll(audition).toBe(animations.at(-1));
+  await page.keyboard.press("Enter");
+  await expect.poll(step).toBe(animations.at(-1));
+  await expect.poll(audition).toBeNull();
+  expect((await viewer()).animation).toBe(playing);
   expect(errors).toEqual([]);
 });

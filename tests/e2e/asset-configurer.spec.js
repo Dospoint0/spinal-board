@@ -2,7 +2,7 @@
  *  B-052 per-sprite Spine edits and tint (kept on the originating sprite, siblings untouched,
  *  stored in the scene, shown on the stage, kept after a reload and in an offline export) and
  *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted); B-080/B-081
- *  layout in the dialog (bounded Parts list, animation list on the left).
+ *  layout in the dialog (bounded Parts list, animation list on the left); B-084 picker Escape.
  *  The in-place save that clears a sprite's Spine edits is in asset-saving.spec.js. */
 import { test, expect } from "playwright/test";
 import { rmSync } from "node:fs";
@@ -125,6 +125,23 @@ test("B-080/B-081 embedded at 1280×800: the Parts list scrolls in its box, Hitb
   expect(layout.hitboxesBottom).toBeLessThanOrEqual(layout.sideBottom);
   expect(layout.actionsHeadingBottom).toBeLessThanOrEqual(layout.sideBottom);
   expect(layout.animationsRight).toBeLessThan(layout.canvasLeft);
+});
+
+test("B-084 embedded: Escape closes a step's animation picker first, then the configurer", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  await dialog.locator("[data-viewer-action-add]").click();
+  const combobox = dialog.locator("[data-viewer-action-animation]");
+  await combobox.click();
+  await expect(combobox).toHaveAttribute("aria-expanded", "true");
+  await dialog.locator("[data-viewer-action-animation-list] [data-viewer-action-animation-option=\"jump\"]").hover();
+  await page.keyboard.press("Escape");
+  await expect(combobox).toHaveAttribute("aria-expanded", "false");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 });
 
 test("Escape closes the configurer before it reaches a pending perspective tool", async ({ page }) => {

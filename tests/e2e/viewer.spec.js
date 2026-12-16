@@ -13,6 +13,7 @@
  *   visibleParts / boneOptions   what the Parts list and bone select currently show
  *   drag            primary-button drag between two page points
  *   showAsHost      re-show the opened asset with embedded-host options (B-052)
+ *   chooseStepAnimation   pick a step's animation in its combobox (B-084)
  *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls,
  *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes and its bone
  *     under the shape (B-083), Select parts
@@ -54,6 +55,13 @@ async function copyHero40(testInfo) {
   await mkdir(dir, { recursive: true });
   for (const file of HERO40_FILES) await copyFile(resolve(HERO40, file), resolve(dir, file));
   return dir;
+}
+
+/** In: an action step's animation combobox locator and a name ("" = None).
+ *  Out: none; opens the picker and clicks that entry (B-084 replaced the native select). */
+async function chooseStepAnimation(combobox, name) {
+  await combobox.click();
+  await combobox.page().locator(`[data-viewer-action-animation-list]:visible [data-viewer-action-animation-option="${name}"]`).click();
 }
 
 /** In: page, files [{ name, path, type }].
@@ -220,7 +228,7 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   const action = (name) => page.locator(`[data-viewer-action-${name}]`);
   await expect(action("trigger")).toHaveValue(id);
   await action("add").click();
-  await action("animation").selectOption("jump");
+  await chooseStepAnimation(action("animation"), "jump");
   await action("speed").fill("10");
   await action("speed").press("Tab");
   await action("end-idle").selectOption("idle");
@@ -243,7 +251,7 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await expect(action("animation")).toHaveValue("jump");
   // Owner 2026-12-15: paste carries the action's Loop and End idle with its steps.
   await expect(action("end-idle")).toHaveValue("idle");
-  await action("animation").selectOption("walk");
+  await chooseStepAnimation(action("animation"), "walk");
   const { defaultAction, hitboxes } = (await inspection()).draft;
   expect(defaultAction).toMatchObject({ loop: false, endIdle: "idle", steps: [{ animation: { name: "walk" } }] });
   expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ animation: { name: "jump" } }] });
@@ -253,7 +261,7 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("add").click();
   // B-069: a step holds any of animation, voice, bubble and parts; this one only a bubble.
   await action("bubble").nth(1).selectOption("next");
-  await action("animation").nth(1).selectOption("");
+  await chooseStepAnimation(action("animation").nth(1), "");
   await action("drag").nth(1).press("ArrowUp");
   expect((await inspection()).draft.defaultAction.steps).toEqual([
     { animation: null, voice: null, bubble: { line: "next" }, parts: null },
@@ -499,7 +507,7 @@ test("pointer tools: Interact is the default and only Interact auditions a draft
 
   const action = (name) => page.locator(`[data-viewer-action-${name}]`);
   await action("add").click(); // default action: plays on visible artwork
-  await action("animation").selectOption("jump");
+  await chooseStepAnimation(action("animation"), "jump");
   await action("speed").fill("10");
   await action("speed").press("Tab");
   const status = page.locator("[data-viewer-spine-status]");
@@ -797,7 +805,7 @@ test("B-052 host contract: spineEdits seed the draft and onSpineEdits gets each 
   // Actions (the new hitbox is the selected trigger).
   const action = (name) => page.locator(`[data-viewer-action-${name}]`);
   await action("add").click();
-  await action("animation").selectOption("jump");
+  await chooseStepAnimation(action("animation"), "jump");
   await expect.poll(async () => (await last()).hitboxes[0].action.steps.map(({ animation }) => animation?.name)).toEqual(["jump"]);
   expect(await last()).toEqual((await inspect()).spine.draft);
 

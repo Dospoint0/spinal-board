@@ -425,11 +425,15 @@ button:active {
   overflow: auto;
 }
 
-[data-viewer-animation] > [role="option"] {
+[data-viewer-animation] > [role="option"],
+[data-viewer-action-animation-list] > [role="option"] {
   cursor: pointer;
 }
 
-[data-viewer-animation] > [aria-selected="true"] {
+/* B-084: the action step's animation picker marks its highlighted entry the same way.
+   PLACEHOLDER: not designed (popup look). */
+[data-viewer-animation] > [aria-selected="true"],
+[data-viewer-action-animation-list] > [aria-selected="true"] {
   text-decoration: underline;
 }
 
