@@ -56,7 +56,8 @@ import { assetUrl } from "./asset-source.js";
  *       in scene-press.js, installed
  *       onto SceneController by installScenePress at the end of this file)
  *     setSpineDraftParts, setSpineDraftCrop, clearSpineDraftCrop (B-078),
- *       playSpineAction, _showActionBubble, stopSpineAction   Spine drafts and action runs
+ *       playSpineAction, _showActionBubble, stopSpineAction,
+ *       endSpineActionAfterPass               Spine drafts and action runs
  *     _spriteRect                             a sprite's on-stage box (bubbles, backdrop sampling)
  *     (speech bubbles and bubble elements: methods in scene-bubbles.js, installed
  *       onto SceneController by installSceneBubbles at the end of this file)
@@ -1033,6 +1034,16 @@ export class SceneController {
    * Why: animation selection can release the action before applying manual playback. */
   stopSpineAction(id) {
     return this.sprites.get(id)?.model.stopSpineAction() ?? false;
+  }
+
+  /** In: sprite id. Out: true when a running looping action set on that sprite was told to
+   *   finish its current pass; false for no sprite, no running action, a finite action, or a
+   *   set already ending.
+   * Why: callers with their own press handling (the configurer's Interact) end a held looping
+   *   hold like the stage does (owner 2026-12-16, Q18/Q19 Option A).
+   * Side effects: the set completes after its pass: endIdle, else the prior track. */
+  endSpineActionAfterPass(id) {
+    return this.sprites.get(id)?.model.spineActionRun?.endAfterPass() ?? false;
   }
 
   /** In: sprite. Out: its unrotated on-stage box { left, top, right, bottom } in canvas CSS px, or null.

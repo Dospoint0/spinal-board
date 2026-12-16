@@ -13,6 +13,7 @@
  *   installProbe    page helpers: models by role, stable press points, track
  *   pressAt / readRole   mouse press at a stage point / { track, active } of a role
  *   expectHolds     the shared press assertions for one page (incl. Q18 looping hold release)
+ *   (editor test also covers scene.endSpineActionAfterPass, Q19 Option A)
  */
 import { test, expect } from "playwright/test";
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -221,6 +222,34 @@ test("editor Preview: hold actions wait for release or the threshold; voice and 
     await page.waitForTimeout(2500);
     expect(await readRole(page, "holder")).toEqual({ track: "walk", active: false });
     expect(await page.evaluate(() => window.holdProbe.model("holder").spineActionRun?.lastPass)).toBe(false);
+
+    // Q19 Option A: scene.endSpineActionAfterPass(spriteId) ends a running looping set after its
+    // current pass (then prior track: no endIdle), true once; false otherwise.
+    await freshPoint(page, "holder", "head");
+    const ended = await page.evaluate(async () => {
+      const { scene } = window.__spineViewer;
+      const sprite = scene.findSpriteByModel(window.holdProbe.model("holder"));
+      const out = { noSprite: scene.endSpineActionAfterPass(-1), idle: scene.endSpineActionAfterPass(sprite.id) };
+      const finite = scene.playSpineAction(sprite.id, { steps: [{ animation: { name: "jump" } }] });
+      out.finite = scene.endSpineActionAfterPass(sprite.id);
+      out.finiteDone = await finite;
+      window.holdEnded = scene.playSpineAction(sprite.id, { loop: true, steps: [{ animation: { name: "aim" } }, { animation: { name: "run" } }] });
+      return out;
+    });
+    expect(ended).toEqual({ noSprite: false, idle: false, finite: false, finiteDone: true });
+    await expect.poll(() => readRole(page, "holder"), FAST).toEqual({ track: "run", active: false });
+    await expect.poll(() => readRole(page, "holder"), FAST).toEqual({ track: "aim", active: false });
+    await page.evaluate(() => window.holdProbe.record("holder"));
+    expect(await page.evaluate(() => {
+      const { scene } = window.__spineViewer;
+      const id = scene.findSpriteByModel(window.holdProbe.model("holder")).id;
+      return [scene.endSpineActionAfterPass(id), scene.endSpineActionAfterPass(id)];
+    })).toEqual([true, false]);
+    expect(await page.evaluate(() => window.holdEnded)).toBe(true);
+    expect(await readRole(page, "holder")).toEqual({ track: "idle", active: false });
+    expect(await page.evaluate(() => window.holdProbe.model("holder").spineActionRun)).toBeNull();
+    const seen = await page.evaluate(() => window.holdProbe.recorded());
+    expect(seen[0] === "aim" ? seen : ["aim", ...seen]).toEqual(["aim", "run", "idle"]);
 
     // A looping click set is unchanged: it keeps looping after the release.
     await page.evaluate(() => {
