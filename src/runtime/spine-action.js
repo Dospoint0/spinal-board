@@ -100,12 +100,15 @@ export class SpineAction {
     if (!this.finished) this.finish(true);
   }
 
-  /** In: none. Out: none.
+  /** In: none. Out: true when this call made a running looping set end after its pass; false
+   *   for a finished run, a finite set, or one already ending.
    * Why: a looping hold set finishes its current pass after release, then returns to idle
    *   (owner 2026-12-16, B-087 Q18); a finished run or a finite set is left alone.
    * Side effects: the run completes (true) instead of wrapping to its first step. */
   endAfterPass() {
-    if (!this.finished && this.action.loop) this.lastPass = true;
+    if (this.finished || !this.action.loop || this.lastPass) return false;
+    this.lastPass = true;
+    return true;
   }
 
   /** In: promises of the step's voice and bubble. Out: none; advances once all settle.
