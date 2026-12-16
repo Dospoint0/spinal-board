@@ -5,7 +5,9 @@
  *   Tests: "?" opens and closes it and it lists the editor shortcuts; "?" typed in a
  *     field does not open it; Escape and an outside click close it; the "?" button
  *     toggles it; the strip does not grow; with the strip hidden (H) "?" still
- *     opens it on its own.
+ *     opens it on its own; B-075: at 1280x800 and 1600x900 it is taller and wider than
+ *     the shared popover, inside the window, right-anchored, no sideways scrolling
+ *     (also with the strip hidden).
  *
  * NOTES
  *   Markup and wording are PLACEHOLDER (src/editor/shortcut-help/); the tests check
@@ -77,6 +79,52 @@ test("? typed into a field does not open the help; the ? button toggles it", asy
   await btn.click();
   await expect(panel).toBeHidden();
 });
+
+/** In: page, the open help panel locator. Out: its box; asserts it sits inside the window,
+ *   is bigger than the shared 260 x 300 popover and no group scrolls sideways.
+ * Why: B-075 asks for a taller and wider help that still fits the viewport. */
+async function expectRoomyAndInside(page, panel) {
+  const box = await panel.boundingBox();
+  const vp = page.viewportSize();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+  expect(box.width).toBeGreaterThan(260);
+  expect(box.height).toBeGreaterThan(300);
+  const overflow = await panel.evaluate((el) => {
+    const list = el.querySelector("#shortcut-help-list");
+    return [list, ...list.children].filter((node) => node.scrollWidth > node.clientWidth).length;
+  });
+  expect(overflow).toBe(0);
+  return box;
+}
+
+for (const [width, height] of [[1280, 800], [1600, 900]]) {
+  test(`B-075: at ${width}x${height} the help is taller and wider, inside the window, anchored at the strip's right end`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await bootEditor(page);
+    const panel = page.locator("#shortcut-help-panel");
+    await page.keyboard.press("?");
+    await expect(panel).toBeVisible();
+    const box = await expectRoomyAndInside(page, panel);
+    // Still anchored above the "?" button's wrapper at the strip's right end.
+    const btn = await page.locator("#shortcut-help-wrap").boundingBox();
+    expect(Math.abs(box.x + box.width - (btn.x + btn.width))).toBeLessThanOrEqual(1);
+    expect(box.y + box.height).toBeLessThanOrEqual(btn.y);
+    // The text size is unchanged (owner): the body font, not shrunk.
+    const sizes = await panel.evaluate((el) => [getComputedStyle(el.querySelector("dd")).fontSize, getComputedStyle(document.body).fontSize]);
+    expect(sizes[0]).toBe(sizes[1]);
+
+    // With the strip hidden it opens at the bottom-right, same size rules.
+    await page.keyboard.press("?");
+    await page.keyboard.press("h");
+    await page.keyboard.press("?");
+    await expect(panel).toBeVisible();
+    const hidden = await expectRoomyAndInside(page, panel);
+    expect(Math.abs(hidden.x + hidden.width - width)).toBeLessThanOrEqual(1);
+  });
+}
 
 test("with the bottom strip hidden (H), ? still opens the help on its own", async ({ page }) => {
   await bootEditor(page);

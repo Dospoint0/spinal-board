@@ -20,6 +20,7 @@ How it works: `main.js` calls `createShortcutHelp(deps)`; the factory renders `S
 - PLACEHOLDER: not designed: the "?" button label, the list markup (native `<section>`/`<h3>`/`<dl>`/`<kbd>`), the grouping and all wording.
 - The list is not generated from the handlers: when a shortcut is added or changed, update `shortcuts.js` too (the files are named in its header).
 - While the bottom bar is hidden (H or its tab) the button stays hidden, but "?" still opens the popover on its own at the bottom-right (owner 2026-12-15; `style.css` `body.hide-bottom #shortcut-help-wrap:has(...)`).
+- B-075 (owner 2026-12-16): the popover is wider and taller than the shared `.multiselect-panel` (`style.css` `#shortcut-help-panel`: `min(560px, 100vw - 16px)` wide, up to `min(720px, 100vh - 120px)` tall; PLACEHOLDER: not designed values); text size unchanged. A longer list still scrolls vertically.
 
 ## Tests
-`tests/e2e/shortcut-help.spec.js` ("?", typing guard, Escape, outside click, button, strip size, "?" with the strip hidden); `editor-layout.spec.js` (button at the strip's right end, no extra height).
+`tests/e2e/shortcut-help.spec.js` ("?", typing guard, Escape, outside click, button, strip size, "?" with the strip hidden, B-075 size at 1280x800 / 1600x900); `editor-layout.spec.js` (button at the strip's right end, no extra height).
