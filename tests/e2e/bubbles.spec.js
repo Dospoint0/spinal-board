@@ -19,10 +19,11 @@ import { normaliseBubble, bubbleFontFiles } from "../../src/runtime/bubble-confi
 /** In: page, scope (editor stage by default, so the configurer's preview bubble never counts; "" on a wallpaper). */
 const liveText = (page, scope = "#stage-content ") => page.locator(`${scope}.sb-bubble:not(.sb-out) .sb-text`);
 
-/** In: editor page. Out: locator factory for the menu's controls (`control(name)`) and the menu.
+/** In: editor page, optional trigger (locator; default: the sprite panel's Configure asset).
+ * Out: locator factory for the menu's controls (`control(name)`) and the menu.
  * Why: B-056 moved the bubble content controls into the configurer opened on the sprite. */
-async function openBubbleMenu(page) {
-  await page.locator("#asset-configurer-btn").click();
+async function openBubbleMenu(page, trigger = page.locator("#asset-configurer-btn")) {
+  await trigger.click();
   const menu = page.locator('#asset-configurer-dialog [data-viewer-tool="bubble"]');
   await expect(menu).toBeVisible();
   return { menu, control: (name) => menu.locator(`[data-viewer-bubble-${name}]`) };
@@ -46,6 +47,14 @@ async function clickActiveSprite(page) {
   const c = await page.evaluate(() => window.__spineViewer.activeCenter);
   const box = await page.locator("#stage-canvas").boundingBox();
   await page.mouse.click(box.x + c.x, box.y + c.y);
+}
+
+/** In: editor page. Out: none; the active sprite's bubble element is selected (bubble panel shown).
+ * Why: B-056 placement lives in the bubble panel; setup goes through the test hook
+ *   (bubble-panel.spec.js covers the real row and stage selection). */
+async function selectBubble(page) {
+  expect(await page.evaluate(() => window.__spineViewer.bubbles.select(window.__spineViewer.activeId))).toBe(true);
+  await expect(page.locator("#bubble-panel")).toBeVisible();
 }
 
 test("bubble config is normalised and only themed fonts are requested", () => {
@@ -76,6 +85,8 @@ test("a clicked sprite shows its bubble lines in turn and keeps them after reloa
   await control("theme").selectOption("pixel");
   await control("lines").fill("First line\nSecond line");
   await closeConfigurer(page);
+  await expect(page.locator("#bubble-section")).toBeHidden(); // the sprite is selected, not its bubble
+  await selectBubble(page);
   await expect(page.locator("#bubble-section")).toBeVisible();
 
   for (const expected of ["First line", "Second line", "First line"]) {
@@ -106,6 +117,7 @@ test("a clicked sprite shows its bubble lines in turn and keeps them after reloa
 test("a bubble is dragged into place relative to its sprite and follows it", async ({ page }) => {
   await bootEditor(page);
   await setBubble(page, "speech", "Over here");
+  await selectBubble(page);
   await expect(page.locator("#bubble-place-reset")).toBeDisabled();
   await page.click("#bubble-place");
   const body = page.locator(".sb-handle-body");
@@ -181,6 +193,7 @@ test("a bubble is dragged into place relative to its sprite and follows it", asy
   const reloaded = await page.evaluate(() => window.__spineViewer.sprites()[0].bubble);
   expect(reloaded.place.tip.u).toBeCloseTo(0.5, 1);
   expect(reloaded.bone.length).toBeGreaterThan(0);
+  await selectBubble(page);
   await page.click("#bubble-place-reset");
   expect(await page.evaluate(() => window.__spineViewer.sprites()[0].bubble.place)).toBeNull();
 });
@@ -200,6 +213,7 @@ async function setZoom(page, percent) {
  * Out: the bubble box after "Position on stage" is switched on (handles shown).
  * Why: placing mode re-shows the bubble, so it is measured at the current zoom. */
 async function placedBox(page, id) {
+  if ((await page.evaluate(() => window.__spineViewer.bubbles.selected)) === null) await selectBubble(page);
   await page.click("#bubble-place");
   await expect(page.locator(".sb-handle-body")).toBeVisible();
   return page.evaluate((key) => window.__spineViewer.bubbleBox(key), id);
@@ -208,10 +222,14 @@ async function placedBox(page, id) {
 test("B-056: a bubble being positioned shows the settings changed in the configurer", async ({ page }) => {
   await bootEditor(page);
   await setBubble(page, "speech", "Before");
+  await selectBubble(page);
   await page.click("#bubble-place");
   await expect(page.locator(".sb-handle-body")).toBeVisible();
   await expect(liveText(page)).toHaveText("Before");
-  const { control } = await openBubbleMenu(page);
+  // The sprite panel (Configure asset) is hidden while the bubble is selected; the
+  // sprite's layer row opens the same configurer without changing the selection.
+  const id = await page.evaluate(() => window.__spineViewer.activeId);
+  const { control } = await openBubbleMenu(page, page.locator(`.element-item[data-sprite-id="${id}"] .element-edit`).first());
   await control("lines").fill("After");
   await control("theme").selectOption("pixel");
   await closeConfigurer(page);

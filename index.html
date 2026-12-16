@@ -266,19 +266,6 @@
             </div>
           </details>
 
-          <!-- Speech bubble placement only (B-056): the bubble's content is edited in the
-               asset configurer's Speech bubble menu; shown for sprites with a bubble. -->
-          <details class="panel-section" id="bubble-section" open hidden>
-            <summary><h3>Speech bubble</h3></summary>
-            <div class="bubble-options">
-              <div class="field-row">
-                <button id="bubble-place" type="button" aria-pressed="false" title="Drag the bubble on the stage, and the pink dot to point its tail">Position on stage</button>
-                <button id="bubble-place-reset" type="button" title="Go back to automatic placement above the head">Auto position</button>
-              </div>
-              <div id="bubble-place-hint" class="panel-hint hidden">Drag the bubble to move it and the pink dot to the mouth. Its position is saved relative to the element, so it moves, scales and mirrors with it.</div>
-            </div>
-          </details>
-
           <details class="panel-section" open>
             <summary><h3>Transform</h3></summary>
             <label class="field checkbox-field">
@@ -411,6 +398,53 @@
                 <output id="look-shadow-direction-value">0°</output>
               </label>
             </div>
+          </details>
+        </div>
+
+        <!-- Bubble panel (B-056): shown while a speech-bubble element is selected
+             (src/editor/panel-modes/). The bubble's content is edited in the asset
+             configurer's Speech bubble menu. PLACEHOLDER: not designed: section names,
+             the Visible / Locked / Size / Colour / Theme colour / Opacity labels and titles. -->
+        <div id="bubble-panel" class="panel-content hidden">
+          <details class="panel-section" id="bubble-section" open>
+            <summary><h3>Speech bubble</h3></summary>
+            <div class="bubble-options">
+              <div class="field-row">
+                <label class="field checkbox-field">
+                  <input type="checkbox" id="bubble-visible" title="Show or hide this bubble in the editor" />
+                  <span>Visible</span>
+                </label>
+                <label class="field checkbox-field">
+                  <input type="checkbox" id="bubble-locked" title="Lock this bubble against moves on the stage" />
+                  <span>Locked</span>
+                </label>
+              </div>
+              <div class="field-row">
+                <button id="bubble-place" type="button" aria-pressed="false" title="Drag the bubble on the stage, and the pink dot to point its tail">Position on stage</button>
+                <button id="bubble-place-reset" type="button" title="Go back to automatic placement above the head">Auto position</button>
+              </div>
+              <div id="bubble-place-hint" class="panel-hint hidden">Drag the bubble to move it and the pink dot to the mouth. Its position is saved relative to the element, so it moves, scales and mirrors with it.</div>
+            </div>
+          </details>
+          <details class="panel-section" id="bubble-look-section" open>
+            <summary><h3>Bubble look</h3></summary>
+            <div class="field slider-field">
+              <label for="bubble-scale-range">Size</label>
+              <input type="range" id="bubble-scale-range" min="0.25" max="4" step="0.01" value="1" title="Bubble size (×)" />
+              <input type="number" id="bubble-scale-number" aria-label="Size" min="0.25" max="4" step="0.01" value="1.00" />
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span>Colour</span>
+                <input type="color" id="bubble-colour" value="#ffffff" title="Bubble fill colour" />
+              </label>
+              <button id="bubble-colour-reset" type="button" title="Use the theme's fill colour">Theme colour</button>
+            </div>
+            <label class="field slider-field">
+              <span>Opacity</span>
+              <input type="range" id="bubble-opacity-range" min="0" max="100" value="100" title="Bubble transparency" />
+              <output id="bubble-opacity-value">100%</output>
+            </label>
           </details>
         </div>
 

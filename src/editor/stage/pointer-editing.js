@@ -21,7 +21,7 @@
  * Out: { wirePointerEditing }
  * Why: selection, click animations and drag/resize/rotate share the same pointer stream. */
 export function createPointerEditing(ctx, parts) {
-  const { scene, state, getPerspective, syncControlsToActive, clientToStage } = ctx;
+  const { scene, state, getPerspective, syncControlsToActive, clientToStage, bubbleSelection } = ctx;
   const { stageCanvas } = ctx.elements;
 
   /** In: none (parts are complete by now).
@@ -46,6 +46,7 @@ export function createPointerEditing(ctx, parts) {
       // extend past the artwork (B-061).
       const sprite = state.editMode ? scene.spriteAtPoint(p.x, p.y) : scene.spriteForPress(p.x, p.y);
       if (!sprite) return;
+      bubbleSelection.clear(); // the sprite itself is selected, not its bubble
       scene.activateSprite(sprite.id);
 
       if (state.editMode) {
