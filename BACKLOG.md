@@ -10,26 +10,8 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 
-#### Open (B-069, asked 2026-12-16, no answer yet)
-1. Old one-type bubble steps now wait for their bubble (uniform rule). Moot now: the action editor converts old steps on load (B-069 d).
-2. Stopping a running action (Stop/Reset, a new action replacing a looping set, picking another animation): leave its voice and bubble playing (current), or stop the voice and hide the bubble?
-3. Old-step reading code in the runtime (`_decodeLegacyStep`, legacy `stepContent`): keep reading and converting old steps (current); delete it (files with old steps lose them on load, `unknownStepType`); or delete it after a one-time migration of stored files and scenes.
-4. Step editor line numbers: shown from 1 (stored from 0; current placeholder) or from 0?
-
-#### Open (B-056, asked 2026-12-16, no answer yet)
-5. Can a locked sprite's bubble still be selected and moved in Edit mode? Current: only the bubble's own lock blocks it. Alternative: a locked sprite also locks its bubble.
-
-#### Open (TODO triage 2026-12-16, asked, no answer yet)
-6. Answered 2026-12-16: B-077 uses Shift+E (plain E stays Edit mode).
-7.–10. Answered 2026-12-16 (DECISIONS "TODO triage answers"): B-078 crop the drawable area in the asset; B-085 the inspector's animation controls also in the configurer, animation editing tabled; B-086 per sprite; B-087 both.
-
-#### Open (B-056 editor step, 2026-12-16)
-11. "Position on stage" and "Auto position" now live only in the bubble panel (moved out of the sprite's panel). Keep, or show them in both?
-12. Reaching the bubble panel: today only by selecting the bubble's layer row, or the bubble on the stage in Edit mode (bubbles aren't on screen outside Edit mode). Keep; also select a bubble clicked while it shows in Preview; or add a "select bubble" entry to the sprite panel?
-#### Open (configurer wave, 2026-12-16)
-13. Changing a drawn hitbox's bone: no control (current), or a bone select for the selected hitbox that re-projects its shape?
-14. Hover preview on End idle: keep a plain dropdown (current), or the same preview picker as steps?
-15. Choosing the idle animation in the configurer's Playback menu: change only the sprite on the stage (current; the left Animations list drives the preview), or also play it in the preview and move the Animations list selection to it?
+#### Answered 2026-12-16 (questions 1–5, 11–15; DECISIONS "Open questions round 3"): keep current behaviour everywhere
+1. Converted old bubble steps wait for their bubble (uniform rule). 2. A stopped action leaves its voice and bubble running (stopping them: LONG_TERM_GOALS). 3. Old-step reading code stays (removal: LONG_TERM_GOALS). 4. Step editor line numbers from 1 (file stores 0). 5. Only a bubble's own lock blocks it. 11. "Position on stage"/"Auto position" only in the bubble panel. 12. Bubble panel reached as today (alternatives and a shortcut: LONG_TERM_GOALS). 13. No bone control for a drawn hitbox (redraw). 14. End idle stays a plain dropdown (hover preview: LONG_TERM_GOALS). 15. Playback idle changes only the stage sprite (preview follow: LONG_TERM_GOALS).
 Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
 
 ### Design input needed: speech-bubble elements (B-056)
@@ -260,7 +242,7 @@ Next: (d) viewer action editor writes combined steps, offering voice line/next/c
 Done 2026-12-16: (d) the viewer writes combined steps only (Animation with None, Voice, Bubble, parts per step; a change that would empty a step is refused); old steps are converted on load and in host drafts; copy/paste and apply-to-all carry the new shape; optional `voiceClips` viewer option (Clip offered only when given). viewer-action-steps spec.
 Done 2026-12-16: (e) `scene.voiceClipNames()` (runtime) and `voiceClips` wiring in `asset-configurer-target.js`; the step's Clip option lists the scene's clips (asset-configurer spec). Still open: configurer Play can't find a clip from another sprite's library (preview scene has one sprite). Legacy step code removal waits on question 3.
 Confirmed 2026-12-16: a click ignored during a finite action plays no voice/bubble either (current behaviour).
-Needs: questions 2–4 (Questions for the owner) for stop behaviour, legacy code and line numbering; (e) does not depend on them.
+Needs: nothing (questions 1–4 answered 2026-12-16: keep current behaviour; stop-on-stop and legacy removal tabled in LONG_TERM_GOALS).
 
 ### B-089: Overlays category eye, lock and "only" don't apply to bubbles
 From: found by agent (B-056 editor step).
@@ -287,7 +269,7 @@ Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runti
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
 Done 2026-12-16: context-based right panel (none/sprite/background; the bubble entry stays unreachable until bubble elements exist), collapsible right-panel sections and configurer menus, configurer Bubble menu (shape, theme, lines, order, size, duration, anchor bone, preview) for the opening sprite, absent in the standalone viewer; the inspector keeps placement only.
 Done 2026-12-16 (editor): bubble panel in the context-based right panel (Visible, Locked, Position on stage / Auto position; Size, Colour + Theme colour, Opacity; collapsible); bubble rows (Overlays and All, in the sprite's layer, eye/lock/select/Edit); Edit mode pins bubbles, a click picks a bubble before a sprite, drag moves, corner handle resizes; `src/editor/bubble-selection/`. "Position on stage"/"Auto position" moved from the sprite panel to the bubble panel (to confirm). bubble-panel spec; integrated full suite 322/322 (4 skipped). Export applies the look (runtime step). Runtime follow-up: B-089.
-Remaining: owner confirmations (question 11–12) and design input below.
+Remaining: design input below (questions 5, 11, 12 answered 2026-12-16: keep current behaviour).
 Done 2026-12-16 (runtime): `setSpriteBubbleLook` (colour fill / opacity / scale 0.25–4), `setBubbleHidden` / `setBubbleLocked`, `bubbleElements()` + `bubbleElementsChanged`, `pinBubbleElements(on)`, `bubbleAtPoint`, public `bubbleBox`, `setBubblePlace`; optional scene fields on `sprite.bubble`, no version bump (same as rotation/spineEdits); exports apply the look and ignore eye/lock. bubble-elements spec. Later the same day: a locked bubble no longer moves via "Position on stage" (`_bubbleMovable`, test kept); the bubble methods moved word for word to `src/runtime/scene-bubbles.js` and are installed on `SceneController` (same interface; scene.js ~1,980 lines).
 Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
