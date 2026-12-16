@@ -95,7 +95,7 @@ test("Playback menu shows the sprite's settings and writes changes through the h
   await expect(menu).toHaveAttribute("open", "");
   // Right side: after the Spine menus, before the Speech bubble menu (none here: no onBubble).
   expect(await page.locator("[data-viewer-tools] > [data-viewer-tool]").evaluateAll((n) => n.map((e) => e.dataset.viewerTool)))
-    .toEqual(["parts", "hitboxes", "actions", "colour", "playback"]);
+    .toEqual(["parts", "hitboxes", "actions", "colour", "crop", "playback"]);
   await expect(control(page, "animation")).toHaveValue(idle);
   expect(await control(page, "animation").locator("option").evaluateAll((o) => o.map((n) => n.value))).toEqual(animations);
   expect(await control(page, "click").locator("option").evaluateAll((o) => o.map((n) => n.value))).toEqual(["none", ...animations]);

@@ -37,6 +37,8 @@ export function createPreviewTools({ tools, side, scene, stage, canvas, pointerT
     toolSection("hitboxes", "Hitboxes", authoring.hitboxes),
     toolSection("actions", "Actions", authoring.actions),
     toolSection("colour", "Colour", colour.element),
+    // PLACEHOLDER: not designed (B-078 Spine crop menu: name and place after Colour).
+    toolSection("crop", "Crop", authoring.crop),
   ];
   const png = [
     ["crop", "Crop"], ["resize", "Resize"], ["rotate-flip", "Rotate/Flip"],

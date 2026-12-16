@@ -9,8 +9,9 @@
  *     togglePart           update one default slot visibility
  *     animationChanged                       re-apply the animation parts filter
  *     removeHitbox / renameHitbox            edit the selected trigger
+ *     setCrop                                set or clear the draft's crop (B-078)
  *     resetEdits                             Reset: drop the draft (a sprite's Spine edits) for the file (B-066)
- *     ready / refresh / syncParts / inspect reflect the current draft in the preview
+ *     ready / refresh / syncParts / syncCrop / inspect   reflect the current draft in the preview
  *     update               apply one companion edit and refresh the tools
  *
  * NOTES
@@ -22,6 +23,7 @@ import { createHitboxDrawing } from "./hitbox-drawing.js";
 import { createHitboxOverlay } from "./hitbox-overlay.js";
 import { createPartFinder } from "./part-finder.js";
 import { createSpineActionAuthoring } from "./spine-action-authoring.js";
+import { createSpineCropControls } from "./spine-crop-controls.js";
 import { createSpineDraftData, seedSpineDraft } from "./spine-draft-data.js";
 import { createSpinePartControls } from "./spine-part-controls.js";
 
@@ -51,6 +53,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   const feedback = document.createElement("output");
   feedback.dataset.viewerSpineStatus = "";
   actionPanel.append(action.element, feedback);
+  const crop = createSpineCropControls({ onApply: setCrop, onClear: () => setCrop(null) });
   // Mirrors the PNG tools' reset button (png-tool-controls.js); refusals use the feedback output.
   const resetButton = document.createElement("button");
   resetButton.type = "button";
@@ -61,7 +64,10 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
 
   scene.on("status", (sprite, status) => {
     if (active?.sprite !== sprite) return;
-    if (status.code === "loaded") syncParts();
+    if (status.code === "loaded") {
+      syncParts();
+      syncCrop();
+    }
     refresh();
     finder.refresh();
   });
@@ -77,7 +83,10 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     session.file = createSpineDraftData(draft, () => sprite.model.companion,
       { onSpineEdits: onSpineEdits ?? null, onRevert: () => reverted(session) });
     active = session;
-    if (sprite.status?.code === "loaded") syncParts();
+    if (sprite.status?.code === "loaded") {
+      syncParts();
+      syncCrop();
+    }
     refresh();
   }
 
@@ -86,6 +95,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   function reverted(session) {
     if (active !== session) return;
     if (ready()) scene.setSpineDraftParts(session.sprite.id, session.file.read().parts.hidden);
+    syncCrop();
     feedback.value = "Edit not applied";
     refresh();
   }
@@ -144,6 +154,14 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     }, { outlines: false });
   }
 
+  /** In: crop { x, y, width, height } in skeleton units, or null to remove it.
+   * Out: none; stores it in the draft (published to a host like any edit) and shows it in the preview.
+   * Why: B-078: the crop is a companion field, saved with the asset or in the sprite's Spine edits;
+   *   the draft companion's validation refuses a bad rectangle ("Edit not applied"). */
+  function setCrop(rect) {
+    update((file) => { file.crop = rect; }, { crop: true, outlines: false });
+  }
+
   /** In: Reset button click. Out: drops the draft once the host (if any) accepts `onSpineEdits(null)`,
    *   then shows the file companion's parts, hitboxes and actions; a refusal keeps the draft.
    * Why: B-066: a sprite's Spine edits can be dropped so the stage uses the file again.
@@ -161,6 +179,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
       const file = session.file.read();
       if (!file.hitboxes.some(({ id }) => id === session.selectedId)) session.selectedId = null;
       if (ready()) scene.setSpineDraftParts(session.sprite.id, file.parts.hidden);
+      syncCrop();
     } else feedback.value = "Edit not applied";
     refresh();
   }
@@ -184,6 +203,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     if (outlines) overlay.show(file.hitboxes);
     hitboxes.show({ bones: enabled ? sprite.model.boneNames : [], hitboxes: file.hitboxes, selectedId, drawing, enabled });
     action.refresh({ file, enabled, slots, rows });
+    crop.show({ crop: file.crop ?? null, bounds: enabled ? sprite.model.setupBounds ?? null : null, enabled: enabled && !drawing });
     resetButton.disabled = !enabled || drawing || active.resetting || !active.draft.companion;
   }
 
@@ -193,12 +213,22 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     if (active?.draft.companion) scene.setSpineDraftParts(active.sprite.id, active.file.read().parts.hidden);
   }
 
+  /** In: none. Out: previews the draft's crop (none = uncropped), or the file's when there is no draft.
+   * Why: B-078: the draft replaces the file companion, crop included; a load drops the runtime's draft crop. */
+  function syncCrop() {
+    if (active?.sprite.status?.code !== "loaded") return;
+    const { sprite, draft } = active;
+    if (draft.companion) scene.setSpineDraftCrop(sprite.id, draft.companion.crop ?? null);
+    else scene.clearSpineDraftCrop(sprite.id);
+  }
+
   /** In: companion mutation and optional refresh options. Out: whether validation accepted it.
    * Why: every editing control uses the shared versioned companion model. */
   function update(mutate, options) {
     if (!ready() || active.drawing) return false;
     const changed = active.file.change(mutate);
     if (changed && options?.parts) syncParts();
+    if (changed && options?.crop) syncCrop();
     if (!changed) feedback.value = "Edit not applied";
     refresh(changed ? options : undefined);
     return changed;
@@ -211,6 +241,6 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
       audition: action.audition.current(), played: action.played() };
   }
 
-  return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, resetButton, show, clear, inspect,
+  return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, crop: crop.element, resetButton, show, clear, inspect,
     toolChanged: drawing.toolChanged, animationChanged };
 }
