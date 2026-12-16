@@ -181,6 +181,46 @@ test("setBubblePlace moves a bubble in stage px, follows the sprite and respects
   expect(await scene(page, (s, i) => s.sprites.get(i).bubble.place)).toBeNull();
 });
 
+test("a locked bubble does not move by dragging it while positioned on stage", async ({ page }) => {
+  await bootEditor(page);
+  const id = await addBubble(page);
+  await scene(page, (s) => {
+    window.movedEvents = 0;
+    s.on("bubbleMoved", () => { window.movedEvents++; });
+  });
+  const box = () => scene(page, (s, i) => s.bubbleBox(i));
+  const place = () => scene(page, (s, i) => s.sprites.get(i).bubble.place);
+  const dragBody = async () => {
+    const b = await page.locator(".sb-handle-body").boundingBox();
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 30, y + 20);
+    await page.mouse.move(x - 60, y + 40);
+    await page.mouse.up();
+  };
+  // Locked before "Position on stage", and locked while positioning: neither drag moves it.
+  for (const lockFirst of [true, false]) {
+    if (lockFirst) await scene(page, (s, i) => s.setBubbleLocked(i, true));
+    await scene(page, (s, i) => s.editSpriteBubble(s.sprites.get(i)));
+    await expect(page.locator(".sb-handle-body")).toBeVisible();
+    if (!lockFirst) await scene(page, (s, i) => s.setBubbleLocked(i, true));
+    const before = await box();
+    await dragBody();
+    await page.waitForTimeout(100);
+    expect(await place()).toBeNull();
+    expect(await box()).toEqual(before);
+    expect(await page.evaluate(() => window.movedEvents)).toBe(0);
+    await scene(page, (s, i) => { s.stopBubbleEdit(); s.setBubbleLocked(i, false); });
+  }
+  // Unlocked, the same drag moves it (the test drives a working drag path).
+  await scene(page, (s, i) => s.editSpriteBubble(s.sprites.get(i)));
+  await expect(page.locator(".sb-handle-body")).toBeVisible();
+  await dragBody();
+  await expect.poll(place).not.toBeNull();
+  expect(await page.evaluate(() => window.movedEvents)).toBe(1);
+});
+
 /**
  * In: page, testInfo, bubble config. Out: { fill, filter, hx } of the bubble shown after a click
  *   on the exported package's sprite.

@@ -58,7 +58,7 @@ import { assetUrl } from "./asset-source.js";
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
  *     setSpriteBubbleLook, setBubbleHidden, setBubbleLocked, _setBubbleFlag, bubbleElements,
- *       bubbleAtPoint, setBubblePlace, pinBubbleElements, _bubbleShowable,
+ *       bubbleAtPoint, setBubblePlace, pinBubbleElements, _bubbleMovable, _bubbleShowable,
  *       _syncBubbleVisibility, _redrawBubble, _refreshPinnedBubbles, _showPinned
  *                                             bubble elements (B-056: look, eye/lock, hit test, pinning)
  *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, setSpriteHaze,
@@ -1083,22 +1083,27 @@ export class SceneController {
   /** In: sprite, sampleText (shown when the bubble has no lines), { animate } (false re-draws in place).
    * Out: promise of the shown bubble, or null without a bubble.
    * Why: keep the sprite's bubble up with drag handles so it can be positioned ("Position on stage").
+   *   Drags of a locked bubble (locked before or during positioning) change nothing (`_bubbleMovable`).
    * Side effects: sets bubbleEditId; drags write `bubble.place`, persist and emit bubbleMoved. */
   editSpriteBubble(sprite, sampleText = "…", { animate = true } = {}) {
     const bubble = sprite?.bubble;
     if (!bubble) return null;
     this.bubbleEditId = sprite.id;
     const text = bubble.lines[Math.max(0, sprite.bubbleIndex)] ?? bubble.lines[0] ?? sampleText;
+    let moved = false;
     return this._bubbleLayer().show(sprite.id, this._bubbleSource(sprite), bubble, text, {
       name: this.charactersById.get(sprite.characterId)?.name ?? "",
       animate,
       editing: {
         onMove: ({ body, tip }) => {
-          if (!sprite.bubble) return;
+          if (!this._bubbleMovable(sprite)) return;
           const place = this._bubblePlaceFrom(sprite, body, tip);
           if (place) sprite.bubble.place = place;
+          moved ||= !!place;
         },
         onEnd: () => {
+          if (!moved) return;
+          moved = false;
           this.persistStage();
           this.emit("bubbleMoved", sprite);
         },
@@ -1239,7 +1244,8 @@ export class SceneController {
   }
 
   /** In: spriteId, locked (bool). Out: true if the bubble's own lock flag changed.
-   * Why: B-056 lock per bubble: bubbleAtPoint skips it and setBubblePlace refuses it.
+   * Why: B-056 lock per bubble: bubbleAtPoint skips it; setBubblePlace and "Position on
+   *   stage" drags (editSpriteBubble) leave its place unchanged.
    * Side effects: emits bubbleElementsChanged(sprite); persists. */
   setBubbleLocked(spriteId, locked) {
     return this._setBubbleFlag(spriteId, "locked", locked);
@@ -1318,7 +1324,7 @@ export class SceneController {
    */
   setBubblePlace(spriteId, place) {
     const sprite = this.sprites.get(spriteId);
-    if (!sprite?.bubble || sprite.bubble.locked) return false;
+    if (!this._bubbleMovable(sprite)) return false;
     let next = null;
     if (place) {
       const off = this._bubbleSource(sprite).offset() ?? { x: 0, y: 0 };
@@ -1348,6 +1354,13 @@ export class SceneController {
     this.bubblesPinned = !!on;
     if (this.bubblesPinned) this._refreshPinnedBubbles();
     else for (const id of this.bubbles?.persistentKeys ?? []) this.bubbles.hide(id, { immediate: true });
+  }
+
+  /** In: sprite (or undefined). Out: true if it has a bubble whose own lock is off.
+   * Why: the one rule for every write of `bubble.place` (setBubblePlace and the
+   *   "Position on stage" drag): a locked bubble never moves (B-056). */
+  _bubbleMovable(sprite) {
+    return !!sprite?.bubble && !sprite.bubble.locked;
   }
 
   /** In: sprite. Out: true if its bubble may show: it has one and, with applyHidden, neither
