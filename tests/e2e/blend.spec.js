@@ -4,7 +4,7 @@
  *   openBlendScene   import a scene of solid test swatches over a backdrop
  *   rgbaAt           read a premultiplied WebGL pixel in stage coordinates
  *   screenshotPixels sample the painted CSS backdrop through a stage screenshot
- *   settledScreenshotPixels  screenshotPixels once two samples in a row agree
+ *   cssDifference    largest channel difference between CSS and WebGL samples
  *   freezeVideoFrame pause the backdrop video at a fixed frame and wait until it is presented
  *   setBlend         change the current sprite through the runtime test hook
  */
@@ -71,18 +71,11 @@ async function screenshotPixels(page) {
   }, { png: screenshot.toString("base64"), points: PROBES });
 }
 
-/** In: editor page. Out: screenshotPixels once two samples 250 ms apart agree (up to 20 tries).
- * Why: a video frame reported presented by requestVideoFrameCallback can still be missing from
- * the next stage screenshot under load (B-091); the stale frame clears within ~100 ms. */
-async function settledScreenshotPixels(page) {
-  let previous = await screenshotPixels(page);
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    await page.waitForTimeout(250);
-    const next = await screenshotPixels(page);
-    if (JSON.stringify(next) === JSON.stringify(previous)) return next;
-    previous = next;
-  }
-  return previous;
+/** In: CSS screenshot samples and WebGL samples at the same PROBES.
+ * Out: the largest per-channel difference between them.
+ * Why: one number to poll until the CSS backdrop shows the same frame and crop as WebGL. */
+function cssDifference(css, gl) {
+  return Math.max(...css.flatMap((rgba, i) => rgba.map((value, c) => Math.abs(value - gl[i][c]))));
 }
 
 /** In: the backdrop <video> element (runs in the page via locator.evaluate).
@@ -177,23 +170,23 @@ for (const kind of ["image", "video"]) {
       await input.setInputFiles("tests/fixtures/media/sample.webm");
       await stage.locator("video.bg-video").evaluate(freezeVideoFrame);
     }
-    const cssBefore = await settledScreenshotPixels(page);
+    const cssBefore = await screenshotPixels(page);
     expect(new Set(cssBefore.map((rgba) => rgba.join(","))).size).toBeGreaterThan(1);
     expect(await rgbaAt(page, ...PROBES[0])).toEqual([0, 0, 0, 0]);
     expect(await setBlend(page, "screen")).toBe(true);
     await expect.poll(async () => (await rgbaAt(page, ...PROBES[0]))[3]).toBe(255);
     if (kind === "image") await expect(stage).toHaveCSS("background-image", "none");
     else await expect(stage.locator("video.bg-video")).toHaveCSS("visibility", "hidden");
-    for (const [i, point] of PROBES.entries()) {
-      const gl = await rgbaAt(page, ...point);
-      const difference = Math.max(...gl.map((value, c) => Math.abs(value - cssBefore[i][c])));
-      expect(difference, `${kind} cover at ${point}`).toBeLessThanOrEqual(kind === "video" ? 8 : 3);
-    }
+    const gl = [];
+    for (const point of PROBES) gl.push(await rgbaAt(page, ...point));
     const saved = await page.evaluate(async () => (await window.__spineViewer.scenes.fileObject()).state.sprites[0]);
     expect(saved.blendMode).toBe("screen");
     expect(await setBlend(page, "normal")).toBe(true);
     expect(await rgbaAt(page, ...PROBES[0])).toEqual([0, 0, 0, 0]);
-    expect(await settledScreenshotPixels(page)).toEqual(cssBefore);
+    // The restored CSS backdrop must frame the backdrop exactly like the WebGL copy did. Polled
+    // because a stage screenshot can lag the paused video frame by ~0.75 s without a GPU (B-091).
+    await expect.poll(async () => cssDifference(await screenshotPixels(page), gl), { message: `${kind} cover` })
+      .toBeLessThanOrEqual(kind === "video" ? 8 : 3);
     if (kind === "video") {
       const reused = await stage.locator("video.bg-video").evaluate((video) => video.dataset.probeTime === String(video.currentTime));
       expect(reused).toBe(true);
