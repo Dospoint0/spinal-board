@@ -66,7 +66,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
 
   await open.click();
   await expect(dialog).toBeVisible();
-  await expect(animation.locator("option")).toHaveCount(8); // cover, not the 11-animation normal variant
+  await expect(animation.getByRole("option")).toHaveCount(8); // cover, not the 11-animation normal variant
   expect(await tools(dialog)).toEqual([...SPINE_TOOLS, BUBBLE_TOOL]);
   const initialZoom = await zoom.inputValue();
   await expect(rotation).toHaveValue("0"); // not the scene's 37°
@@ -84,7 +84,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await expect(page.locator("#tint-color")).toHaveValue("#25a649"); // the inspector shows the active sprite's tint
 
   await row(normal).locator(".element-edit").click();
-  await expect(animation.locator("option")).toHaveCount(11);
+  await expect(animation.getByRole("option")).toHaveCount(11);
   await expect(colour).toHaveValue(initialColour);
   await close.click();
   await row(png).locator(".element-edit").click();
@@ -93,7 +93,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await close.click();
 
   await row(cover).locator(".element-edit").click();
-  await expect(animation.locator("option")).toHaveCount(8);
+  await expect(animation.getByRole("option")).toHaveCount(8);
   await expect(colour).toHaveValue("#25a649");
   await expect(zoom).toHaveValue(initialZoom);
   await expect(rotation).toHaveValue("0");

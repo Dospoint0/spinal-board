@@ -113,7 +113,7 @@ test("the local viewer opens files without loading the editor or saving its stat
   expect(requests.some((path) => path.startsWith("/api/"))).toBe(false);
 });
 
-test("Open folder shows a Spine model and its animation select switches animations", async ({ page }, testInfo) => {
+test("Open folder shows a Spine model and its animation list switches animations", async ({ page }, testInfo) => {
   const { errors } = await openViewer(page);
   const dir = await copyHero40(testInfo);
   const chooser = page.waitForEvent("filechooser");
@@ -126,11 +126,11 @@ test("Open folder shows a Spine model and its animation select switches animatio
     .toEqual(["animations", "parts", "hitboxes", "actions", "colour"]);
   expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
 
-  const select = page.locator("[data-viewer-animation]");
-  await expect(select).toBeVisible();
-  await expect(select).toHaveValue(shown.animation);
+  const list = page.locator("[data-viewer-animation]");
+  await expect(list).toBeVisible();
+  await expect(list.locator('[aria-selected="true"]')).toHaveText(shown.animation);
   const other = shown.animations.find((name) => name !== shown.animation);
-  await select.selectOption(other);
+  await list.locator(`[data-viewer-animation-option="${other}"]`).click();
   expect(await page.evaluate(() => window.__spinalViewer.inspect().animation)).toBe(other);
   expect(errors).toEqual([]);
 });
@@ -713,18 +713,18 @@ test("the animation-parts switch narrows both lists, follows the animation and c
   const allBones = await boneOptions(page);
   const used = page.locator("[data-viewer-animation-parts]");
   await expect(used).not.toBeChecked();
-  const select = page.locator("[data-viewer-animation]");
+  const choose = (name) => page.locator(`[data-viewer-animation-option="${name}"]`).click();
   const { animations } = await inspect();
   await used.check();
   const counts = {};
   for (const name of animations) {
-    await select.selectOption(name);
+    await choose(name);
     counts[name] = { parts: await visibleParts(page), bones: await boneOptions(page) };
   }
   const narrow = animations.find((name) => counts[name].parts.length < allParts.length);
   expect(narrow).toBeTruthy();
   expect(new Set(animations.map((name) => counts[name].parts.length)).size).toBeGreaterThan(1);
-  await select.selectOption(narrow);
+  await choose(narrow);
   expect(await visibleParts(page)).toEqual(counts[narrow].parts);
   expect(counts[narrow].bones.length).toBeLessThanOrEqual(allBones.length);
 

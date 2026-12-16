@@ -7,7 +7,8 @@
  *   openSpine   serve the static site, open viewer.html and drop the hero40 Spine files
  *   rects       bounding boxes and scroll state of the right side and its menus
  *   partColumns column count and names of the visible Parts rows
- *   Tests: bounded Parts list with Hitboxes/Actions on screen; Parts columns by width
+ *   Tests: bounded Parts list with Hitboxes/Actions on screen; Parts columns by width; left-side
+ *     animation list (B-081)
  */
 import { test, expect } from "playwright/test";
 import { readFile } from "node:fs/promises";
@@ -100,5 +101,54 @@ test("B-079: the Parts list uses several columns when the right side is wide and
   await page.setViewportSize({ width: 640, height: 800 });
   await expect.poll(async () => (await partColumns(page)).columns).toBe(1);
   expect((await partColumns(page)).names).toEqual(wide.names);
+  expect(errors).toEqual([]);
+});
+
+test("B-081: the left-side animation list shows every animation, loops the selected one and cycles with arrows only while focused", async ({ page }) => {
+  const { errors, inspect } = await openSpine(page);
+  const list = page.getByRole("listbox", { name: "Animation" });
+  const option = (name) => list.locator(`[data-viewer-animation-option="${name}"]`);
+  const selected = list.locator('[role="option"][aria-selected="true"]');
+  const { animations, animation } = await inspect();
+  expect(await list.getByRole("option").allTextContents()).toEqual(animations);
+  await expect(selected).toHaveText(animation);
+  // Left of the pointer tools and the preview.
+  const listBox = await list.boundingBox();
+  const canvas = await page.locator("[data-viewer-stage] canvas").boundingBox();
+  const toolsField = await page.locator("[data-viewer-pointer-tool]").first().boundingBox();
+  expect(listBox.x + listBox.width).toBeLessThanOrEqual(toolsField.x + 1);
+  expect(toolsField.x).toBeLessThan(canvas.x);
+  // Only the selected option is in the tab order (roving tabindex).
+  expect(await list.getByRole("option").evaluateAll((nodes) => nodes.map((node) => node.tabIndex)))
+    .toEqual(animations.map((name) => (name === animation ? 0 : -1)));
+
+  // Arrow keys do nothing while the list does not have focus.
+  await page.locator("body").click({ position: { x: 2, y: 2 } });
+  await page.keyboard.press("ArrowDown");
+  expect((await inspect()).animation).toBe(animation);
+
+  // Clicking selects, focuses and loops; arrows then move one entry and wrap at the ends.
+  const first = animations[0];
+  await option(first).click();
+  await expect(option(first)).toBeFocused();
+  expect(await inspect()).toMatchObject({ animation: first, loop: true });
+  await page.keyboard.press("ArrowDown");
+  await expect(selected).toHaveText(animations[1]);
+  await expect(option(animations[1])).toBeFocused();
+  expect(await inspect()).toMatchObject({ animation: animations[1], loop: true });
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(selected).toHaveText(animations.at(-1));
+  expect((await inspect()).animation).toBe(animations.at(-1));
+  await page.keyboard.press("ArrowDown");
+  expect((await inspect()).animation).toBe(first);
+  await page.keyboard.press("End");
+  expect((await inspect()).animation).toBe(animations.at(-1));
+
+  // The list scrolls on its own when the page is short.
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await expect.poll(() => list.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  await page.keyboard.press("Home");
+  await expect(option(first)).toBeInViewport();
   expect(errors).toEqual([]);
 });
