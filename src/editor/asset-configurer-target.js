@@ -4,7 +4,8 @@
  *
  * INDEX
  *   createConfigurerTarget       create a resolver for the editor session
- *     resolveConfigurerTarget    read the current character, variant, animation and the sprite's edits
+ *     resolveConfigurerTarget    read the current character, variant, animation, the sprite's edits
+ *                                and the scene's voice-clip names (B-069 e)
  *     isSameTarget               internal: whether a captured sprite still shows the captured asset
  *     applyPngEdits              publish PNG edits to the originating sprite
  *     applySpineEdits            publish a Spine companion edit to the originating sprite
@@ -37,7 +38,8 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
   /** In: a scene sprite ID.
    * Out: { character, options } for the shared configurer, or null.
    * Why: layers can target an unselected sprite; newly mounted libraries can
-   *   have the same IDs/paths but must not inherit another source's drafts. */
+   *   have the same IDs/paths but must not inherit another source's drafts.
+   *   `voiceClips` lists the scene's uploaded voice clips (B-069 e) for action steps. */
   function resolveConfigurerTarget(spriteId) {
     const sprite = sprites.get(spriteId);
     if (!sprite) return null;
@@ -64,6 +66,9 @@ export function createConfigurerTarget(scene, { onSpriteChanged = () => {} } = {
         onColour: (hex) => applyColour(sprite, character, hex),
         bubble: sprite.bubble ? structuredClone(sprite.bubble) : null,
         onBubble: (bubble) => applyBubble(sprite, character, bubble),
+        // B-069 (e): the scene's uploaded voice clips, offered as an action step's Clip.
+        // Guarded: scene.voiceClipNames is a runtime addition that may not exist yet.
+        voiceClips: typeof scene.voiceClipNames === "function" ? scene.voiceClipNames() : [],
         onFileSaved: () => clearFileEdits(sprite, character),
         onFileUndone: () => restoreFileEdits(sprite, character),
       },

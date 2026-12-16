@@ -14,49 +14,50 @@
  * NOTES
  *   Contexts: "none" (nothing selected: background panel + "Select an item to begin
  *   editing"), "sprite" (asset settings), "background" (a selected sprite with the
- *   Background switch on), "bubble" (PLANNED: registered, not reachable yet; its
- *   panel arrives with bubble selection). A newly selected asset opens in the
- *   sprite context; the switch moves between sprite and background while it stays
+ *   Background switch on), "bubble" (a selected speech-bubble element: the bubble
+ *   panel, no switch; B-056). A newly selected asset or bubble opens in its own
+ *   context; the switch moves between sprite and background while the asset stays
  *   selected. Only the Background switch unlocks the backdrop drag (owner 2026-12-15).
  */
 
 /** Selection context -> what the right panel shows. `panel` names a key of `panels`
- *  in createPanelModes (null: no panel yet), `empty` shows the empty message,
- *  `modeSwitch` shows the Asset / Background switch. Add a context with one line. */
+ *  in createPanelModes, `empty` shows the empty message, `modeSwitch` shows the
+ *  Asset / Background switch. Add a context with one line. */
 const PANEL_CONTEXTS = Object.freeze({
   none: { panel: "background", empty: true, modeSwitch: false },
   sprite: { panel: "asset", empty: false, modeSwitch: true },
   background: { panel: "background", empty: false, modeSwitch: true },
-  // PROVISIONAL: depends on bubble selection (B-056 later step); unreachable until then.
-  bubble: { panel: null, empty: false, modeSwitch: false },
+  bubble: { panel: "bubble", empty: false, modeSwitch: false },
 });
 
-/** In: deps { getActiveSprite(), elements { modeSwitch, modeAssetBtn, modeBackgroundBtn,
- *   backgroundPanel, panelEmpty, panelContent } }.
+/** In: deps { getActiveSprite(), getSelectedBubble() (../bubble-selection/: sprite id or null),
+ *   elements { modeSwitch, modeAssetBtn, modeBackgroundBtn, backgroundPanel, panelEmpty,
+ *   panelContent, bubblePanel } }.
  * Out: { sync, setBackgroundMode, isBackgroundShown, wireControls }.
  * Why: one owner for the panel's visible parts, so inspector refreshes never fight it. */
-export function createPanelModes({ getActiveSprite, elements }) {
-  const { modeSwitch, modeAssetBtn, modeBackgroundBtn, backgroundPanel, panelEmpty, panelContent } = elements;
+export function createPanelModes({ getActiveSprite, getSelectedBubble, elements }) {
+  const { modeSwitch, modeAssetBtn, modeBackgroundBtn, backgroundPanel, panelEmpty, panelContent, bubblePanel } = elements;
   /** Panel name (PANEL_CONTEXTS `panel`) -> its element. */
-  const panels = { asset: panelContent, background: backgroundPanel };
+  const panels = { asset: panelContent, background: backgroundPanel, bubble: bubblePanel };
   let backgroundMode = false;
   let lastActiveId = null;
 
-  /** In: none (reads the active sprite and the switch).
-   * Out: a PANEL_CONTEXTS key ("none", "sprite" or "background" today).
+  /** In: none (reads the active sprite, the selected bubble and the switch).
+   * Out: a PANEL_CONTEXTS key ("none", "sprite", "background" or "bubble").
    * Why: one place maps the selection to a context, so a new selection kind is one branch here. */
   function currentContext() {
     if (!getActiveSprite()) return "none";
+    if (getSelectedBubble() !== null) return "bubble";
     return backgroundMode ? "background" : "sprite";
   }
 
-  /** In: none (reads the active sprite). Out: none; toggles the panel parts.
-   * Why: called on every selection change and after scene loads. */
+  /** In: none (reads the active sprite and the selected bubble). Out: none; toggles the panel parts.
+   * Why: called on every selection change (sprite or bubble) and after scene loads. */
   function sync() {
     const sprite = getActiveSprite();
-    if ((sprite?.id ?? null) !== lastActiveId) {
+    if ((sprite?.id ?? null) !== lastActiveId || getSelectedBubble() !== null) {
       lastActiveId = sprite?.id ?? null;
-      backgroundMode = false; // a new selection opens on the asset
+      backgroundMode = false; // a new selection opens on the asset; so does leaving a bubble
     }
     const context = PANEL_CONTEXTS[currentContext()];
     modeSwitch.classList.toggle("hidden", !context.modeSwitch);

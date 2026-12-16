@@ -341,3 +341,37 @@ test("B-066: Reset drops the sprite's Spine edits so the stage uses the file aga
   await expect(reset).toBeDisabled();
   await expect(part).toBeChecked();
 });
+
+/** In: none. Out: a tiny valid mono 8 kHz WAV (0.2 s of silence) as a Buffer.
+ * Why: B-069 (e) needs an uploaded voice clip; no audio assets live in the repo. */
+function silentWav() {
+  const n = 1600;
+  const b = Buffer.alloc(44 + n);
+  b.write("RIFF", 0); b.writeUInt32LE(b.length - 8, 4); b.write("WAVEfmt ", 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32);
+  b.writeUInt16LE(8, 34); b.write("data", 36); b.writeUInt32LE(n, 40); b.fill(128, 44);
+  return b;
+}
+
+// needs runtime voiceClipNames (B-069 e)
+test.fixme("B-069 (e): the embedded configurer offers the scene's voice clips as an action step's Clip", async ({ page }) => {
+  await bootEditor(page);
+  await page.setInputFiles("#audio-upload", { name: "voice.wav", mimeType: "audio/wav", buffer: silentWav() });
+  await expect(page.locator("#audio-custom .audio-item")).toHaveCount(1);
+  const names = await page.evaluate(() => window.__spineViewer.scene.voiceClipNames());
+  expect(names.length).toBeGreaterThan(0);
+
+  const dialog = page.locator("#asset-configurer-dialog");
+  await page.locator("#asset-configurer-btn").click();
+  await dialog.locator("[data-viewer-action-add]").click();
+  await dialog.locator("[data-viewer-action-voice]").first().selectOption("clip");
+  const offered = await dialog.locator("[data-viewer-action-voice-clip]").first().locator("option").evaluateAll(
+    (nodes) => nodes.map((n) => n.value).filter(Boolean));
+  expect(offered).toEqual(names);
+  await page.locator("#asset-configurer-close").click();
+
+  // Cleanup: remove the uploaded file from the asset folder.
+  await page.click("#audio-custom .audio-remove");
+  await expect(page.locator("#audio-custom .audio-item")).toHaveCount(0);
+});

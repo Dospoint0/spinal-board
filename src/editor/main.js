@@ -8,6 +8,8 @@
  *   shared DOM nodes, scene            nodes used by more than one concern or the test hook; the SceneController
  *                                      (applyHidden: hidden sprites/parts are not drawn or hit)
  *   getActiveSprite, getActivePlayer   shared accessors handed to sub-modules
+ *   bubbleSelection, onBubbleSelectionChanged  selected speech-bubble element (./bubble-selection/)
+ *                                      and its fan-out to the panel, inspector, strip, layers, stage
  *   shared state                       scene records and flags several sub-modules read or set
  *   scene subscriptions                fan scene events out to the sub-modules (status objects
  *                                      become status-line text via ./status-text.js)
@@ -18,7 +20,8 @@
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
  *   window.__spineViewer               test and automation hook (`elements`: flags, rotation and blend;
- *                                      `stage`: renderOnce/canvasPixels/pixelSignature/resize)
+ *                                      `stage`: renderOnce/canvasPixels/pixelSignature/resize;
+ *                                      `bubbles`: select/selected, B-056)
  *
  * NOTES
  *   Sub-modules never import this file; they get deps, getters, `shared`
@@ -51,6 +54,7 @@ import { createPanelModes } from "./panel-modes/panel-modes.js";
 import { createStatusStrip } from "./status-strip/status-strip.js";
 import { createShortcutHelp } from "./shortcut-help/shortcut-help.js";
 import { createInspector } from "./inspector/inspector.js";
+import { createBubbleSelection } from "./bubble-selection/bubble-selection.js";
 import { createPicker } from "./picker/picker.js";
 import { createScenes } from "./scenes/scenes.js";
 import { createSprites } from "./sprites/sprites.js";
@@ -104,6 +108,21 @@ const picker = $("picker");
 
 const charactersById = scene.charactersById;
 
+// Bubble selection (./bubble-selection/, B-056): which speech-bubble element is
+// selected (always the active sprite's). Created before the factories, which get
+// its functions; its change fan-out reaches them late-bound (called after boot).
+const bubbleSelection = createBubbleSelection({ scene, onChange: onBubbleSelectionChanged });
+
+/** In: none. Out: none; every part that shows the selection catches up.
+ * Why: selecting or dropping a bubble often changes no active sprite (no activeChanged). */
+function onBubbleSelectionChanged() {
+  panelModes.sync();
+  inspector.syncBubblePanel();
+  statusStrip.update();
+  layers.rebuildLayersPanel();
+  if (stageInteraction.isEditMode()) stageInteraction.updateEditOverlays();
+}
+
 /** In: none. Out: the active sprite, or null.
  * Why: handed to sub-modules as a getter, so none of them holds a stale sprite. */
 function getActiveSprite() {
@@ -141,6 +160,7 @@ scene.on("spriteAdded", () => {
 
 scene.on("spriteRemoved", (sprite) => {
   playSound("remove");
+  bubbleSelection.sync();
   stageInteraction.removeOverlay(sprite);
   sprites.updateSpriteCounter();
   statusStrip.update();
@@ -149,6 +169,7 @@ scene.on("spriteRemoved", (sprite) => {
 });
 
 scene.on("activeChanged", () => {
+  bubbleSelection.sync(); // another sprite: its bubble is not selected
   inspector.syncControlsToActive();
   panelModes.sync();
   statusStrip.update();
@@ -159,6 +180,22 @@ scene.on("activeChanged", () => {
 // B-007: the layers list's eye and lock buttons show the flags.
 scene.on("elementFlagsChanged", () => {
   layers.rebuildLayersPanel();
+  // A hidden sprite also hides its bubble (B-056); the bubble's edit box follows.
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
+});
+
+// B-056: bubble content, look, eye/lock or a bubble added/removed.
+scene.on("bubbleElementsChanged", () => {
+  bubbleSelection.sync(); // a bubble without lines is no element any more
+  if (bubbleSelection.selectedId() !== null) inspector.syncBubblePanel();
+  layers.rebuildLayersPanel();
+  // The bubble re-draws on the next frame; its edit box follows then.
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
+});
+
+// B-056: a bubble placed by a drag or Auto position; its edit box follows.
+scene.on("bubbleMoved", () => {
+  if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
 });
 
 scene.on("status", (sprite, status) => {
@@ -278,6 +315,7 @@ const stageInteraction = createStageInteraction({
   getPerspective: () => guideTools.getPerspective(),
   syncControlsToActive: () => inspector.syncControlsToActive(),
   clientToStage: viewZoom.clientToStage,
+  bubbleSelection,
   elements: { stageContent, stageCanvas, editToggleBtn: $("edit-btn") },
 });
 
@@ -328,6 +366,7 @@ const layers = createLayers({
   getActiveSprite,
   charactersById,
   openConfigurer: configurerDialog.openConfigurer,
+  bubbleSelection,
   elements: {
     layerSelect,
     layersPanel,
@@ -349,6 +388,7 @@ const inspector = createInspector({
   getPerspective: guideTools.getPerspective,
   getActiveSprite,
   getActivePlayer,
+  getSelectedBubble: bubbleSelection.selectedId,
   setSpriteScale: stageInteraction.setSpriteScale,
   updateEditOverlays: stageInteraction.updateEditOverlays,
   populateLayerSelect: layers.populateLayerSelect,
@@ -416,10 +456,17 @@ const inspector = createInspector({
     snippetPreviewBtn: $("snippet-preview"),
     snippetClearBtn: $("snippet-clear"),
     snippetHint: $("snippet-hint"),
-    bubbleSection: $("bubble-section"),
     bubblePlaceBtn: $("bubble-place"),
     bubblePlaceReset: $("bubble-place-reset"),
     bubblePlaceHint: $("bubble-place-hint"),
+    bubbleVisible: $("bubble-visible"),
+    bubbleLocked: $("bubble-locked"),
+    bubbleScaleRange: $("bubble-scale-range"),
+    bubbleScaleNumber: $("bubble-scale-number"),
+    bubbleColour: $("bubble-colour"),
+    bubbleColourReset: $("bubble-colour-reset"),
+    bubbleOpacityRange: $("bubble-opacity-range"),
+    bubbleOpacityValue: $("bubble-opacity-value"),
     statusEl,
   },
 });
@@ -486,6 +533,7 @@ const libraryPicker = createPicker({
  * Why: the scenes sub-module calls this after loading a scene, so it does not
  *   need to know about the inspector, layers panel, volume slider or view zoom. */
 function syncEditorToLoadedScene() {
+  bubbleSelection.sync();
   viewZoom.fit();
   sceneSettings.syncVolumeControl();
   layers.populateLayerSelect();
@@ -562,6 +610,7 @@ const exportControls = createExportControls({
 // mode, the empty message (B-039).
 const panelModes = createPanelModes({
   getActiveSprite,
+  getSelectedBubble: bubbleSelection.selectedId,
   elements: {
     modeSwitch: $("appearance-mode"),
     modeAssetBtn: $("mode-asset"),
@@ -569,6 +618,7 @@ const panelModes = createPanelModes({
     backgroundPanel: $("background-panel"),
     panelEmpty: $("panel-empty"),
     panelContent: $("panel-content"),
+    bubblePanel: $("bubble-panel"),
   },
 });
 
@@ -815,6 +865,16 @@ window.__spineViewer = {
     canvasPixels: () => scene.canvasPixels(),
     pixelSignature: () => scene.pixelSignature(),
     resize: () => scene.relayout(),
+  },
+  /** In: select(spriteId) / none. Out: select -> true if that bubble element is now
+   *   selected; selected -> the selected bubble's sprite id or null.
+   * Why: B-056 test setup and diagnostics for bubble selection (real controls: the
+   *   bubble's layer row and the stage in Edit mode). */
+  bubbles: {
+    select: (spriteId) => bubbleSelection.select(spriteId),
+    get selected() {
+      return bubbleSelection.selectedId();
+    },
   },
   /** Centre of the active sprite's on-screen rect, in canvas-relative CSS px. */
   get activeCenter() {
