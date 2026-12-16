@@ -33,6 +33,7 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: open/drop, playback, tool order, PNG edits, Spine parts, hitbox drawing, action Play/clipboard and no scene writes |
 | `e2e/viewer-layout.spec.js` | Configurer layout: bounded Parts box, Parts columns, left-side animation list (B-079–B-081) |
 | `e2e/viewer-action-steps.spec.js` | B-069 (d): the action editor writes combined steps (animation, voice line/next/clip, bubble line/next/text, parts), refuses empty steps, offers clips only with the host `voiceClips`, converts LEGACY steps on load |
+| `e2e/viewer-playback.spec.js` | B-085 configurer Playback menu with a stub host: absent standalone, shows/writes the host's animation, click, loop, speed, refusals revert, host changes show, unsubscribes on switch |
 | `e2e/asset-configurer.spec.js` | Embedded exact-variant preview, PNG/Spine tool routing, tint/part/action draft retention and unchanged scene state; B-069 (e) voice clips offered to action steps |
 | `e2e/asset-saving.spec.js` | Browser folder writes but private backups/undo, copied-library ZIP fallback, token/Origin guarded server saves, exact dependencies, conflicts and backup cleanup; after an in-place save/undo the stage uses the saved file (B-063: Spine companion, PNG pixels through the desktop writer and through a browser folder); B-071 a companion created/deleted by a browser in-place save/undo is used/dropped by later loads of the sprite; B-072 a looping folder video keeps playing across the rescans and after sprite/editor reloads; B-073 after a PNG save + undo the configurer preview is back on the restored file and edit list |
 | `e2e/rotation.spec.js` | Sprite rotation pixels and hit-testing, mirror composition, lock/reset, saved scenes and offline export |
@@ -54,7 +55,7 @@ Built editor and wallpaper bundles, the local server, `scripts/fetch-fixtures.mj
 - Electron tests are opt-in. See `MAP.md` for the headless Linux command.
 - Use real controls for interaction regressions; use automation hooks for setup and diagnostics.
 - Spine hitboxes follow animated bones: find a point and press it in the same `page.evaluate`, or the press can miss under load.
-- A Select parts box (and a click pick) reads the parts under it at that moment; the idle animation moves them, so two boxes over the same pixels can list different parts. Compare against invariants (narrower than all, non-empty), not an earlier box.
+- A Select parts box (and a click pick) reads the parts under it at that moment; the idle animation moves them, so two boxes over the same pixels can list different parts. Compare against invariants (narrower than all, non-empty), not an earlier box. Same for click picks (B-090): assert one marked row and a bone from the list, and search a region for a part (e.g. a face slot on "head") instead of expecting a fixed part at a fixed point.
 
 ## Tests
 `pnpm test`; see `MAP.md` for focused and Electron runs.

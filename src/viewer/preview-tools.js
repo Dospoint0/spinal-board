@@ -3,15 +3,17 @@
  *
  * INDEX
  *   createPreviewTools   prepare the reusable controls and show one set of tools
- *     show               attach only the sections for the current asset (plus the host's bubble menu)
+ *     show               attach only the sections for the current asset (plus the host's playback and bubble menus)
  *     showKindTools      attach the sections for the asset kind (D4 order; Animations on the left side)
  *     clear              detach tools and clear the active control bindings
  *   toolSection          make a named placeholder menu (collapsible <details>)
+ *   hasPlaybackHooks     whether the host passed usable playback hooks (B-085)
  */
 import { isPngAsset } from "../runtime/png-replay.js";
 import { createAnimationList } from "./animation-list.js";
 import { createBubbleMenu } from "./bubble-menu.js";
 import { createColourDraft } from "./colour-draft.js";
+import { createPlaybackMenu } from "./playback-menu.js";
 import { createPngAuthoring } from "./png-authoring.js";
 import { createSpineAuthoring } from "./spine-authoring.js";
 
@@ -26,6 +28,9 @@ export function createPreviewTools({ tools, side, scene, stage, canvas, pointerT
   const authoring = createSpineAuthoring({ scene, stage, canvas, pointerTools });
   const bubble = createBubbleMenu({ scene });
   const bubbleSection = toolSection("bubble", "Speech bubble", bubble.element);
+  const playback = createPlaybackMenu({ scene });
+  // PLACEHOLDER: not designed (menu name and its place: right side, before Speech bubble).
+  const playbackSection = toolSection("playback", "Playback", playback.element);
   const animations = toolSection("animations", "Animations", animation.element);
   const spine = [
     toolSection("parts", "Parts", authoring.parts),
@@ -39,13 +44,19 @@ export function createPreviewTools({ tools, side, scene, stage, canvas, pointerT
   ].map(([id, name]) => toolSection(id, name, image.controls[id]));
 
   /** In: preview sprite, logical URL, draft record and host options { onImageEdits, hasCompanion,
-   *   spineEdits, onSpineEdits, voiceClips, bubble, onBubble } (all optional).
+   *   spineEdits, onSpineEdits, voiceClips, playback, bubble, onBubble } (all optional).
    * Out: none; attaches the corresponding sections in D4 order, then the Spine or PNG reset button,
-   *   then the Speech bubble menu when the host passes onBubble (any asset kind, B-056).
-   * Why: PNG tools must not appear on other still image formats or animated media; the bubble
-   *   belongs to the opening sprite, so the standalone viewer (no host) has none. */
-  function show(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips, bubble: seed, onBubble } = {}) {
+   *   then the Playback menu for a model when the host passes playback hooks (B-085), then the
+   *   Speech bubble menu when the host passes onBubble (any asset kind, B-056).
+   * Why: PNG tools must not appear on other still image formats or animated media; playback and
+   *   the bubble belong to the opening sprite, so the standalone viewer (no host) has neither. */
+  function show(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips,
+    playback: playbackHooks, bubble: seed, onBubble } = {}) {
     showKindTools(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips });
+    if ((sprite?.kind === "spine" || sprite?.kind === "live2d") && hasPlaybackHooks(playbackHooks)) {
+      tools.append(playbackSection);
+      playback.show(sprite, playbackHooks);
+    }
     if (sprite && onBubble) {
       tools.append(bubbleSection);
       bubble.show(sprite, { bubble: seed ?? null, onBubble });
@@ -78,11 +89,19 @@ export function createPreviewTools({ tools, side, scene, stage, canvas, pointerT
     colour.clear();
     image.clear();
     authoring.clear();
+    playback.clear();
     bubble.clear();
   }
 
   return { prepareColour: colour.prepare, show, clear, inspectPng: image.inspect, inspectSpine: authoring.inspect,
     toolChanged: authoring.toolChanged };
+}
+
+/** In: the host's playback option (anything).
+ * Out: true when it has get() and set() functions (onChange is optional).
+ * Why: the menu only makes sense when the host can read and write the sprite's settings. */
+function hasPlaybackHooks(playback) {
+  return !!playback && typeof playback.get === "function" && typeof playback.set === "function";
 }
 
 /** In: stable tool ID, approved tool name, optional control element.

@@ -114,13 +114,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save),
    *       onFileUndone() (after an in-place save of this asset is undone), and bubble (the opening
    *       sprite's speech-bubble settings or null) with onBubble(settings|null) -> Promise<boolean> (B-056),
-   *       and voiceClips (file names of the scene's uploaded voice clips, offered as a step's voice
-   *       clip; absent or [] = none, B-069).
+   *       voiceClips (file names of the scene's uploaded voice clips, offered as a step's voice
+   *       clip; absent or [] = none, B-069), and playback ({ get, set, onChange? } hooks to the opening
+   *       sprite's playback settings; adds the Playback menu for a model, B-085).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
    * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
   function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
-    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble, voiceClips } = {}) {
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble, voiceClips, playback } = {}) {
     previewTools.clear();
     pointerTools.reset(false);
     scene.resetStage();
@@ -142,7 +143,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
     previewTools.show(sprite, character.url, draft,
-      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, voiceClips: hostClips(voiceClips), bubble, onBubble });
+      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, voiceClips: hostClips(voiceClips), playback, bubble, onBubble });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
     active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone, savedEdits: [] };
