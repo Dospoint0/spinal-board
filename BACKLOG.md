@@ -21,10 +21,7 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 #### Open (TODO triage 2026-12-16, asked, no answer yet)
 6. Answered 2026-12-16: B-077 uses Shift+E (plain E stays Edit mode).
-7. B-078: what should cropping a Spine do? (a) clip the sprite on the stage to a rectangle saved per sprite in the scene; (b) crop the model's drawable area in the asset (`.spinal.json`), all sprites of it; (c) only a cropped PNG snapshot for export/stills.
-8. B-085: "edit base animations" means (a) pick the base/idle animation with its speed and loop in the configurer; (b) create new animations from existing ones (cut, reverse, speed) saved as new; (c) both.
-9. B-086 (storage, architectural): base/idle animation set from the configurer lives (A) per sprite in the scene, as today; (B) in the asset companion as every sprite's default; (C) asset default with per-sprite override.
-10. B-087: a "hold trigger" is (a) today's per-sprite hold-to-play animation setting moved into the configurer; (b) a new hold trigger for actions (press-and-hold on a hitbox or the sprite runs an action with steps); (c) both.
+7.–10. Answered 2026-12-16 (DECISIONS "TODO triage answers"): B-078 crop the drawable area in the asset; B-085 the inspector's animation controls also in the configurer, animation editing tabled; B-086 per sprite; B-087 both.
 
 ### Design input needed: speech-bubble elements (B-056)
 Data available: per bubble `hidden`, `locked`, `visible` (sprite/group flags), `colour` (fill), `opacity`, `scale` (placeholder range 0.25–4), place; theme fill alpha (visual-novel 0.6–0.9); onomatopoeia shape has no body.
@@ -126,7 +123,7 @@ Order agreed 2026-12-14: effort and safety first, foundations before what builds
 
 Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Evening 2026-12-15: B-062, B-065, B-066, B-067, B-068 done; backdrop drag rule and touch-only swipe applied. Next: B-063 PNG refresh (in progress), then B-056 (plan confirmed). Waiting on the owner: remaining confirmations, B-067 trigger/menu design.
 
-Triage 2026-12-16 (15 TODO notes → B-075–B-088). Order: B-082 (small fix), then configurer layout B-079/B-080/B-081 and B-083/B-084 (src/viewer/, after B-074), then editor B-075/B-076 (after the B-056 editor step frees src/editor/). Waiting on the owner: B-078, B-085, B-086, B-087 (questions above). Design for later: B-088 (owner: "the two ui changes above can be saved for later").
+Triage 2026-12-16 (15 TODO notes → B-075–B-088). Order: B-082 (small fix), then configurer layout B-079/B-080/B-081 and B-083/B-084 (src/viewer/, after B-074), then editor B-075/B-076 (after the B-056 editor step frees src/editor/). Owner answered B-077, B-078, B-085–B-087 the same day; next waves: B-078 + B-087b (runtime, then viewer), B-085/B-087a (viewer + editor), B-075–B-077 (editor). Design for later: B-088 (owner: "the two ui changes above can be saved for later").
 
 ### B-075: Shortcut help popover is too small for its text
 From TODO: "The text displayed in the help menu is huge, make the pop-up box taller and wider, currently too small."
@@ -154,10 +151,11 @@ Needs: nothing | Depends on: the B-056 editor step (main.js)
 
 ### B-078: Crop for Spine assets
 From TODO: "where is the crop tool for spines?"
-Type: feature | Status: needs-clarification | Size: M–L
-Modules: `src/viewer/` (tools), `src/runtime/` (Spine rendering), possibly `.spinal.json`
-What: the configurer's crop tool exists for PNGs only (`png-tool-controls.js`). A Spine model is drawn from its skeleton each frame, so "crop" needs a meaning first.
-Needs: what cropping a Spine should do (question 7).
+Type: feature | Status: ready (owner 2026-12-16: crop the drawable area, saved with the asset) | Size: M–L
+Modules: `src/runtime/` (companion format: optional crop rect; Spine drawing clips to it; hit tests and bounds respect it), `src/viewer/` (crop tool for Spine, like the PNG crop), `.spinal.json` v2 (additive optional field)
+What: the configurer's crop tool also works on Spine models: the crop rectangle is stored in the `.spinal.json` companion (and in per-sprite Spine edits until saved, like other companion edits, B-052), so every sprite of the model draws only inside it. Rectangle space: the model's own (skeleton/setup) coordinates so it follows the sprite's position, scale and rotation.
+Done when: cropping in the configurer clips the preview and, after save, every sprite of the model on the stage and in exports; clicks outside the crop don't hit the model; reset removes it; specs (companion format, runtime pixels, viewer tool, export).
+Needs: nothing | Depends on: runtime wave (wip/b069) and configurer wave (wip/cfg) finishing
 
 ### B-079: Parts list uses several columns when there is room
 From TODO: "often the parts list takes up the whole right side, subdivide it into multiple columns if widht permits"
@@ -207,24 +205,28 @@ What: browsers don't report hover over native `<select>` options, so the step's 
 Done when: hovering an entry plays it in the preview; choosing sets the step; Escape/leave restores; viewer-action-steps spec.
 Needs: nothing (look: placeholder until B-088) | Depends on: B-074 (src/viewer/)
 
-### B-085: Base animations editable in the configurer
+### B-085: The sprite's animation controls also in the configurer
 From TODO: "base animations should also be able to be edited in the asset configuration menu"
-Type: feature | Status: needs-clarification | Size: ?
-Modules: `src/viewer/` (+ `src/runtime/` depending on the meaning)
-Needs: what "edited" means (question 8).
+Owner 2026-12-16: "move the animation controls that are currently in the main wallpaper editing view into asset config as well, so picking the bas idle animation, default animation, etc. The simple stuff, as for editing the animation itself, that needs to be implemented as well, but table that for now" (animation editing → LONG_TERM_GOALS).
+Type: feature | Status: ready | Size: M
+Modules: `src/viewer/` (a playback menu in the configurer, only when opened on a sprite from the editor), `src/editor/asset-configurer-target.js` (host hooks reading/writing the sprite's playback settings), `src/editor/inspector/playback-controls.js` (stays; both edit the same per-sprite values)
+What: the configurer, opened on a sprite, shows the inspector's playback settings (base/idle animation, default/click animation, hold-to-play, and the other simple playback options there), stored per sprite in the scene (B-086). Changes in either place show in the other. Absent in the standalone viewer (no sprite).
+Done when: changing the idle/click animation in the configurer updates the sprite on the stage and the inspector, survives save/reload; standalone viewer has no such menu; specs.
+Needs: nothing | Depends on: configurer wave (wip/cfg) and the B-056 editor step (src/editor/)
 
 ### B-086: Set the base/idle animation in the configurer
 From TODO: "the ability to set the bas/idle animation shoulf also be in asset config"
-Type: feature | Status: needs-decision | Size: M
-Modules: `src/viewer/` (control), `src/editor/inspector/playback-controls.js` (today's per-sprite setting), `src/editor/asset-configurer-target.js` (host hook)
-What: today the sprite's idle animation is chosen in the inspector and stored per sprite in the scene. The configurer gets the same control.
-Needs: where the value lives when set from the configurer (question 9).
+Type: feature | Status: ready (folded into B-085) | Size: —
+What: owner 2026-12-16: per sprite in the scene (Option A); done as part of B-085.
 
 ### B-087: Hold triggers in the configurer
 From TODO: "hold triggers in asset config"
-Type: feature | Status: needs-clarification | Size: M
-Modules: `src/viewer/`, possibly `src/runtime/` (companion triggers), `src/editor/inspector/playback-controls.js`
-Needs: what a hold trigger is here (question 10).
+Owner 2026-12-16: "Both, if too complicated, table the complex option for now".
+Type: feature | Status: ready | Size: M
+Modules: (a) as B-085; (b) `src/runtime/` (companion triggers: a hold trigger per hitbox/default; press-and-hold detection in scene presses), `src/viewer/` (trigger editing), `.spinal.json` v2 (additive)
+What: (a) today's per-sprite hold-to-play animation setting in the configurer: part of B-085. (b) a new "hold" trigger for actions: pressing and holding a hitbox (or the sprite, default) runs its hold action, built like click actions (combined steps); a short press still runs the click action. Not tabled for now: it reuses the trigger/step model; if the hold-vs-click timing turns out to need owner design, park (b) in LONG_TERM_GOALS.
+Done when: (a) with B-085; (b) a hold on a hitbox with a hold action plays it, a click plays the click action, the hold threshold is documented, survives save/export; specs.
+Needs: nothing (hold threshold: placeholder value, reported) | Depends on: (b) runtime wave (wip/b069)
 
 ### B-088: Configurer look: colour variants and layout options to choose from
 From TODO: "the ui for the asset config menu is quite bad," / "the asset config section is fully grey, use another colour for the panels; dark grey, crimson, etc. add a few (three) variants of each mode and add a toggle, Ill decide on which layour I like best" / "similarly, use best practices to improve UI layout for the section, besides the details Ive already given; and let me preview and select." / "the two ui changes above can be saved for later."

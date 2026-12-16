@@ -63,3 +63,7 @@ Current: auto-match colour and tint ignore the lock (it blocks move, scale, rota
 ## Tabled: browser-folder library refreshes written paths (B-063, Option A)
 From: owner, 2026-12-15 ("for now, table implementing A for later").
 Current: after an in-place save/undo the editor rescans the whole browser folder library. Later: `src/library` refreshes the File snapshot of each written/restored path (`assets.refresh(path)`, optional `assets` on `undoBrowserAsset`), avoiding the rescan.
+
+## Tabled: edit animations in the configurer (B-085)
+From: owner, 2026-12-16 ("as for editing the animation itself, that needs to be implemented as well, but table that for now").
+What: create new animations from existing ones (cut a range, reverse, change speed) and save them as new animations; also the original B-009 note ("customize animations by cutting them, reversing them, etc,. in order to save as a new animation").
