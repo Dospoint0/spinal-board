@@ -104,27 +104,13 @@ Type: feature | Status: in-progress | Size: L
 Modules: `src/runtime/` (companion-format, companion-encode, scene clicks/playback), `src/viewer/` (action editor), `scripts/` (export of companion audio)
 Done 2026-12-15: (a) sprite voice + bubble play on every accepted click, also with companion actions (an action bubble step wins); hold only without an action; (b) an empty hitbox falls through to the default action. click-actions spec; full suite 290/290.
 Next: (c) step model per DECISIONS 2026-12-15 "Trigger action step model": step = { animation?, voice?, bubble?, parts? }; next step when its animation ends; content = sprite line (number/next) or own companion content; an action voice/bubble replaces the matching sprite default. Runtime first, then the viewer action editor (after B-056's viewer work).
-Choices to confirm: a click ignored during a finite action plays no voice/bubble either.
+Confirmed 2026-12-16: a click ignored during a finite action plays no voice/bubble either (current behaviour).
 Needs: nothing.
 ### B-070: Configurer preview shows the old PNG after an in-place save
 From: found by agent (B-063).
 Type: bug | Status: ready | Size: S
 Modules: `src/viewer/asset-configurer.js` (`markSaved`: call the preview scene's `reloadFileImage`)
 Done when: after an in-place PNG save the configurer preview shows the saved pixels; test in asset-saving spec.
-
-### B-071: A new `.spinal.json` saved into a browser folder is not in the library list
-From: found by agent (B-063).
-Type: bug | Status: ready | Size: S
-Modules: `src/editor/asset-saving/` (rescan keeps the old character list), `src/library/` (association)
-What: sprites use it now (`replaceFileCompanion`), but a later reload of that sprite in the session doesn't find it.
-Done when: after an in-place Spine save that creates the companion, removing and re-adding the sprite uses it.
-
-### B-072: Check videos after a browser-folder rescan
-From: found by agent (B-063).
-Type: bug (unverified) | Status: ready | Size: S
-Modules: `src/editor/asset-saving/`, `src/runtime/asset-source.js`
-What: resetting the asset source revokes every blob URL, including those of playing videos.
-Done when: a looping video from a browser folder keeps playing (and survives a reload) after an in-place save of another asset; test added.
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
@@ -180,6 +166,22 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-071: A new `.spinal.json` saved into a browser folder is not in the library list
+From: found by agent (B-063).
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/editor/asset-saving/` (rescan keeps the old character list), `src/library/` (association)
+What: sprites use it now (`replaceFileCompanion`), but a later reload of that sprite in the session doesn't find it.
+Done when: after an in-place Spine save that creates the companion, removing and re-adding the sprite uses it.
+Checked 2026-12-16: the rescan after an in-place save/undo copies each kept Spine variant's `companion` URL from the fresh scan (`refreshCompanions`); asset-saving spec (created companion used after remove/re-add, dropped after undo); full suite 293/293 (4 skipped).
+
+### B-072: Check videos after a browser-folder rescan
+From: found by agent (B-063).
+Type: bug (unverified) | Status: done 2026-12-16 (no bug) | Size: S
+Modules: `src/editor/asset-saving/`, `src/runtime/asset-source.js`
+What: resetting the asset source revokes every blob URL, including those of playing videos.
+Done when: a looping video from a browser folder keeps playing (and survives a reload) after an in-place save of another asset; test added.
+Checked 2026-12-16: not a bug. Chromium keeps playing and looping a media element whose blob URL is revoked after it started loading; later loads get a new URL. Guard test in asset-saving spec (looping folder video across save + undo rescans, sprite re-add and editor reload).
 
 ### B-063: Stage keeps showing the old file after an in-place save
 From: found by agent (B-052 wiring).
