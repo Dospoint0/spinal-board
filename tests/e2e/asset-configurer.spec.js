@@ -1,7 +1,8 @@
 /** Embedded asset configurer: preview-only transforms, file draft identity and pointer tools;
  *  B-052 per-sprite Spine edits and tint (kept on the originating sprite, siblings untouched,
  *  stored in the scene, shown on the stage, kept after a reload and in an offline export) and
- *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted).
+ *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted); B-080/B-081
+ *  layout in the dialog (bounded Parts list, animation list on the left).
  *  The in-place save that clears a sprite's Spine edits is in asset-saving.spec.js. */
 import { test, expect } from "playwright/test";
 import { rmSync } from "node:fs";
@@ -100,6 +101,30 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   await close.click();
   expect(await sceneState(page)).toEqual(tinted);
   expect(await page.evaluate(() => window.__spineViewer.activeId)).toBe(cover);
+});
+
+test("B-080/B-081 embedded at 1280×800: the Parts list scrolls in its box, Hitboxes and the Actions heading are on screen, animations on the left", async ({ page }) => {
+  await bootEditor(page);
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  const layout = await dialog.evaluate((node) => {
+    const box = (el) => el.getBoundingClientRect();
+    const side = node.querySelector("[data-viewer-tools]");
+    const list = side.querySelector("[data-viewer-spine-parts]");
+    return {
+      sideBottom: box(side).bottom, sideScroll: side.scrollTop, listOverflows: list.scrollHeight > list.clientHeight,
+      hitboxesBottom: box(side.querySelector('[data-viewer-tool="hitboxes"]')).bottom,
+      actionsHeadingBottom: box(side.querySelector('[data-viewer-tool="actions"] > summary')).bottom,
+      animationsRight: box(node.querySelector("[data-viewer-animation]")).right,
+      canvasLeft: box(node.querySelector("[data-viewer-stage] canvas")).left,
+    };
+  });
+  expect(layout.listOverflows).toBe(true);
+  expect(layout.sideScroll).toBe(0);
+  expect(layout.hitboxesBottom).toBeLessThanOrEqual(layout.sideBottom);
+  expect(layout.actionsHeadingBottom).toBeLessThanOrEqual(layout.sideBottom);
+  expect(layout.animationsRight).toBeLessThan(layout.canvasLeft);
 });
 
 test("Escape closes the configurer before it reaches a pending perspective tool", async ({ page }) => {
