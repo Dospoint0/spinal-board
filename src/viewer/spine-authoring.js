@@ -73,13 +73,13 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   });
 
   /** In: preview sprite, shared draft record, whether its source lists a companion, and optional
-   *   host { spineEdits, onSpineEdits } (see asset-configurer.showCharacter).
+   *   host { spineEdits, onSpineEdits, voiceClips } (see asset-configurer.showCharacter).
    * Out: starts a Spine authoring session.
    * Why: initial loading and late companion arrivals use the same active asset identity; an embedded
    *   host's per-sprite edits replace the retained draft on open, so sprites never share drafts. */
-  function show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits } = {}) {
+  function show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits, voiceClips = [] } = {}) {
     if (onSpineEdits || spineEdits !== undefined) seedSpineDraft(draft, spineEdits);
-    const session = { sprite, draft, hasCompanion, selectedId: null, drawing: false, playing: null, resetting: false };
+    const session = { sprite, draft, hasCompanion, voiceClips, selectedId: null, drawing: false, playing: null, resetting: false };
     session.file = createSpineDraftData(draft, () => sprite.model.companion,
       { onSpineEdits: onSpineEdits ?? null, onRevert: () => reverted(session) });
     active = session;
@@ -246,7 +246,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     triggers.value = selectedId ?? "";
     triggers.disabled = !enabled || drawing;
     if (rows) actions.show({ action: targetAction(file, selectedId), animations: enabled ? sprite.model.animationNames : [],
-      parts: slots, enabled: enabled && !drawing });
+      parts: slots, clips: active.voiceClips, enabled: enabled && !drawing });
     resetButton.disabled = !enabled || drawing || active.resetting || !active.draft.companion;
   }
 

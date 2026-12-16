@@ -39,13 +39,13 @@ export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }
   ].map(([id, name]) => toolSection(id, name, image.controls[id]));
 
   /** In: preview sprite, logical URL, draft record and host options { onImageEdits, hasCompanion,
-   *   spineEdits, onSpineEdits, bubble, onBubble } (all optional).
+   *   spineEdits, onSpineEdits, voiceClips, bubble, onBubble } (all optional).
    * Out: none; attaches the corresponding sections in D4 order, then the Spine or PNG reset button,
    *   then the Speech bubble menu when the host passes onBubble (any asset kind, B-056).
    * Why: PNG tools must not appear on other still image formats or animated media; the bubble
    *   belongs to the opening sprite, so the standalone viewer (no host) has none. */
-  function show(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, bubble: seed, onBubble } = {}) {
-    showKindTools(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits });
+  function show(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips, bubble: seed, onBubble } = {}) {
+    showKindTools(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips });
     if (sprite && onBubble) {
       tools.append(bubbleSection);
       bubble.show(sprite, { bubble: seed ?? null, onBubble });
@@ -54,11 +54,11 @@ export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }
 
   /** In: as show, without the bubble options. Out: none; attaches the asset kind's sections.
    * Why: keeps the per-kind D4 routing apart from the host-only bubble menu. */
-  function showKindTools(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits }) {
+  function showKindTools(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips }) {
     const kind = sprite?.kind;
     if (kind === "spine") {
       tools.replaceChildren(...spine, authoring.resetButton);
-      authoring.show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits });
+      authoring.show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits, voiceClips });
     } else if (kind === "live2d") tools.replaceChildren(animations);
     else if (kind === "image" && isPngAsset(url)) {
       tools.replaceChildren(...png, image.resetButton, image.status);

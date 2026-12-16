@@ -9,8 +9,10 @@
  *     setMessage            show a message from the host
  *     inspect / drawnPixels state and pixel probes (tests, diagnostics)
  *     getSaveData / markSaved / setActiveBaseline   draft-to-file save handoff
+ *     restorePreviewPng     after an undone in-place PNG save: restored file + pre-save edits (B-073)
  *     dispose               remove the asset, the observer and the DOM
  *   previewVariant          resolve an exact variant without silent fallback
+ *   hostClips               the optional voiceClips option as a list of names (B-069)
  */
 import { defaultVariant, SceneController } from "../runtime/scene.js";
 import { isPngAsset } from "../runtime/png-replay.js";
@@ -107,12 +109,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    *       (spineEdits) and onSpineEdits(companion|null) -> Promise<boolean>, colour ("#rrggbb"|null)
    *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save),
    *       onFileUndone() (after an in-place save of this asset is undone), and bubble (the opening
-   *       sprite's speech-bubble settings or null) with onBubble(settings|null) -> Promise<boolean> (B-056).
+   *       sprite's speech-bubble settings or null) with onBubble(settings|null) -> Promise<boolean> (B-056),
+   *       and voiceClips (file names of the scene's uploaded voice clips, offered as a step's voice
+   *       clip; absent or [] = none, B-069).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
    * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
   function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
-    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble } = {}) {
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble, voiceClips } = {}) {
     previewTools.clear();
     pointerTools.reset(false);
     scene.resetStage();
@@ -134,10 +138,10 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
     previewTools.show(sprite, character.url, draft,
-      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, bubble, onBubble });
+      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, voiceClips: hostClips(voiceClips), bubble, onBubble });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
-    active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone };
+    active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone, savedEdits: [] };
     saveControls?.assetChanged();
     return sprite;
   }
@@ -209,7 +213,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
       const id = `save-${++saveSeq}`;
       const baseHash = await baselineHash(draft, "png", character.url);
       const blob = await exportEditedPng(character.url, edits);
-      saves.set(id, { draft, field: "png", character, variant, kind: "png", blob, sprite,
+      saves.set(id, { draft, field: "png", character, variant, kind: "png", blob, sprite, edits,
         onFileSaved: active.onFileSaved });
       return { id, kind: "png", characterId: character.id, variantId: variant,
         url: character.url, baseHash, imageEdits: edits, blob };
@@ -222,13 +226,15 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    *   then calls the shown asset's onFileSaved() (PNG and Spine) so the host can clear the sprite's edits.
    * Why: future saves compare against the bytes this session wrote, and edits now in the source file
    *   must not stay on the sprite (PNG edits would replay twice); the PNG preview then re-reads the
-   *   saved file, or it would show the old decoded pixels without the edits (B-070). */
+   *   saved file, or it would show the old decoded pixels without the edits (B-070).
+   * Side effects: a PNG save pushes the preview's pre-save edits on `active.savedEdits` for undo (B-073). */
   async function markSaved(id, hash) {
     const entry = saves.get(id);
     if (!entry) return false;
     setBaseline(entry.draft, entry.field, hash);
     if (entry.onFileSaved) await entry.onFileSaved();
     if (entry.kind === "png" && active?.sprite === entry.sprite) {
+      active.savedEdits.push(entry.edits);
       await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
       await scene.reloadFileImage(entry.character.id);
     }
@@ -237,14 +243,27 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /** In: hash returned from undo for the active draft; Out: whether it updated a baseline.
    * Why: undo restores previous bytes and must reset conflict detection to those bytes;
-   *   the host's onFileUndone() then puts back the sprite's pre-save edits (B-064).
-   * Side effects: calls the shown asset's onFileUndone() without awaiting it. */
+   *   the host's onFileUndone() then puts back the sprite's pre-save edits (B-064), and a PNG
+   *   preview does the same on its own scene (B-073).
+   * Side effects: calls the shown asset's onFileUndone() and the PNG preview restore without awaiting them. */
   function setActiveBaseline(hash) {
     if (!active?.draft) return false;
     const field = active.sprite?.kind === "spine" ? "companion" : "png";
     setBaseline(active.draft, field, hash);
     void active.onFileUndone?.();
+    if (field === "png" && active.sprite) void restorePreviewPng(active);
     return true;
+  }
+
+  /** In: the active session whose in-place PNG save was just undone.
+   * Out: promise; the preview re-reads the restored file, then replays the edits it had before
+   *   that save (none if this preview did not make the save, e.g. it was reopened since).
+   * Why: B-073: replay starts from the pixels decoded at load, so without the reload the preview
+   *   keeps the saved bytes with an empty list and later edits build on the saved file. */
+  async function restorePreviewPng(session) {
+    const edits = session.savedEdits.pop() ?? null;
+    await scene.reloadFileImage(session.character.id);
+    if (edits && active === session) await scene.setSpriteImageEdits(session.sprite.id, edits);
   }
 
   const api = {
@@ -270,6 +289,12 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
   }
 
   return api;
+}
+
+/** In: the host's voiceClips option (anything). Out: a fresh array of its string entries ([] otherwise).
+ * Why: the option is optional (B-069); a host without a scene audio library passes nothing. */
+function hostClips(voiceClips) {
+  return Array.isArray(voiceClips) ? voiceClips.filter((name) => typeof name === "string") : [];
 }
 
 /** In: library entry and optional explicit variant ID.

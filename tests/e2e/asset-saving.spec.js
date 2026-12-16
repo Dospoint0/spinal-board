@@ -298,6 +298,13 @@ async function expectPngInPlaceSaveOnStage(page, characterId) {
   await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Undone");
   await expect.poll(spriteState).toEqual({ ...cropped, target: 1 });
   await expect.poll(offEdited, { message: "edit replays on the restored file" }).toBeLessThan(0.02);
+  // B-073: the preview is back on the restored file with the restored edit, so it looks the same
+  // and the next preview edit builds on that list (not on the saved bytes with an empty list).
+  await expect.poll(previewOffEdited, { message: "configurer preview shows the restored file + edit (B-073)" }).toBeLessThan(0.05);
+  await adjust.locator('[name="brightness"]').fill("0.2");
+  await adjust.getByRole("button", { name: "Apply", exact: true }).click();
+  await expect.poll(spriteState, { message: "a preview edit after undo appends to the restored edit (B-073)" })
+    .toEqual({ ...cropped, target: 2 });
 }
 
 test("desktop editor in-place PNG save shows the saved pixels on the stage at once and keeps sibling edits (B-063)", async ({ page, request }) => {
@@ -489,7 +496,9 @@ test("static editor separate-folder save copies exact dependencies", async ({ br
   await dialog.locator("[data-viewer-save-btn]").click();
   await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Saved");
   const savedCompanion = JSON.parse(await readOpfsText(page, "saved", "hero40_00.spinal.json"));
-  expect(savedCompanion).toMatchObject({ spinal: 2, defaultAction: { loop: true, steps: [{ type: "animation" }] } });
+  // B-069: the editor writes combined steps; the file lists only the parts a step has.
+  expect(savedCompanion).toMatchObject({ spinal: 2, defaultAction: { loop: true, steps: [{ animation: { repeat: 1, speed: 1 } }] } });
+  expect(Object.keys(savedCompanion.defaultAction.steps[0])).toEqual(["animation"]);
   expect(savedCompanion.defaultAction.steps[0]).not.toHaveProperty("loop");
   const copied = await page.evaluate(async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle("saved");
