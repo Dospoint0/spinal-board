@@ -18,6 +18,7 @@ How it works: `createAssetSaving` returns a host adapter passed to the shared co
 ## Gotchas
 - B-063 (owner, Option C): after a browser in-place save or its undo the whole folder library is rescanned before the save resolves; the new file snapshots replace the old ones (`setLocalLibrary`, runtime asset source) while the character list stays the same objects. Old `File` snapshots are unreadable once the file is written.
 - B-071: because the character list is kept, the rescan copies each Spine variant's `companion` URL from the fresh scan onto the kept variant (set when a save created the `.spinal.json`, removed when an undo deleted it); otherwise later loads of that variant miss the file. Other manifest changes (new or removed assets) are not picked up.
+- B-072: the rescan's `setLocalAssetSource` revokes every cached blob URL, also that of a playing folder video. Chromium keeps playing and looping a media element whose blob URL was revoked after it started loading (tested up to a 35 MB 1080p webm by hand), and later loads get a new URL from the fresh snapshot.
 - The desktop bridge's write token is obtained per operation and never placed in scene files or localStorage.
 - Browser folder backups are private IndexedDB records; they are swept at editor start and best-effort cleared on pagehide.
 
