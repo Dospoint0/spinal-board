@@ -160,11 +160,12 @@ Checked 2026-12-16: Shift+E opens/closes (not while typing, in preview, with the
 
 ### B-078: Crop for Spine assets
 From TODO: "where is the crop tool for spines?"
-Type: feature | Status: ready (owner 2026-12-16: crop the drawable area, saved with the asset) | Size: M–L
+Type: feature | Status: in-progress (runtime done 2026-12-16; configurer tool in progress) | Size: M–L
 Modules: `src/runtime/` (companion format: optional crop rect; Spine drawing clips to it; hit tests and bounds respect it), `src/viewer/` (crop tool for Spine, like the PNG crop), `.spinal.json` v2 (additive optional field)
 What: the configurer's crop tool also works on Spine models: the crop rectangle is stored in the `.spinal.json` companion (and in per-sprite Spine edits until saved, like other companion edits, B-052), so every sprite of the model draws only inside it. Rectangle space: the model's own (skeleton/setup) coordinates so it follows the sprite's position, scale and rotation.
 Done when: cropping in the configurer clips the preview and, after save, every sprite of the model on the stage and in exports; clicks outside the crop don't hit the model; reset removes it; specs (companion format, runtime pixels, viewer tool, export).
 Needs: nothing | Depends on: runtime wave (wip/b069) and configurer wave (wip/cfg) finishing
+Done 2026-12-16 (runtime): optional companion/spineEdits field `crop { x, y, width, height }` in skeleton units (`invalidCrop`; null = absent; encoded only when set); every sprite of the model draws inside it (depth mask, also rotated/mirrored and through the blend compositor); hit tests ignore points outside it; bounds/modelRect limited to it; draft preview `scene.setSpineDraftCrop` / `clearSpineDraftCrop` (`src/runtime/model-crop.js`). companion-format + spine-crop specs. Next: configurer crop tool (src/viewer/).
 
 ### B-079: Parts list uses several columns when there is room
 From TODO: "often the parts list takes up the whole right side, subdivide it into multiple columns if widht permits"
@@ -238,6 +239,7 @@ Modules: (a) as B-085; (b) `src/runtime/` (companion triggers: a hold trigger pe
 What: (a) today's per-sprite hold-to-play animation setting in the configurer: part of B-085. (b) a new "hold" trigger for actions: pressing and holding a hitbox (or the sprite, default) runs its hold action, built like click actions (combined steps); a short press still runs the click action. Not tabled for now: it reuses the trigger/step model; if the hold-vs-click timing turns out to need owner design, park (b) in LONG_TERM_GOALS.
 Done when: (a) with B-085; (b) a hold on a hitbox with a hold action plays it, a click plays the click action, the hold threshold is documented, survives save/export; specs.
 Needs: nothing (hold threshold: placeholder value, reported) | Depends on: (b) runtime wave (wip/b069)
+Done 2026-12-16 (b, runtime): companion fields hitbox `holdAction` and root `defaultHoldAction` (click-action shape; encoded only when set). A press with a hold action waits: release before `HOLD_THRESHOLD_MS` (450 ms, PLACEHOLDER: not designed) plays the click, holding past it plays the hold action; without one, presses are unchanged. Press handling moved word for word to `src/runtime/scene-press.js` first. hold-actions spec. Next: (b) authoring in the configurer (src/viewer/); (a) with B-085.
 
 ### B-088: Configurer look: colour variants and layout options to choose from
 From TODO: "the ui for the asset config menu is quite bad," / "the asset config section is fully grey, use another colour for the panels; dark grey, crimson, etc. add a few (three) variants of each mode and add a toggle, Ill decide on which layour I like best" / "similarly, use best practices to improve UI layout for the section, besides the details Ive already given; and let me preview and select." / "the two ui changes above can be saved for later."
@@ -262,11 +264,12 @@ Needs: questions 2–4 (Questions for the owner) for stop behaviour, legacy code
 
 ### B-089: Overlays category eye, lock and "only" don't apply to bubbles
 From: found by agent (B-056 editor step).
-Type: bug | Status: ready | Size: S
+Type: bug | Status: done 2026-12-16 | Size: S
 Modules: `src/runtime/` (bubble visibility/pick vs group flags, `scene-bubbles.js`, `group-flags.js`)
 What: bubble rows sit in the Overlays category, but a bubble's visibility follows its sprite's category; Overlays' eye/lock/"only" don't reach bubbles, and opening the Overlays panel ("only" view) hides every sprite and with them every bubble.
 Done when: Overlays eye hides all bubbles (sprites stay), Overlays lock blocks bubble pick/move, Overlays "only" shows the bubbles and hides sprites; a hidden sprite still hides its bubble; specs.
 Needs: nothing
+Checked 2026-12-16: Overlays eye hides every bubble, lock blocks `bubbleAtPoint`/`setBubblePlace`/Position-on-stage drags, "only" shows bubbles with their sprites hidden; a sprite hidden by its own eye, layer or category still hides its bubble; exports ignore the flags. bubble-elements spec.
 
 ### B-090: Flaky viewer test "Select parts: a click marks…"
 From: found by agent (B-074).
