@@ -42,7 +42,7 @@ test("? opens the shortcut list; ? again, Escape and an outside click close it",
   await page.keyboard.press("?");
   await expect(panel).toBeVisible();
   // It lists shortcuts from the router, stage keys and zoom.
-  for (const key of ["?", "F", "E", "A", "G", "H", "P", "Ctrl + 0", "Delete / Backspace", "+ / -"]) {
+  for (const key of ["?", "F", "E", "Shift + E", "A", "G", "H", "P", "Ctrl + 0", "Delete / Backspace", "+ / -"]) {
     await expect(panel.locator("kbd", { hasText: key }).first()).toBeVisible();
   }
   // B-076: the editor view does not list the asset configurer's shortcuts.

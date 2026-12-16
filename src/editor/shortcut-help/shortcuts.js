@@ -10,7 +10,8 @@
  *   Keep in step with the handlers: ../main.js onKeyDown, ../stage/sprite-keys.js,
  *   ../stage/rotate-handle.js (Shift snap), ../view-zoom/view-zoom.js,
  *   ../guide-tools/perspective/calibration-interaction.js, ../inspector/bubble-controls.js,
- *   ../chrome/site-chrome.js and the asset configurer (src/viewer/).
+ *   ../chrome/site-chrome.js, ../asset-configurer-dialog.js (Shift+E) and the asset
+ *   configurer (src/viewer/).
  */
 
 /** The views whose shortcut help can list a group: the scene editor and the open configurer. */
@@ -29,6 +30,7 @@ export const SHORTCUT_GROUPS = [
       { keys: "Esc", action: "Leave preview, close the picker or this list, close menu" },
       { keys: "F", action: "Preview on or off" },
       { keys: "E", action: "Edit mode on or off" },
+      { keys: "Shift + E", action: "Open the asset configurer for the selected sprite" },
       { keys: "A", action: "Add characters (open the picker)" },
       { keys: "G", action: "Cycle the aspect-ratio guides" },
       { keys: "H", action: "Hide or show all panels" },
@@ -74,6 +76,7 @@ export const SHORTCUT_GROUPS = [
     items: [
       { keys: "Esc", action: "Clear the part box" },
       { keys: "Esc (no part box)", action: "Close the asset configurer" },
+      { keys: "Shift + E", action: "Close the asset configurer" },
       { keys: "Alt (while drawing a hitbox)", action: "Smooth the outline" },
       { keys: "Ctrl + C / Ctrl + V", action: "Copy / paste action steps" },
       { keys: "Mouse wheel (over the preview)", action: "Zoom toward the pointer" },

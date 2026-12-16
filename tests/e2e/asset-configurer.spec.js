@@ -1,7 +1,9 @@
 /** Embedded asset configurer: preview-only transforms, file draft identity and pointer tools;
  *  B-052 per-sprite Spine edits and tint (kept on the originating sprite, siblings untouched,
  *  stored in the scene, shown on the stage, kept after a reload and in an offline export) and
- *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted).
+ *  B-066 Reset of those Spine edits (disabled without edits, refused, accepted);
+ *  B-077 Shift+E opens/closes the configurer (not while typing, in preview, with the button
+ *  disabled or nothing selected) and no longer toggles edit mode; plain and Caps Lock E do.
  *  The in-place save that clears a sprite's Spine edits is in asset-saving.spec.js. */
 import { test, expect } from "playwright/test";
 import { rmSync } from "node:fs";
@@ -373,4 +375,63 @@ test("B-069 (e): the embedded configurer offers the scene's voice clips as an ac
   // Cleanup: remove the uploaded file from the asset folder.
   await page.click("#audio-custom .audio-remove");
   await expect(page.locator("#audio-custom .audio-item")).toHaveCount(0);
+});
+
+test("B-077: Shift+E opens the configurer on the selected sprite and closes it; E alone toggles edit mode", async ({ page }) => {
+  await bootEditor(page);
+  const dialog = page.locator("#asset-configurer-dialog");
+  const editBtn = page.locator("#edit-btn");
+  const editing = () => editBtn.evaluate((el) => el.classList.contains("active"));
+  const before = await editing();
+
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeVisible();
+  // Focus is inside the modal dialog; Shift+E there closes it again.
+  expect(await page.evaluate(() => document.getElementById("asset-configurer-dialog").contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeHidden();
+  expect(await editing()).toBe(before); // Shift+E never toggles edit mode.
+
+  // Typing in a field inside the dialog: Shift+E is text, not a shortcut.
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    const field = document.createElement("input");
+    field.id = "b077-probe";
+    document.getElementById("asset-configurer-host").append(field);
+    field.focus();
+  });
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("#b077-probe")).toHaveValue("E");
+  await page.evaluate(() => document.getElementById("b077-probe").remove());
+  await page.locator("#asset-configurer-close").click();
+  await expect(dialog).toBeHidden();
+
+  // Plain E, and Caps Lock "E" without Shift, still toggle edit mode.
+  await page.locator("#top-bar .brand").click();
+  await page.keyboard.press("e");
+  expect(await editing()).toBe(!before);
+  await page.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "E", bubbles: true })));
+  expect(await editing()).toBe(before);
+  await expect(dialog).toBeHidden();
+
+  // Guards: typing in an editor field, preview, a disabled button, nothing selected.
+  await page.locator("#zoom-input").focus();
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeHidden();
+  await page.locator("#top-bar .brand").click();
+  await page.keyboard.press("f");
+  await expect(page.locator("body")).toHaveClass(/preview/);
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeHidden();
+  await page.keyboard.press("f");
+  await page.evaluate(() => (document.getElementById("asset-configurer-btn").disabled = true));
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeHidden();
+  await page.evaluate(() => (document.getElementById("asset-configurer-btn").disabled = false));
+  await importSceneSprites(page, "B-077 empty", []);
+  await expect.poll(() => page.evaluate(() => window.__spineViewer.sprites().length)).toBe(0);
+  await page.keyboard.press("Shift+E");
+  await expect(dialog).toBeHidden();
 });

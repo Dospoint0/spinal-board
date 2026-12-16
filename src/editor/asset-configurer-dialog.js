@@ -5,12 +5,20 @@
  *   createConfigurerDialog   create the editor host without mounting a viewer yet
  *     openConfigurer         preview the source asset for a scene sprite
  *     isOpen                 whether the dialog owns editor input
+ *     handleToggleKey        Shift+E: open on the selected sprite, or close (B-077)
  *     onClose                unload the preview and restore opener focus
  *     wireControls           connect the dialog and selected-asset button
+ *   isToggleKey              internal: whether a keydown is Shift+E without other modifiers
+ *
+ * NOTES
+ *   Keys typed inside the open dialog never reach window listeners (wireControls stops
+ *   them), so Shift+E closing is handled here; main.js onKeyDown calls handleToggleKey
+ *   for keys that reach the window (after its typing, preview and picker guards).
  */
+import { isTypingTarget } from "./typing-target.js";
 
 /** In: the viewer factory, resolveTarget(spriteId), getActiveSprite(), saveAdapter, dialog elements.
- * Out: { openConfigurer, isOpen, wireControls }.
+ * Out: { openConfigurer, isOpen, handleToggleKey, wireControls }.
  * Why: a single viewer preserves drafts across openings; edits reach the scene only through
  *   the per-sprite callbacks resolveTarget puts in the options (B-052). */
 export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, getActiveSprite, saveAdapter = null, elements }) {
@@ -37,6 +45,18 @@ export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, g
     return dialog.open;
   }
 
+  /** In: a keydown event. Out: true when it was Shift+E outside a text field and was acted on.
+   * Why: B-077 (owner): Shift+E opens the configurer on the selected sprite like the
+   *   "Configure asset" button (nothing selected or button disabled: no-op), and closes it
+   *   again while open. Side effects: preventDefault on a consumed key; opens or closes. */
+  function handleToggleKey(ev) {
+    if (!isToggleKey(ev) || isTypingTarget(ev.target)) return false;
+    ev.preventDefault();
+    if (dialog.open) dialog.close();
+    else if (!openBtn.disabled) openConfigurer(getActiveSprite()?.id, openBtn);
+    return true;
+  }
+
   /** In: the dialog's close event (including native Escape dismissal).
    * Out: none; unloads the preview and returns focus without discarding drafts.
    * Why: the scene stays mounted, and some browsers do not focus buttons on click. */
@@ -49,12 +69,16 @@ export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, g
 
   /** In: none. Out: none; wires both the dialog and the selected-asset button.
    * Why: native modal focus and Escape stay intact, but dialog input must not
-   *   bubble to editor shortcuts or trigger the editor's library drop handler. */
+   *   bubble to editor shortcuts or trigger the editor's library drop handler;
+   *   Shift+E inside the dialog closes it (B-077). */
   function wireControls() {
     openBtn.addEventListener("click", () => openConfigurer(getActiveSprite()?.id, openBtn));
     closeBtn.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", onClose);
-    dialog.addEventListener("keydown", (ev) => ev.stopPropagation());
+    dialog.addEventListener("keydown", (ev) => {
+      ev.stopPropagation();
+      handleToggleKey(ev);
+    });
     for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
       dialog.addEventListener(type, (ev) => {
         ev.stopPropagation();
@@ -63,5 +87,12 @@ export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, g
     }
   }
 
-  return { openConfigurer, isOpen, wireControls };
+  return { openConfigurer, isOpen, handleToggleKey, wireControls };
+}
+
+/** In: a keydown event. Out: true for Shift+E with no Ctrl, Meta or Alt.
+ * Why: plain E (also Caps Lock "E" without Shift) toggles edit mode, so the Shift key,
+ *   not the letter's case, picks the configurer shortcut. */
+function isToggleKey(ev) {
+  return (ev.key === "e" || ev.key === "E") && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && !ev.altKey;
 }
