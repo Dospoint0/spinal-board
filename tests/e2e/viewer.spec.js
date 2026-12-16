@@ -325,11 +325,12 @@ test("Spine Parts and bone filters narrow their lists without changing drafts or
   await field("kind").selectOption("rect");
   await field("draw").click();
   const stage = await page.locator("[data-viewer-stage] canvas").boundingBox();
-  const x = stage.x + stage.width * 0.36;
-  const y = stage.y + stage.height * 0.36;
+  // Off the artwork, so the chosen bone is kept (on a part the part's bone wins, B-083).
+  const x = stage.x + 5;
+  const y = stage.y + 5;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x + 90, y + 110);
+  await page.mouse.move(x + 30, y + 40);
   await page.mouse.up();
   await expect.poll(async () => (await inspection()).draft?.hitboxes[0]?.bone).toBe(chosen);
   // Refreshing the form after the draw keeps the filter; clearing it restores every bone.
