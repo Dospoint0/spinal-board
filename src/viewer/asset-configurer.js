@@ -221,7 +221,8 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    * Out: promise of whether the id was known; updates the draft baseline after an in-place save,
    *   then calls the shown asset's onFileSaved() (PNG and Spine) so the host can clear the sprite's edits.
    * Why: future saves compare against the bytes this session wrote, and edits now in the source file
-   *   must not stay on the sprite (PNG edits would replay twice). */
+   *   must not stay on the sprite (PNG edits would replay twice); the PNG preview then re-reads the
+   *   saved file, or it would show the old decoded pixels without the edits (B-070). */
   async function markSaved(id, hash) {
     const entry = saves.get(id);
     if (!entry) return false;
@@ -229,6 +230,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     if (entry.onFileSaved) await entry.onFileSaved();
     if (entry.kind === "png" && active?.sprite === entry.sprite) {
       await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
+      await scene.reloadFileImage(entry.character.id);
     }
     return true;
   }
