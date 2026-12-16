@@ -208,7 +208,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
    * Why: diagnostics distinguish loaded data from materialized edits that can later be saved. */
   function inspect() {
     return active && { companion: active.file.read(), draft: active.draft.companion ?? null, selectedId: active.selectedId,
-      audition: action.audition.current() };
+      audition: action.audition.current(), played: action.played() };
   }
 
   return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, resetButton, show, clear, inspect,
