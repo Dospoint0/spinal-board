@@ -47,10 +47,11 @@ import { assetUrl } from "./asset-source.js";
  *     getSpriteSpineEdits, setSpriteSpineEdits, _applySpineEdits   per-sprite Spine edits (B-052)
  *     replaceFileCompanion   loaded sprites of a variant act on a just-saved file (B-063)
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
- *       playAudioUrl, _playSnippet            voice audio
+ *       playAudioUrl, _playActionVoice, _voiceLine, _libraryClip, _playVoiceClip,
+ *       _playSnippet                          voice audio (defaults and action voices, B-069)
  *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (voice + bubble, then companion action or hold animation)
- *     setSpineDraftParts, playSpineAction, stopSpineAction   non-persisting Spine previews
- *     showSpriteBubble, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
+ *     setSpineDraftParts, playSpineAction, _showActionBubble, stopSpineAction   Spine action runs
+ *     showSpriteBubble, _nextBubbleIndex, editSpriteBubble, stopBubbleEdit, setSpriteBubble,
  *       spriteBones, bubbleKeys, bubbleBox, _bubbleLayer, _spriteRect,
  *       _bubbleSource, _bubblePlaceFrom       speech bubbles
  *     setSpriteRotation, setSpriteBlendMode, setSpriteGrade, setSpriteHaze,
@@ -93,6 +94,7 @@ import {
   normaliseViewOnly, effectiveHidden, effectiveLocked, SPRITE_CATEGORIES,
 } from "./group-flags.js";
 import { normaliseSpineEdits, serialiseSpineEdits } from "./sprite-spine-edits.js";
+import { stepContent } from "./companion-format.js";
 
 export const MAX_SPRITES = 30;
 
@@ -405,6 +407,10 @@ export class SceneController {
        *  of the line shown last. */
       bubble: normaliseBubble(settings?.bubble),
       bubbleIndex: -1,
+      /** Index of the voice line an action's `{ line: "next" }` voice played last. */
+      voiceIndex: -1,
+      /** Settles the running action voice's wait (see _playVoiceClip); null otherwise. */
+      audioDone: null,
       /** Perspective auto-sizing: character scale (0.1–2, 1 = standing at
        *  full height) and an optional real-height override in cm for this
        *  sprite (null = the character's / scene default height). */
@@ -742,6 +748,7 @@ export class SceneController {
 
   async loadSpriteAudio(sprite) {
     sprite.audioEntry = await this.audioCatalog.load(sprite.characterId);
+    sprite.voiceIndex = -1;
     if (!sprite.audioEntry) {
       sprite.audioCategories = new Set();
     } else if (sprite.savedAudioCategories) {
@@ -807,8 +814,10 @@ export class SceneController {
     return sprite.audioSnippet;
   }
 
-  /** Stop whatever audio a sprite is playing (also used before a new play). */
+  /** In: sprite. Out: none; stops its audio and ends a waiting action voice.
+   * Why: also used before a new play; a stopped voice must not hold its action step. */
   _stopSpriteAudio(sprite) {
+    sprite.audioDone?.();
     if (sprite.audio) {
       try {
         sprite.audio.pause();
@@ -829,11 +838,72 @@ export class SceneController {
     try {
       const audio = new Audio(assetUrl(url));
       audio.volume = this.audioVolume;
-      audio.play().catch(() => {});
+      audio.play().catch(() => { if (sprite.audio === audio) sprite.audioDone?.(); });
       sprite.audio = audio;
     } catch {
       // Audio blocked or unavailable — ignore.
     }
+  }
+
+  /**
+   * In:   sprite record, a decoded step voice ({ line: int | "next" } or { clip: name }).
+   * Out:  Promise settled when the clip ends (or stops, fails, is blocked), or null when
+   *       nothing plays (muted sprite, volume 0, missing line or clip).
+   * Why:  B-069: an action voice plays the sprite's own line or a clip of the scene's audio
+   *       library (owner 2026-12-15, Option C); a step without an animation waits for it.
+   * Side effects: stops the sprite's current audio; `next` advances `voiceIndex`.
+   */
+  _playActionVoice(sprite, voice) {
+    if (sprite.muted || this.audioVolume <= 0) return null;
+    const url = Object.hasOwn(voice, "clip") ? this._libraryClip(sprite, voice.clip) : this._voiceLine(sprite, voice.line);
+    return url ? this._playVoiceClip(sprite, url) : null;
+  }
+
+  /** In: sprite, line (0-based index or "next"). Out: that voice line's URL, or null.
+   * Why: "next" walks the sprite's lines in order, independent of the random default voice. */
+  _voiceLine(sprite, line) {
+    const entry = sprite.audioEntry;
+    const lines = entry?.custom?.length
+      ? entry.custom.map((clip) => clip.url)
+      : [...sprite.audioCategories].flatMap((c) => entry?.categories.get(c) ?? []).map((l) => l.url);
+    if (line !== "next") return lines[line] ?? null;
+    if (!lines.length) return null;
+    sprite.voiceIndex = (sprite.voiceIndex + 1) % lines.length;
+    return lines[sprite.voiceIndex];
+  }
+
+  /** In: sprite, clip file name. Out: URL of that clip among the scene's uploaded voice
+   *   clips (the sprite's own first, then the other sprites' in scene order), or null.
+   * Why: own action voices reference the scene audio library by name (B-069 Option C). */
+  _libraryClip(sprite, name) {
+    for (const owner of [sprite, ...this.sprites.values()]) {
+      const clip = owner.audioEntry?.custom?.find((c) => c.name === name);
+      if (clip) return clip.url;
+    }
+    return null;
+  }
+
+  /** In: sprite, clip URL. Out: Promise settled when the clip ends, errors, is stopped or
+   *   its play is refused (fallback: duration + 1 s after metadata), or null if it cannot start.
+   * Why: an action step without an animation waits for its voice; it must never hang. */
+  _playVoiceClip(sprite, url) {
+    this.playAudioUrl(sprite, url);
+    const audio = sprite.audio;
+    if (!audio) return null;
+    return new Promise((resolve) => {
+      let timer = 0;
+      const done = () => {
+        clearTimeout(timer);
+        if (sprite.audioDone === done) sprite.audioDone = null;
+        resolve();
+      };
+      sprite.audioDone = done;
+      audio.addEventListener("ended", done, { once: true });
+      audio.addEventListener("error", done, { once: true });
+      audio.addEventListener("loadedmetadata", () => {
+        if (Number.isFinite(audio.duration)) timer = setTimeout(done, (audio.duration + 1) * 1000);
+      }, { once: true });
+    });
   }
 
   /**
@@ -881,16 +951,18 @@ export class SceneController {
 
   /** In: sprite; the pressed canvas CSS-px point (x, y). Out: none.
    * Why: every click plays the sprite's voice line and speech bubble; the companion action at
-   *   that point (B-009) replaces only the hold-to-play click animation (owner, 2026-12-15).
-   *   An action with its own bubble step shows that bubble instead of the click's. A click while
-   *   a finite companion action runs is ignored; a running looping set gives way to the clicked action.
+   *   that point (B-009) replaces the hold-to-play click animation (owner, 2026-12-15), and
+   *   replaces the matching default: any step with a voice skips the sprite's voice, any step
+   *   with a bubble skips its bubble (B-069). A click while a finite companion action runs is
+   *   ignored entirely (owner 2026-12-16); a running looping set gives way to the clicked action.
    * Side effects: audio, bubble, animation tracks; may stop a looping set. */
   pressSprite(sprite, x, y) {
     if (!sprite) return;
     if (sprite.model.spineActionActive) return;
     const action = this._clickAction(sprite, x, y);
-    this.playSpriteAudio(sprite);
-    if (!action?.steps.some((step) => step.type === "bubble")) this.showSpriteBubble(sprite);
+    const steps = action?.steps.map(stepContent) ?? [];
+    if (!steps.some((step) => step.voice)) this.playSpriteAudio(sprite);
+    if (!steps.some((step) => step.bubble)) this.showSpriteBubble(sprite);
     if (action) {
       this.playSpineAction(sprite.id, action);
       return;
@@ -922,11 +994,23 @@ export class SceneController {
   /** In: sprite id and a companion-format action draft.
    * Out: Promise<boolean>; true on completion; false for rejection or cancellation
    *   (a looping set never completes; it settles false when stopped or replaced).
-   * Why: authoring Play shares the runtime's animation, visibility and bubble handling. */
+   * Why: authoring Play shares the runtime's animation, visibility, voice and bubble handling. */
   playSpineAction(id, action) {
     const sprite = this.sprites.get(id);
     if (sprite?.status?.code !== "loaded" || sprite.status.kind !== "spine") return Promise.resolve(false);
-    return sprite.model.playSpineAction(action, () => this.showSpriteBubble(sprite));
+    return sprite.model.playSpineAction(action, {
+      voice: (voice) => this._playActionVoice(sprite, voice),
+      bubble: (bubble) => this._showActionBubble(sprite, bubble),
+    });
+  }
+
+  /** In: sprite, a decoded step bubble ({ line } or { text }).
+   * Out: Promise settled when that bubble goes, or null when none shows.
+   * Why: a step without an animation waits for its bubble (B-069). */
+  _showActionBubble(sprite, bubble) {
+    let hidden;
+    const gone = new Promise((resolve) => { hidden = resolve; });
+    return this.showSpriteBubble(sprite, { ...bubble, onHidden: hidden }) ? gone : null;
   }
 
   /** In: sprite id. Out: true if a running action was cancelled.
@@ -935,21 +1019,39 @@ export class SceneController {
     return this.sprites.get(id)?.model.stopSpineAction() ?? false;
   }
 
-  /** Pop up the sprite's next speech-bubble line, if it has a bubble. */
-  showSpriteBubble(sprite) {
+  /**
+   * In:   sprite; optional { line, text, onHidden }: line = 0-based index or "next"
+   *       (default), text = own text instead of a line, onHidden() once the bubble goes.
+   * Out:  promise resolved once the bubble is on screen, or null when none shows (no bubble
+   *       settings, being positioned, no lines or a missing line).
+   * Why:  clicks show the next line; action steps (B-069) pick a line or bring own text,
+   *       always with the sprite's bubble settings.
+   * Side effects: "next" advances `bubbleIndex` (cycle or random order); a numbered line
+   *       or own text leaves it.
+   */
+  showSpriteBubble(sprite, { line = "next", text, onHidden } = {}) {
     const bubble = sprite?.bubble;
-    if (!bubble || !bubble.lines.length) return null;
-    if (this.bubbleEditId === sprite.id) return null; // being positioned
-    const n = bubble.lines.length;
-    let index = (sprite.bubbleIndex + 1) % n;
-    if (bubble.order === "random" && n > 1) {
-      index = Math.floor(Math.random() * (n - 1));
-      if (index >= sprite.bubbleIndex) index++;
-    }
-    sprite.bubbleIndex = index;
-    return this._bubbleLayer().show(sprite.id, this._bubbleSource(sprite), bubble, bubble.lines[index], {
+    if (!bubble || this.bubbleEditId === sprite.id) return null; // none, or being positioned
+    let shown = text;
+    if (shown === undefined && line === "next") {
+      if (!bubble.lines.length) return null;
+      shown = bubble.lines[(sprite.bubbleIndex = this._nextBubbleIndex(sprite))];
+    } else if (shown === undefined) shown = bubble.lines[line];
+    if (shown === undefined) return null;
+    return this._bubbleLayer().show(sprite.id, this._bubbleSource(sprite), bubble, shown, {
       name: this.charactersById.get(sprite.characterId)?.name ?? "",
+      onHidden,
     });
+  }
+
+  /** In: sprite with bubble lines. Out: index of its next line (cycle order, or random
+   *   without repeating the last line). Why: shared rule of clicks and "next" steps. */
+  _nextBubbleIndex(sprite) {
+    const { lines, order } = sprite.bubble;
+    const n = lines.length;
+    if (order !== "random" || n < 2) return (sprite.bubbleIndex + 1) % n;
+    const index = Math.floor(Math.random() * (n - 1));
+    return index >= sprite.bubbleIndex ? index + 1 : index;
   }
 
   /** Keep the sprite's bubble up with drag handles so it can be positioned. */

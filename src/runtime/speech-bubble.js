@@ -408,17 +408,18 @@ export class BubbleLayer {
 
   /**
    * In: sprite `key`, `source` (see class), normalised `bubble`, `text`; `editing`
-   *   ({ onMove({ body, tip }), onEnd() }) keeps it up with body/tip drag handles.
+   *   ({ onMove({ body, tip }), onEnd() }) keeps it up with body/tip drag handles;
+   *   `onHidden()` is called once when this bubble goes (timeout, replaced, hidden, cleared).
    * Out: promise resolved once the bubble is on screen (replaces the key's previous one).
    * Why: text is measured and points reported in layout (stage) px, without the
    *   followed bone's offset, so a CSS zoom on the stage changes nothing (B-042).
    * Side effects / errors: adds DOM to the layer, timers and the rAF loop; never throws.
    */
-  async show(key, source, bubble, text, { name = "", editing = null } = {}) {
+  async show(key, source, bubble, text, { name = "", editing = null, onHidden = null } = {}) {
     const layer = this._ensure();
     const token = ++this.seq;
     this.hide(key, { immediate: true });
-    const entry = { el: null, timers: [], token, source, handles: [], sig: "", box: null, render: null };
+    const entry = { el: null, timers: [], token, source, handles: [], sig: "", box: null, render: null, onHidden };
     this.active.set(key, entry);
 
     const H0 = layer.clientHeight || this.stage.clientHeight || 1;
@@ -812,11 +813,12 @@ export class BubbleLayer {
     return { x: cx, y: cy, hx: (bw * u) / 2, hy: (bh * u) / 2 };
   }
 
-  /** Remove one sprite's bubble (fading out unless immediate). */
+  /** Remove one sprite's bubble (fading out unless immediate); calls its `onHidden` once. */
   hide(key, { immediate = false } = {}) {
     const entry = this.active.get(key);
     if (!entry) return;
     this.active.delete(key);
+    entry.onHidden?.();
     for (const t of entry.timers) clearTimeout(t);
     for (const h of entry.handles) h.remove();
     const el = entry.el;

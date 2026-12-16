@@ -7,7 +7,8 @@
  * without a companion keep the legacy click path. A hitbox whose action has no steps
  * counts as absent: the click falls through to the default (owner, 2026-12-15).
  * Every click also plays the sprite's voice line and bubble; an action with its own
- * bubble step shows only that bubble (owner, 2026-12-15; editor test).
+ * bubble shows only that bubble (owner, 2026-12-15; B-069; editor test). The looper's hitbox
+ * uses a combined B-069 step (bubble + animation together), also through the export.
  * Covered in the editor's Preview mode (and Edit mode gating) and an offline
  * exported package; B-062: the live page (`wallpaper.html`, reading the
  * editor's current scene from localStorage) plays a hitbox action.
@@ -50,7 +51,9 @@ const HERO = {
 const LOOPER = {
   spinal: 2,
   defaultAction: { loop: true, steps: [{ type: "animation", name: "jump" }, { type: "animation", name: "walk" }], endIdle: "run" },
-  hitboxes: [{ ...HERO.hitboxes[1], action: { steps: [{ type: "bubble" }, { type: "animation", name: "shoot", repeat: 2 }], endIdle: "aim" } }],
+  // B-069 combined step: the bubble and the animation start together (a bubble-only step
+  // would wait for its bubble to go before the animation).
+  hitboxes: [{ ...HERO.hitboxes[1], action: { steps: [{ bubble: { line: "next" }, animation: { name: "shoot", repeat: 2 } }], endIdle: "aim" } }],
 };
 
 const SPRITES = [
