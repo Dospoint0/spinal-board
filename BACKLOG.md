@@ -11,8 +11,25 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 
 #### Open (B-069, asked 2026-12-16, no answer yet)
-1. Old one-type bubble steps now wait for their bubble (uniform rule). Keep, or let them move on at once until the action editor writes combined steps? Moot once B-069 (d) lands.
+1. Old one-type bubble steps now wait for their bubble (uniform rule). Moot now: the action editor converts old steps on load (B-069 d).
 2. Stopping a running action (Stop/Reset, a new action replacing a looping set, picking another animation): leave its voice and bubble playing (current), or stop the voice and hide the bubble?
+3. Old-step reading code in the runtime (`_decodeLegacyStep`, legacy `stepContent`): keep reading and converting old steps (current); delete it (files with old steps lose them on load, `unknownStepType`); or delete it after a one-time migration of stored files and scenes.
+4. Step editor line numbers: shown from 1 (stored from 0; current placeholder) or from 0?
+
+#### Open (B-056, asked 2026-12-16, no answer yet)
+5. Can a locked sprite's bubble still be selected and moved in Edit mode? Current: only the bubble's own lock blocks it. Alternative: a locked sprite also locks its bubble.
+
+### Design input needed: speech-bubble elements (B-056)
+Data available: per bubble `hidden`, `locked`, `visible` (sprite/group flags), `colour` (fill), `opacity`, `scale` (placeholder range 0.25–4), place; theme fill alpha (visual-novel 0.6–0.9); onomatopoeia shape has no body.
+Actions it must support: eye toggle, colour, opacity, scale.
+States to cover: hidden bubble in Edit mode (placeholder: not drawn at all); custom colour on a translucent theme (placeholder: keeps the theme alpha, opacity on top); colour on onomatopoeia (placeholder: no effect; alternative would tint the lettering); stacking (placeholder: bubbles above all sprites, on-screen order = order shown, hit-test order = sprite draw order).
+Placeholder in place: yes (`src/runtime/speech-bubble.js`).
+
+### Design input needed: per-step Voice and Bubble controls (B-069 d)
+Data available: the step's animation, voice, bubble, parts; model animation and slot names; the scene's clip names (editor only); line index up to 999; text up to 200 characters.
+Actions it must support: Voice none / line n / next / clip by name; Bubble none / line n / next / own text.
+States to cover: change that would empty a step (refused); Clip offered only with clip names from the host or an existing clip; Text or Clip with no value saves nothing until filled; Repeat/Speed hidden without an animation.
+Placeholder in place: yes (native selects and inputs in `src/viewer/action-step-speech.js`; wording "Voice", "Bubble", "Line", "Next", "Clip", "Text").
 
 ### Design input needed: top bar overflow trigger and menu (B-067)
 Data available: the top-bar controls that don't fit, in the owner's order.
@@ -109,15 +126,18 @@ Modules: `src/runtime/` (companion-format, companion-encode, scene clicks/playba
 Done 2026-12-15: (a) sprite voice + bubble play on every accepted click, also with companion actions (an action bubble step wins); hold only without an action; (b) an empty hitbox falls through to the default action. click-actions spec; full suite 290/290.
 Done 2026-12-16: (c) runtime: combined steps play together; advance on animation end, else on voice/bubble end; voice `{ line: n|"next" }` or `{ clip: name }` (scene audio library, own sprite first), bubble `{ line }` or `{ text }`; action voice/bubble replace the matching sprite default; ignored clicks silent; loop kept. action-steps + click-actions specs; integrated full suite 307/307 (4 skipped). Old one-type steps are still read (`_decodeLegacyStep`) until the viewer writes combined steps.
 Next: (d) viewer action editor writes combined steps, offering voice line/next/clip and bubble line/next/text; then remove the legacy step decoding and its tests.
+Done 2026-12-16: (d) the viewer writes combined steps only (Animation with None, Voice, Bubble, parts per step; a change that would empty a step is refused); old steps are converted on load and in host drafts; copy/paste and apply-to-all carry the new shape; optional `voiceClips` viewer option (Clip offered only when given). viewer-action-steps spec.
+Next: (e) runtime `voiceClipNames()` + editor wiring of `voiceClips` in `asset-configurer-target.js`. Configurer Play can't find a clip from another sprite's library (preview scene has one sprite). Legacy step code removal waits on question 3.
 Confirmed 2026-12-16: a click ignored during a finite action plays no voice/bubble either (current behaviour).
-Needs: answers to the two B-069 questions (Questions for the owner) for the stop behaviour; (d) does not depend on them.
+Needs: questions 2–4 (Questions for the owner) for stop behaviour, legacy code and line numbering; (e) does not depend on them.
 
-### B-073: Configurer preview after save + undo builds on the saved file
-From: found by agent (B-070).
-Type: bug (unverified) | Status: ready | Size: S
-Modules: `src/viewer/asset-configurer.js`
-What: after an in-place PNG save and its undo, the configurer preview keeps showing the saved file with an empty edit list, while the stage returns to the old file plus its edits. They look alike, but later preview edits build on the saved bytes.
-Done when: after save + undo the preview shows the restored file with the restored edits; test in asset-saving spec.
+### B-074: Flaky viewer test "Select parts: a box narrows…"
+From: found by agent (B-069 d).
+Type: bug (tests) | Status: ready | Size: S
+Modules: `tests/e2e/viewer.spec.js`
+What: fails about 2 in 5 isolated runs on an unchanged base; passes in the full suite.
+Done when: root cause found (test race vs product bug) and the test passes 20 repeats with `--workers 1`.
+
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
 From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
@@ -125,7 +145,8 @@ Type: feature | Status: in-progress (plan confirmed 2026-12-15, DECISIONS) | Siz
 Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
 Done 2026-12-16: context-based right panel (none/sprite/background; the bubble entry stays unreachable until bubble elements exist), collapsible right-panel sections and configurer menus, configurer Bubble menu (shape, theme, lines, order, size, duration, anchor bone, preview) for the opening sprite, absent in the standalone viewer; the inspector keeps placement only.
-Next: runtime bubble elements (look: colour/opacity/scale; eye/lock; `bubbleAtPoint` + selection event; `bubbleElements` list; place/scale setters) and export, then layer rows, stage select/drag/resize, bubble panel.
+Next: context panel bubble entry → layer rows → stage select/drag/resize → bubble panel (editor; runtime part done, see below).
+Done 2026-12-16 (runtime): `setSpriteBubbleLook` (colour fill / opacity / scale 0.25–4), `setBubbleHidden` / `setBubbleLocked`, `bubbleElements()` + `bubbleElementsChanged`, `pinBubbleElements(on)`, `bubbleAtPoint`, public `bubbleBox`, `setBubblePlace`; optional scene fields on `sprite.bubble`, no version bump (same as rotation/spineEdits); exports apply the look and ignore eye/lock. bubble-elements spec. Known: "Position on stage" (`editSpriteBubble`) still drags a locked bubble; `scene.js` ~2,330 lines (bubble methods could move to their own file).
 Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
 ## In progress
@@ -175,6 +196,14 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-073: Configurer preview after save + undo builds on the saved file
+From: found by agent (B-070).
+Type: bug | Status: done 2026-12-16 | Size: S
+Modules: `src/viewer/asset-configurer.js`
+What: after an in-place PNG save and its undo, the configurer preview kept the saved file with an empty edit list, while the stage returned to the old file plus its edits; later preview edits built on the saved bytes.
+Done when: after save + undo the preview shows the restored file with the restored edits; test in asset-saving spec.
+Checked 2026-12-16: `markSaved` keeps the pre-save edits; on undo `restorePreviewPng` reloads the file and re-applies them. asset-saving spec: a second edit after undo gives 2 edits (was 1) in desktop and static-folder tests. Limit: closing and reopening the asset between save and undo restores the file without its edits.
 
 ### B-070: Configurer preview shows the old PNG after an in-place save
 From: found by agent (B-063).
