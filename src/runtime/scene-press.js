@@ -8,18 +8,21 @@
  * run with `this` = the controller. `ScenePressMethods` is only the method holder.
  *
  * Controller state used here: `holdingSprite` (sprite with an active click animation),
- * `_holdWait` (B-087 press waiting for the hold threshold), `canvas`, `sprites`.
+ * `_holdWait` (B-087 press waiting for the hold threshold), `_heldLoop` (looping hold run
+ * started by the current press, Q18), `canvas`, `sprites`.
  * Controller methods used: `playSpriteAudio`, `showSpriteBubble`, `playSpineAction`.
  *
  * INDEX
- *   HOLD_THRESHOLD_MS     press length that turns a click into a hold (PLACEHOLDER: not designed)
+ *   HOLD_THRESHOLD_MS     press length that turns a click into a hold (450 ms, owner 2026-12-16)
  *   installScenePress     copy the methods below onto SceneController.prototype
  *   ScenePressMethods     method holder
  *     pressSprite         a press: click at once, or wait for the hold threshold (B-087)
- *     releaseSprite       end a waiting press as a click, then end the held click animation
+ *     releaseSprite       end a waiting press as a click, a held looping hold set after its
+ *                         pass, then the held click animation
  *     _playPress          play one click or hold: voice + bubble defaults, then the action
  *     _holdFired          the threshold passed while still pressed: play the hold action
  *     _cancelHoldWait     drop a waiting press without playing anything
+ *     _endHeldLoop        let the looping hold set of the ended press finish its current pass
  *     _pressAction        the companion action of a trigger at a point, or null
  *
  * NOTES
@@ -30,13 +33,17 @@
  *   action instead. Click and hold actions resolve separately at the press point (a hitbox
  *   without steps for a trigger counts as absent for it, like clicks). A press while a finite
  *   action runs is ignored entirely; a running looping set gives way to the played action.
- *   PROVISIONAL: depends on owner confirmation of B-087 details: a hold plays the sprite's
- *   default voice and bubble under the same rule as a click (a hold step with a voice / bubble
- *   replaces it); a looping hold set keeps going after release like a looping click set.
+ *   A hold plays the sprite's default voice and bubble under the same rule as a click: a hold
+ *   step with a voice / bubble replaces it (owner 2026-12-16, Q17). The threshold is 450 ms
+ *   (owner 2026-12-16, Q16). A looping hold set plays while pressed; once the press that
+ *   started it ends (release, pointer cancel, blur, or the next press) it finishes its current
+ *   pass, i.e. the rest of the current run through all its steps, then returns to idle like a
+ *   finished finite action: endIdle, else the prior track (owner 2026-12-16, Q18). If another
+ *   action replaced it meanwhile the release changes nothing. Looping click sets keep looping.
  */
 import { stepContent } from "./companion-format.js";
 
-/** Press length (ms) after which a press on a hold action plays the hold action. PLACEHOLDER: not designed. */
+/** Press length (ms) after which a press on a hold action plays the hold action (owner 2026-12-16). */
 export const HOLD_THRESHOLD_MS = 450;
 
 /**
@@ -66,6 +73,7 @@ class ScenePressMethods {
   pressSprite(sprite, x, y) {
     if (!sprite) return;
     this._cancelHoldWait();
+    this._endHeldLoop();
     if (sprite.model.spineActionActive) return;
     const click = this._pressAction(sprite, x, y, "click");
     const hold = this._pressAction(sprite, x, y, "hold");
@@ -79,15 +87,17 @@ class ScenePressMethods {
   }
 
   /** In: none. Out: none.
-   * Why: a release before the hold threshold is a click (B-087); then the held click animation
-   *   finishes gracefully (so a quick tap plays one instance of it, as before).
-   * Side effects: may play the click; clears `holdingSprite`; animation tracks. */
+   * Why: a release before the hold threshold is a click (B-087); a looping hold set ends after
+   *   its current pass (Q18); then the held click animation finishes gracefully (so a quick tap
+   *   plays one instance of it, as before). Callers also call it on pointer cancel and blur.
+   * Side effects: may play the click; may end a looping set; clears `holdingSprite`. */
   releaseSprite() {
     const wait = this._holdWait;
     if (wait) {
       this._cancelHoldWait();
       if (!wait.sprite.model.spineActionActive) this._playPress(wait.sprite, wait.click, true);
     }
+    this._endHeldLoop();
     if (!this.holdingSprite) return;
     const sprite = this.holdingSprite;
     this.holdingSprite = null;
@@ -115,13 +125,31 @@ class ScenePressMethods {
 
   /** In: the waiting press record. Out: none.
    * Why: still pressed past the threshold: the hold action plays instead of the click (B-087).
-   *   A stale timer, a removed sprite or a finite action started meanwhile plays nothing. */
+   *   A stale timer, a removed sprite or a finite action started meanwhile plays nothing. A
+   *   looping hold run that started is remembered for the release (Q18); comparing runs keeps
+   *   a rejected Play from adopting a looping set that was already running.
+   * Side effects: as `_playPress`; may set `_heldLoop`. */
   _holdFired(wait) {
     if (this._holdWait !== wait) return;
     this._holdWait = null;
     const sprite = wait.sprite;
     if (this.sprites.get(sprite.id) !== sprite || sprite.model.spineActionActive) return;
+    const before = sprite.model.spineActionRun;
     this._playPress(sprite, wait.hold, false);
+    const run = sprite.model.spineActionRun;
+    if (run && run !== before && run.action.loop) this._heldLoop = { sprite, run };
+  }
+
+  /** In: none. Out: none.
+   * Why: the press that started a looping hold set has ended: the set finishes its current
+   *   pass, then returns to idle (owner 2026-12-16, Q18). A run already stopped or replaced
+   *   ignores it (`endAfterPass` on a finished run is a no-op).
+   * Side effects: clears `_heldLoop`; the run completes after its pass. */
+  _endHeldLoop() {
+    const held = this._heldLoop;
+    if (!held) return;
+    this._heldLoop = null;
+    held.run.endAfterPass();
   }
 
   /** In: none. Out: none.
