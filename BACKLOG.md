@@ -23,6 +23,11 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 6. Answered 2026-12-16: B-077 uses Shift+E (plain E stays Edit mode).
 7.–10. Answered 2026-12-16 (DECISIONS "TODO triage answers"): B-078 crop the drawable area in the asset; B-085 the inspector's animation controls also in the configurer, animation editing tabled; B-086 per sprite; B-087 both.
 
+#### Open (B-056 editor step, 2026-12-16)
+11. "Position on stage" and "Auto position" now live only in the bubble panel (moved out of the sprite's panel). Keep, or show them in both?
+12. Reaching the bubble panel: today only by selecting the bubble's layer row, or the bubble on the stage in Edit mode (bubbles aren't on screen outside Edit mode). Keep; also select a bubble clicked while it shows in Preview; or add a "select bubble" entry to the sprite panel?
+Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
+
 ### Design input needed: speech-bubble elements (B-056)
 Data available: per bubble `hidden`, `locked`, `visible` (sprite/group flags), `colour` (fill), `opacity`, `scale` (placeholder range 0.25–4), place; theme fill alpha (visual-novel 0.6–0.9); onomatopoeia shape has no body.
 Actions it must support: eye toggle, colour, opacity, scale.
@@ -244,16 +249,25 @@ Done 2026-12-15: (a) sprite voice + bubble play on every accepted click, also wi
 Done 2026-12-16: (c) runtime: combined steps play together; advance on animation end, else on voice/bubble end; voice `{ line: n|"next" }` or `{ clip: name }` (scene audio library, own sprite first), bubble `{ line }` or `{ text }`; action voice/bubble replace the matching sprite default; ignored clicks silent; loop kept. action-steps + click-actions specs; integrated full suite 307/307 (4 skipped). Old one-type steps are still read (`_decodeLegacyStep`) until the viewer writes combined steps.
 Next: (d) viewer action editor writes combined steps, offering voice line/next/clip and bubble line/next/text; then remove the legacy step decoding and its tests.
 Done 2026-12-16: (d) the viewer writes combined steps only (Animation with None, Voice, Bubble, parts per step; a change that would empty a step is refused); old steps are converted on load and in host drafts; copy/paste and apply-to-all carry the new shape; optional `voiceClips` viewer option (Clip offered only when given). viewer-action-steps spec.
-Next: (e) runtime `voiceClipNames()` + editor wiring of `voiceClips` in `asset-configurer-target.js`. Configurer Play can't find a clip from another sprite's library (preview scene has one sprite). Legacy step code removal waits on question 3.
+Done 2026-12-16: (e) `scene.voiceClipNames()` (runtime) and `voiceClips` wiring in `asset-configurer-target.js`; the step's Clip option lists the scene's clips (asset-configurer spec). Still open: configurer Play can't find a clip from another sprite's library (preview scene has one sprite). Legacy step code removal waits on question 3.
 Confirmed 2026-12-16: a click ignored during a finite action plays no voice/bubble either (current behaviour).
 Needs: questions 2–4 (Questions for the owner) for stop behaviour, legacy code and line numbering; (e) does not depend on them.
 
-### B-074: Flaky viewer test "Select parts: a box narrows…"
-From: found by agent (B-069 d).
+### B-089: Overlays category eye, lock and "only" don't apply to bubbles
+From: found by agent (B-056 editor step).
+Type: bug | Status: ready | Size: S
+Modules: `src/runtime/` (bubble visibility/pick vs group flags, `scene-bubbles.js`, `group-flags.js`)
+What: bubble rows sit in the Overlays category, but a bubble's visibility follows its sprite's category; Overlays' eye/lock/"only" don't reach bubbles, and opening the Overlays panel ("only" view) hides every sprite and with them every bubble.
+Done when: Overlays eye hides all bubbles (sprites stay), Overlays lock blocks bubble pick/move, Overlays "only" shows the bubbles and hides sprites; a hidden sprite still hides its bubble; specs.
+Needs: nothing
+
+### B-090: Flaky viewer test "Select parts: a click marks…"
+From: found by agent (B-074).
 Type: bug (tests) | Status: ready | Size: S
-Modules: `tests/e2e/viewer.spec.js`
-What: fails about 2 in 5 isolated runs on an unchanged base; passes in the full suite.
-Done when: root cause found (test race vs product bug) and the test passes 20 repeats with `--workers 1`.
+Modules: `tests/e2e/viewer.spec.js` (line ~572, `toContainEqual(["mouth","head"])`)
+What: failed once under heavy load; likely the same cause as B-074 (the click reads parts at an animated moment).
+Done when: root cause confirmed and the test checks invariants; 20 loaded isolated runs pass.
+Needs: nothing | Depends on: configurer wave (viewer specs)
 
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
@@ -262,8 +276,9 @@ Type: feature | Status: in-progress (plan confirmed 2026-12-15, DECISIONS) | Siz
 Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
 What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
 Done 2026-12-16: context-based right panel (none/sprite/background; the bubble entry stays unreachable until bubble elements exist), collapsible right-panel sections and configurer menus, configurer Bubble menu (shape, theme, lines, order, size, duration, anchor bone, preview) for the opening sprite, absent in the standalone viewer; the inspector keeps placement only.
-Next: context panel bubble entry → layer rows → stage select/drag/resize → bubble panel (editor; runtime part done, see below).
-Done 2026-12-16 (runtime): `setSpriteBubbleLook` (colour fill / opacity / scale 0.25–4), `setBubbleHidden` / `setBubbleLocked`, `bubbleElements()` + `bubbleElementsChanged`, `pinBubbleElements(on)`, `bubbleAtPoint`, public `bubbleBox`, `setBubblePlace`; optional scene fields on `sprite.bubble`, no version bump (same as rotation/spineEdits); exports apply the look and ignore eye/lock. bubble-elements spec. Known: "Position on stage" (`editSpriteBubble`) still drags a locked bubble; `scene.js` ~2,330 lines (bubble methods could move to their own file).
+Done 2026-12-16 (editor): bubble panel in the context-based right panel (Visible, Locked, Position on stage / Auto position; Size, Colour + Theme colour, Opacity; collapsible); bubble rows (Overlays and All, in the sprite's layer, eye/lock/select/Edit); Edit mode pins bubbles, a click picks a bubble before a sprite, drag moves, corner handle resizes; `src/editor/bubble-selection/`. "Position on stage"/"Auto position" moved from the sprite panel to the bubble panel (to confirm). bubble-panel spec; integrated full suite 322/322 (4 skipped). Export applies the look (runtime step). Runtime follow-up: B-089.
+Remaining: owner confirmations (question 11–12) and design input below.
+Done 2026-12-16 (runtime): `setSpriteBubbleLook` (colour fill / opacity / scale 0.25–4), `setBubbleHidden` / `setBubbleLocked`, `bubbleElements()` + `bubbleElementsChanged`, `pinBubbleElements(on)`, `bubbleAtPoint`, public `bubbleBox`, `setBubblePlace`; optional scene fields on `sprite.bubble`, no version bump (same as rotation/spineEdits); exports apply the look and ignore eye/lock. bubble-elements spec. Later the same day: a locked bubble no longer moves via "Position on stage" (`_bubbleMovable`, test kept); the bubble methods moved word for word to `src/runtime/scene-bubbles.js` and are installed on `SceneController` (same interface; scene.js ~1,980 lines).
 Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
 
 ## In progress
@@ -313,6 +328,14 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-074: Flaky viewer test "Select parts: a box narrows…"
+From: found by agent (B-069 d).
+Type: bug (tests) | Status: done 2026-12-16 | Size: S
+Modules: `tests/e2e/viewer.spec.js`
+What: the test compared two box selections taken at different animation moments (spineboy's idle moves the parts); under load they differed. Product correct.
+Done when: root cause found (test race vs product bug) and the test passes 20 repeats with `--workers 1`.
+Checked 2026-12-16: the second box now checks it narrows the list (>0, < all). Loaded isolated runs 8/20 failed before, 0/20 after; quiet 20/20; `--repeat-each 20 --workers 1` 20/20; tests/SUMMARY Gotchas line. Also fixed: editor-controls `activeHeight` flake after reload.
 
 ### B-073: Configurer preview after save + undo builds on the saved file
 From: found by agent (B-070).
