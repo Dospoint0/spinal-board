@@ -16,7 +16,7 @@
  *   reloadEditor     reload and wait for every sprite to load
  */
 import { test, expect } from "playwright/test";
-import { bootEditor, evalIn, waitTruthy } from "./helpers.js";
+import { bootEditor, evalIn, waitTruthy, ASSET_VIEW } from "./helpers.js";
 
 const IMAGE = "samples/sample.png";
 
@@ -254,12 +254,12 @@ test("the layer-row Edit previews that element without selecting it", async ({ p
   const spine = (await spriteIds(page))[0];
   const image = await addImageSprite(page);
   const open = elementRow(page, spine).locator(".element-edit");
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await open.click();
   await expect(dialog).toBeVisible();
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   await expect(dialog.locator("[data-viewer-animation]")).toBeVisible();
-  await page.locator("#asset-configurer-close").click();
+  await page.locator("#view-scene").click();
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();
   expect(await page.evaluate(() => window.__spineViewer.activeId)).toBe(image);

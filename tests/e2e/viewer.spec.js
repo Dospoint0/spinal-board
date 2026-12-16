@@ -25,7 +25,7 @@ import { test, expect } from "playwright/test";
 import { mkdir, copyFile, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { serveStatic } from "./helpers.js";
+import { openAllMenus, serveStatic } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
 // The static Pages artifact (scripts/build-pages.mjs), including the viewer page.
@@ -89,6 +89,7 @@ async function waitLoaded(page, kind) {
     const s = window.__spinalViewer.inspect();
     return s.kind === k && s.status === "loaded";
   }, kind);
+  await openAllMenus(page); // Q3: most menus start collapsed
   return page.evaluate(() => window.__spinalViewer.inspect());
 }
 
@@ -205,7 +206,6 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   expect((await inspection()).draft.parts.hidden).toContain(part);
 
   const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
-  await field("kind").selectOption("rect");
   await field("name").fill("Drawn region");
   await field("draw").click();
   const stage = await page.locator("[data-viewer-stage] canvas").boundingBox();
@@ -330,7 +330,6 @@ test("Spine Parts and bone filters narrow their lists without changing drafts or
   expect(narrowed.length).toBeLessThan(bones.length);
   await expect.poll(options).toEqual(narrowed);
   await expect(field("bone")).toHaveValue(chosen);
-  await field("kind").selectOption("rect");
   await field("draw").click();
   const stage = await page.locator("[data-viewer-stage] canvas").boundingBox();
   // Off the artwork, so the chosen bone is kept (on a part the part's bone wins, B-083).
@@ -533,7 +532,6 @@ test("pointer tools: Interact is the default and only Interact auditions a draft
 test("Draw hitboxes tool: the Draw button selects it, choosing it arms the form, and a shape returns to the previous tool", async ({ page }) => {
   const { errors, canvas, tool, inspect } = await openSpine(page);
   const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
-  await field("kind").selectOption("rect");
   await field("name").fill("Tool region");
   await tool("select").click();
   await tool("hitboxes").click(); // arms drawing with the form's bone, shape and name
@@ -575,7 +573,6 @@ test("B-083: a drawn hitbox takes the bone of the part under it; off the artwork
 
   // Start point on the head: the Bone select and the saved hitbox use "head".
   await field("bone").selectOption("root");
-  await field("kind").selectOption("rect");
   await tool("hitboxes").click();
   await drag(page, head, [head[0] + 20, head[1] + 20]);
   await expect.poll(async () => (await hitboxes()).length).toBe(1);
@@ -809,7 +806,6 @@ test("B-052 host contract: spineEdits seed the draft and onSpineEdits gets each 
 
   // Hitboxes.
   const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
-  await field("kind").selectOption("rect");
   await field("name").fill("Host region");
   await field("draw").click();
   const x = canvas.x + canvas.width * 0.4;

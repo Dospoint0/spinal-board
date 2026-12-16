@@ -12,7 +12,7 @@
 import { test, expect } from "playwright/test";
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { bootEditor } from "./helpers.js";
+import { bootEditor, ASSET_VIEW, openMenus } from "./helpers.js";
 import { buildPackage } from "../../scripts/export-package.mjs";
 import { normaliseBubble, bubbleFontFiles } from "../../src/runtime/bubble-config.js";
 
@@ -24,15 +24,16 @@ const liveText = (page, scope = "#stage-content ") => page.locator(`${scope}.sb-
  * Why: B-056 moved the bubble content controls into the configurer opened on the sprite. */
 async function openBubbleMenu(page, trigger = page.locator("#asset-configurer-btn")) {
   await trigger.click();
-  const menu = page.locator('#asset-configurer-dialog [data-viewer-tool="bubble"]');
+  const menu = page.locator(`${ASSET_VIEW} [data-viewer-tool="bubble"]`);
   await expect(menu).toBeVisible();
+  await openMenus(page.locator(ASSET_VIEW), "bubble"); // Q3: starts collapsed
   return { menu, control: (name) => menu.locator(`[data-viewer-bubble-${name}]`) };
 }
 
 /** In: editor page. Out: none; the configurer is closed. */
 async function closeConfigurer(page) {
-  await page.locator("#asset-configurer-close").click();
-  await expect(page.locator("#asset-configurer-dialog")).toBeHidden();
+  await page.locator("#view-scene").click();
+  await expect(page.locator(ASSET_VIEW)).toBeHidden();
 }
 
 /** In: editor page, shape and text. Out: none; the active sprite has that bubble, configurer closed. */
@@ -79,9 +80,9 @@ test("a clicked sprite shows its bubble lines in turn and keeps them after reloa
   await control("shape").selectOption("thought");
   // Picking a shape fills in a sample line and previews it in the configurer.
   await expect(control("lines")).toHaveValue("Hmm…");
-  const previewText = page.locator("#asset-configurer-dialog .sb-bubble:not(.sb-out) .sb-text");
+  const previewText = page.locator(`${ASSET_VIEW} .sb-bubble:not(.sb-out) .sb-text`);
   await expect(previewText).toHaveText("Hmm…");
-  await expect(page.locator("#asset-configurer-dialog .sb-bubble.sb-shape-thought svg path").first()).toBeVisible();
+  await expect(page.locator(`${ASSET_VIEW} .sb-bubble.sb-shape-thought svg path`).first()).toBeVisible();
   await control("theme").selectOption("pixel");
   await control("lines").fill("First line\nSecond line");
   await closeConfigurer(page);

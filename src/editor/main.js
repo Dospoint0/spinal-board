@@ -14,7 +14,7 @@
  *   scene subscriptions                fan scene events out to the sub-modules (status objects
  *                                      become status-line text via ./status-text.js)
  *   factories                          sceneSettings, viewZoom, stageInteraction, configurerTarget + configurerHelp
- *                                      + configurerDialog, guideTools, layers, inspector,
+ *                                      + configurerView, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
  *                                      exportControls, panelModes, statusStrip, shortcutHelp, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
@@ -46,7 +46,7 @@ import { statusText } from "./status-text.js";
 import { createSceneSettings } from "./scene-settings/scene-settings.js";
 import { createViewZoom } from "./view-zoom/view-zoom.js";
 import { createStageInteraction } from "./stage/stage.js";
-import { createConfigurerDialog } from "./asset-configurer-dialog.js";
+import { createConfigurerView } from "./asset-configurer-view.js";
 import { createConfigurerTarget } from "./asset-configurer-target.js";
 import { createAssetSaving } from "./asset-saving/asset-saving.js";
 import { createGuideTools } from "./guide-tools/guide-tools.js";
@@ -171,6 +171,7 @@ scene.on("spriteRemoved", (sprite) => {
 });
 
 scene.on("activeChanged", () => {
+  configurerView.syncAvailability();
   bubbleSelection.sync(); // another sprite: its bubble is not selected
   inspector.syncControlsToActive();
   panelModes.sync();
@@ -336,21 +337,33 @@ const assetSaving = createAssetSaving({
 const configurerTarget = createConfigurerTarget(scene, {
   onSpriteChanged: (sprite) => { if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive(); },
 });
-// B-076: the configurer view's shortcut help lives inside the modal dialog (keyboard only;
-// "?" and its Escape are routed by the dialog host). PLACEHOLDER: not designed.
-const configurerHelpElements = buildHelpPanel($("asset-configurer-dialog"), "asset-configurer-shortcut-help");
-const configurerHelp = createShortcutHelp({ context: "configurer", elements: configurerHelpElements });
-const configurerDialog = createConfigurerDialog({
+// B-076: the configurer view's shortcut help sits beside the strip's (same "?" wrapper; the
+// "?" button and key show the help of the view in use). PLACEHOLDER: not designed.
+const configurerHelpElements = buildHelpPanel($("shortcut-help-wrap"), "asset-configurer-shortcut-help");
+const configurerHelp = createShortcutHelp({
+  context: "configurer",
+  elements: { ...configurerHelpElements, button: $("shortcut-help-btn") },
+  isActive: () => configurerView.isOpen(),
+});
+// B-092/B-093 (DECISIONS 2026-12-16, Q1-Q2): the configurer is the editor's Asset view.
+const configurerView = createConfigurerView({
   createAssetConfigurer,
   resolveTarget: configurerTarget.resolveConfigurerTarget,
   help: configurerHelp,
   getActiveSprite,
   saveAdapter: assetSaving.adapter,
   elements: {
-    dialog: $("asset-configurer-dialog"),
-    host: $("asset-configurer-host"),
-    closeBtn: $("asset-configurer-close"),
+    app: $("app"),
+    previewHost: $("asset-view-stage"),
+    panelHost: $("asset-panel"),
+    stripHost: $("asset-view-strip"),
+    sceneBtn: $("view-scene"),
+    assetBtn: $("view-asset"),
     openBtn: $("asset-configurer-btn"),
+    panelTitle: document.querySelector("#settings-panel .panel-title"),
+    // Scene-changing top-bar controls; inert while the Asset view shows.
+    sceneControls: ["scenes-wrap", "add-char-btn", "edit-btn", "reset-edits-btn", "reset-btn",
+      "preview-btn", "export-btn", "open-folder-btn"].map($),
   },
 });
 
@@ -366,7 +379,7 @@ const guideTools = createGuideTools({
   playSound,
   backdropPresets: sceneSettings.backdrops.presetNames,
   clientToStage: viewZoom.clientToStage,
-  isSceneModalOpen: configurerDialog.isOpen,
+  isSceneModalOpen: configurerView.isOpen,
   elements: { stage, stageContent, stageCanvas, statusEl, guidesSelect, guidesOverlay, scaleRange, guidesSlot: $("guides-slot") },
 });
 
@@ -376,7 +389,7 @@ const layers = createLayers({
   scene,
   getActiveSprite,
   charactersById,
-  openConfigurer: configurerDialog.openConfigurer,
+  openConfigurer: configurerView.openConfigurer,
   bubbleSelection,
   elements: {
     layerSelect,
@@ -649,6 +662,7 @@ const statusStrip = createStatusStrip({
 const shortcutHelpPanel = $("shortcut-help-panel");
 const shortcutHelp = createShortcutHelp({
   elements: { button: $("shortcut-help-btn"), panel: shortcutHelpPanel, list: $("shortcut-help-list") },
+  isActive: () => !configurerView.isOpen(), // the Asset view's "?" shows configurerHelp (B-076)
 });
 
 // Editor chrome (./chrome/): layouts and panel tabs, preview, popover
@@ -696,7 +710,7 @@ function wireEvents() {
   sprites.wireControls();
   libraryPicker.wireControls();
   assetSaving.initialize();
-  configurerDialog.wireControls();
+  configurerView.wireControls();
   // Listen on window (not document) so synthetic keydown dispatches on
   // window also reach the handler (real input bubbles to both).
   window.addEventListener("keydown", onKeyDown);
@@ -707,6 +721,7 @@ function wireEvents() {
   namedScenes.wireControls();
   layers.wireControls();
   shortcutHelp.wireControls();
+  configurerHelp.wireControls();
   // Settings panel buttons, outside click closes popovers, preview button.
   chrome.wireControls();
   sceneSettings.wireVolumeControl();
@@ -727,9 +742,8 @@ function wireEvents() {
  *         if open, else close the picker.
  *  - F:   toggle preview (entering preview always leaves edit mode).
  *  - E:   toggle edit mode (plain E only; Caps Lock "E" without Shift counts).
- *  - Shift+E: open the asset configurer on the selected sprite, or close it (B-077;
- *         ./asset-configurer-dialog.js handleToggleKey, which also closes it from
- *         inside the dialog).
+ *  - Shift+E: switch to the Asset view (asset configurer) on the selected sprite, or back
+ *         (B-077; ./asset-configurer-view.js handleToggleKey).
  *  - A:   open the picker in add/remove mode.
  *  - G:   cycle aspect-ratio guides.
  *  - H:   hide all panels (top bar, bottom bar, settings), or show them again.
@@ -739,14 +753,16 @@ function wireEvents() {
  *         ignored (but still blocked) in preview and while the picker is open.
  *  Stage keys (delete / arrows / plain +/- resize) act on the active sprite; they are
  *  handled last, by the stage sub-module (stageInteraction.handleSpriteKey).
- *  Guards: the asset configurer owns keys while open (only Shift+E closes it). The modal
+ *  Guards: the Asset view owns keys while open (Shift+E and, with nothing nested open, Esc
+ *  go back to the Scene view; Esc first closes the top bar's More menu). The modal
  *  picker and preview allow only Esc/F; keys are ignored while typing in a field.
  *  In: ev (keydown on window). Out: no return value.
  *  Why: one listener keeps the guard and shortcut order in one place. */
 function onKeyDown(ev) {
-  if (configurerDialog.isOpen()) {
+  if (configurerView.isOpen()) {
     ev.stopImmediatePropagation();
-    configurerDialog.handleToggleKey(ev);
+    if (ev.key === "Escape" && chrome.closeTopBarOverflow()) return;
+    if (!configurerView.handleToggleKey(ev)) configurerView.handleEscapeKey(ev);
     return;
   }
   if (ev.key === "Escape") {
@@ -783,7 +799,7 @@ function onKeyDown(ev) {
   // The picker is a fullscreen modal — it owns the keyboard while open.
   if (pickerOpen) return;
 
-  if (configurerDialog.handleToggleKey(ev)) return;
+  if (configurerView.handleToggleKey(ev)) return;
   if ((ev.key === "e" || ev.key === "E") && !ev.shiftKey) {
     // preventDefault so the letter is never typed into a field that the
     // action itself focuses (A opens the picker and focuses its search box).

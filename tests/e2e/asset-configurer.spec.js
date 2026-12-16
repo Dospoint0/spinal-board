@@ -9,7 +9,7 @@
 import { test, expect } from "playwright/test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { bootEditor, importSceneSprites } from "./helpers.js";
+import { bootEditor, importSceneSprites, ASSET_VIEW, openMenus } from "./helpers.js";
 
 const SPINE_TOOLS = ["animations", "parts", "hitboxes", "actions", "colour", "crop"];
 const PNG_TOOLS = ["crop", "resize", "rotate-flip", "colour-adjust", "colour-key", "fill"];
@@ -60,8 +60,8 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
   const row = (id) => page.locator(`#layers-list .element-item[data-sprite-id="${id}"]`);
   await row(cover).locator(".element-name").click();
   const open = page.locator("#asset-configurer-btn");
-  const dialog = page.locator("#asset-configurer-dialog");
-  const close = page.locator("#asset-configurer-close");
+  const dialog = page.locator(ASSET_VIEW);
+  const close = page.locator("#view-scene");
   const animation = dialog.locator("[data-viewer-animation]");
   const zoom = dialog.locator("[data-viewer-zoom]");
   const rotation = dialog.locator("[data-viewer-rotation]");
@@ -109,7 +109,7 @@ test("exact variant, preview-only transforms and per-asset draft survive switchi
 test("B-080/B-081 embedded at 1280×800: the Parts list scrolls in its box, Hitboxes and the Actions heading are on screen, animations on the left", async ({ page }) => {
   await bootEditor(page);
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   const layout = await dialog.evaluate((node) => {
     const box = (el) => el.getBoundingClientRect();
@@ -133,8 +133,9 @@ test("B-080/B-081 embedded at 1280×800: the Parts list scrolls in its box, Hitb
 test("B-084 embedded: Escape closes a step's animation picker first, then the configurer", async ({ page }) => {
   await bootEditor(page);
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  await openMenus(dialog, "actions"); // Q3: starts collapsed
   await dialog.locator("[data-viewer-action-add]").click();
   const combobox = dialog.locator("[data-viewer-action-animation]");
   await combobox.click();
@@ -155,7 +156,7 @@ test("Escape closes the configurer before it reaches a pending perspective tool"
   await expect(placement).toBeVisible();
 
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
@@ -169,11 +170,11 @@ test("embedded Spine part and action edits stay on the originating sprite; the o
   await importSceneSprites(page, "Spine drafts", [{ characterId: "hero40", variant: "normal" }, { characterId: "hero40", variant: "cover" }]);
   await page.waitForFunction(() => window.__spineViewer.players.length === 2 && window.__spineViewer.players.every((p) => !!p.skeleton));
   const before = await sceneState(page);
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   const edit = page.locator("#layers-list .element-edit");
   const part = dialog.locator("[data-viewer-spine-part]").first();
   const steps = dialog.locator("[data-viewer-action-step]");
-  const close = page.locator("#asset-configurer-close");
+  const close = page.locator("#view-scene");
   const firstRowId = await page.locator("#layers-list .element-item").first().getAttribute("data-sprite-id");
   const index = await page.evaluate((id) => window.__spineViewer.sprites().findIndex((s) => s.id === id), firstRowId);
 
@@ -181,6 +182,7 @@ test("embedded Spine part and action edits stay on the originating sprite; the o
   await expect(part).toBeChecked();
   const slot = await part.getAttribute("data-viewer-spine-part");
   await part.uncheck();
+  await openMenus(dialog, "actions"); // Q3: starts collapsed
   await dialog.locator("[data-viewer-action-add]").click();
   await expect(steps).toHaveCount(1);
   await close.click();
@@ -204,7 +206,7 @@ test("embedded pointer tools: Interact by default, part picking, wheel zoom and 
   await bootEditor(page);
   await importSceneSprites(page, "Pointer tools", [{ characterId: "hero40", variant: "normal" }]);
   await page.waitForFunction(() => window.__spineViewer.players.length === 1 && !!window.__spineViewer.players[0].skeleton);
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   const tool = (id) => dialog.locator(`[data-viewer-pointer-tool="${id}"]`);
   const scene = () => page.evaluate(async () => JSON.stringify((await window.__spineViewer.scenes.fileObject()).state));
   const before = await scene();
@@ -243,7 +245,7 @@ test("embedded pointer tools: Interact by default, part picking, wheel zoom and 
   await page.locator("#layers-list .element-edit").first().click();
   await expect(tool("interact")).toHaveAttribute("aria-pressed", "true");
   await expect(zoom).toHaveValue(String(initialZoom));
-  await page.locator("#asset-configurer-close").click();
+  await page.locator("#view-scene").click();
   expect(await scene()).toBe(before);
 });
 
@@ -271,11 +273,11 @@ test("B-052: Spine edits and tint stay on the originating sprite, survive a relo
   ]);
   await page.waitForFunction(() => window.__spineViewer.players.length === 2 && window.__spineViewer.players.every((p) => !!p.skeleton));
   const [left, right] = await page.evaluate(() => window.__spineViewer.sprites().map((s) => s.id));
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   const editRow = (id) => page.locator(`#layers-list .element-item[data-sprite-id="${id}"] .element-edit`);
   const part = dialog.locator("[data-viewer-spine-part]").first();
   const colour = dialog.locator("[data-viewer-colour]");
-  const close = page.locator("#asset-configurer-close");
+  const close = page.locator("#view-scene");
   const stored = () => page.evaluate(() => {
     const v = window.__spineViewer;
     return v.sprites().map((s) => ({ edits: v.scene.getSpriteSpineEdits(s.id)?.parts?.hidden ?? null, tint: v.scene.sprites.get(s.id).tint }));
@@ -336,7 +338,7 @@ test("B-066: Reset drops the sprite's Spine edits so the stage uses the file aga
   await bootEditor(page);
   await importSceneSprites(page, "Spine reset", [{ characterId: "hero40", variant: "normal" }]);
   await page.waitForFunction(() => window.__spineViewer.players.length === 1 && !!window.__spineViewer.players[0].skeleton);
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   const reset = dialog.locator("[data-viewer-spine-reset]");
   const part = dialog.locator("[data-viewer-spine-part]").first();
   const edits = () => page.evaluate(() => {
@@ -380,7 +382,7 @@ test("B-066: Reset drops the sprite's Spine edits so the stage uses the file aga
   expect(await edits()).toBeNull();
   await expect.poll(async () => (await stageModels(page))[0].hidden).toEqual([]);
   expect((await sceneState(page)).sprites[0]).not.toHaveProperty("spineEdits");
-  await page.locator("#asset-configurer-close").click();
+  await page.locator("#view-scene").click();
   await page.locator("#layers-list .element-edit").first().click();
   await expect(dialog.locator("[data-viewer-status]")).toHaveText(/^loaded/);
   await expect(reset).toBeDisabled();
@@ -406,14 +408,15 @@ test("B-069 (e): the embedded configurer offers the scene's voice clips as an ac
   const names = await page.evaluate(() => window.__spineViewer.scene.voiceClipNames());
   expect(names.length).toBeGreaterThan(0);
 
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await page.locator("#asset-configurer-btn").click();
+  await openMenus(dialog, "actions"); // Q3: starts collapsed
   await dialog.locator("[data-viewer-action-add]").click();
   await dialog.locator("[data-viewer-action-voice]").first().selectOption("clip");
   const offered = await dialog.locator("[data-viewer-action-voice-clip]").first().locator("option").evaluateAll(
     (nodes) => nodes.map((n) => n.value).filter(Boolean));
   expect(offered).toEqual(names);
-  await page.locator("#asset-configurer-close").click();
+  await page.locator("#view-scene").click();
 
   // Cleanup: remove the uploaded file from the asset folder.
   await page.click("#audio-custom .audio-remove");
@@ -422,33 +425,33 @@ test("B-069 (e): the embedded configurer offers the scene's voice clips as an ac
 
 test("B-077: Shift+E opens the configurer on the selected sprite and closes it; E alone toggles edit mode", async ({ page }) => {
   await bootEditor(page);
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   const editBtn = page.locator("#edit-btn");
   const editing = () => editBtn.evaluate((el) => el.classList.contains("active"));
   const before = await editing();
 
   await page.keyboard.press("Shift+E");
   await expect(dialog).toBeVisible();
-  // Focus is inside the modal dialog; Shift+E there closes it again.
-  expect(await page.evaluate(() => document.getElementById("asset-configurer-dialog").contains(document.activeElement))).toBe(true);
+  // Focus moves to the view switch (B-092); Shift+E closes the Asset view again.
+  await expect(page.locator("#view-asset")).toBeFocused();
   await page.keyboard.press("Shift+E");
   await expect(dialog).toBeHidden();
   expect(await editing()).toBe(before); // Shift+E never toggles edit mode.
 
-  // Typing in a field inside the dialog: Shift+E is text, not a shortcut.
+  // Typing in a field inside the Asset view: Shift+E is text, not a shortcut.
   await page.keyboard.press("Shift+E");
   await expect(dialog).toBeVisible();
   await page.evaluate(() => {
     const field = document.createElement("input");
     field.id = "b077-probe";
-    document.getElementById("asset-configurer-host").append(field);
+    document.getElementById("asset-view-stage").append(field);
     field.focus();
   });
   await page.keyboard.press("Shift+E");
   await expect(dialog).toBeVisible();
   await expect(page.locator("#b077-probe")).toHaveValue("E");
   await page.evaluate(() => document.getElementById("b077-probe").remove());
-  await page.locator("#asset-configurer-close").click();
+  await page.locator("#view-scene").click();
   await expect(dialog).toBeHidden();
 
   // Plain E, and Caps Lock "E" without Shift, still toggle edit mode.

@@ -2754,7 +2754,7 @@ body.hide-bottom #bottom-bar > :not(#status) {
 /* B-055 (owner 2026-12-15): "?" still opens the shortcut help while the strip is
    hidden; the popover shows on its own at the strip's bottom-right spot and the
    strip (and its "?" button) stay hidden. */
-body.hide-bottom #bottom-bar > #shortcut-help-wrap:has(> #shortcut-help-panel:not(.hidden)) {
+body.hide-bottom #bottom-bar > #shortcut-help-wrap:has(> .multiselect-panel:not(.hidden)) {
   display: block;
   position: fixed;
   right: 0;
@@ -2912,7 +2912,8 @@ body[data-layout="desktop"] #top-bar .multiselect-panel {
 
 /* B-055: the shortcut help sits at the strip's right end, so its popover opens
    leftwards (inside the window). */
-body[data-layout="desktop"] #shortcut-help-panel {
+body[data-layout="desktop"] #shortcut-help-panel,
+body[data-layout="desktop"] #asset-configurer-shortcut-help {
   left: auto;
   right: 0;
 }
@@ -2927,15 +2928,6 @@ body[data-layout="desktop"] #shortcut-help-panel {
   max-height: min(720px, calc(100vh - 120px));
 }
 
-/* B-076: the asset configurer's own shortcut help (built inside the modal dialog by
-   src/editor/shortcut-help/) sits at the dialog's bottom-right corner.
-   PLACEHOLDER: not designed (placement). */
-#asset-configurer-shortcut-help {
-  top: auto;
-  left: auto;
-  right: 8px;
-  bottom: 8px;
-}
 
 /* B-067: the top bar's overflow menu ("More", the last item) opens leftwards so it
    stays inside the window; it grows with the moved controls and does not clip a
@@ -3105,4 +3097,216 @@ body[data-layout="desktop"] #bottom-bar > .status {
   .panel-section {
     padding: 6px 0;
   }
+}
+
+/* ===== Asset view (B-092/B-093, DECISIONS 2026-12-16 Q1-Q2) ==================
+ * The asset configurer is an alternate view of the editor, not a dialog:
+ * src/editor/asset-configurer-view.js sets #app[data-view="asset"], puts the viewer's
+ * preview in #asset-view-stage (over the stage, which stays mounted and sized), its menus
+ * in #asset-panel (the right panel) and its bar in #asset-view-strip (the bottom strip,
+ * in place of Guides, zoom and the scene facts). PLACEHOLDER: not designed (switch look and place, panel
+ * width, strip layout). */
+.view-switch {
+  display: inline-flex;
+  gap: 0;
+}
+
+#top-bar [inert],
+#top-bar-more-list [inert] {
+  opacity: 0.45;
+}
+
+.asset-view-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5; /* above the stage view, under the panel tabs */
+  background: var(--bg);
+}
+
+.asset-view-stage[hidden],
+.asset-view-strip[hidden] {
+  display: none;
+}
+
+#app[data-view="asset"] #stage > :not(#asset-view-stage):not(#ui-tabs) {
+  visibility: hidden; /* keeps the stage's size, so the scene is not refitted */
+}
+
+#app[data-view="asset"] #settings-panel > :not(.panel-header):not(#asset-panel),
+#app[data-view="asset"] #bottom-bar > :is(.scene-view-only, #perspective-btn, #strip-selected, #strip-layer,
+  #strip-aspect, #character-count, #strip-hints) {
+  display: none;
+}
+
+/* The configurer's menus need more room than the element settings. */
+body[data-layout="desktop"] #app[data-view="asset"] #settings-panel {
+  flex-basis: clamp(300px, 32vw, 560px);
+  width: clamp(300px, 32vw, 560px);
+}
+
+#asset-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+#asset-panel.hidden {
+  display: none;
+}
+
+#asset-panel > [data-viewer-tools] {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.asset-view-strip,
+.asset-view-strip > [data-viewer-bar] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The standalone viewer keeps its menus beside the preview, at a steady width: with most
+   menus collapsed (Q3) the content alone would shrink the side and the Parts columns (B-079). */
+[data-viewer] [data-viewer-tools] {
+  flex: 0 0 48%;
+  max-width: 48%;
+}
+
+/* --- Configurer controls in the app theme (B-093; follows the existing theme, no new
+   design): menu headings like the editor's panel headings, menus like panel sections,
+   plain lists without bullets, selection in the theme's "selected" colour, one control
+   per row in forms, compact number fields. Applies to both hosts. ------------------- */
+[data-viewer-tools] > details,
+[data-viewer-side] > details {
+  padding: 8px 0;
+  border-bottom: var(--px) dashed var(--lav-300);
+}
+
+[data-viewer-tools] > details > summary,
+[data-viewer-side] > details > summary {
+  cursor: pointer;
+}
+
+[data-viewer-side] > details > summary > h2,
+[data-viewer-tools] > details > summary > h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+}
+
+[data-viewer-tools] > details[open] > summary,
+[data-viewer-side] > details[open] > summary {
+  margin-bottom: 8px;
+}
+
+[data-viewer-side] {
+  width: 11em;
+  padding: 4px 8px;
+  background: var(--panel);
+  border-right: var(--px) solid var(--line);
+  box-sizing: border-box;
+}
+
+[data-viewer-animation],
+[data-viewer-spine-parts] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+[data-viewer-animation] > [role="option"] {
+  padding: 2px 6px;
+  font-size: 16px;
+}
+
+[data-viewer-animation] > [role="option"]:hover {
+  background: var(--panel-2);
+}
+
+/* Replaces the B-081 underline placeholder with the theme's selection colour. */
+[data-viewer-animation] > [aria-selected="true"],
+[data-viewer-action-animation-list] > [aria-selected="true"] {
+  text-decoration: none;
+  background: var(--pink-200);
+  color: var(--ink);
+}
+
+[data-viewer-spine-parts] {
+  column-gap: 8px;
+}
+
+[data-viewer-spine-parts] > li > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+}
+
+[data-viewer-spine-parts] > li[aria-current="true"] {
+  background: var(--pink-200);
+}
+
+/* Forms: each labelled field on its own row, label left and control right. */
+[data-viewer-tools] label:has(> select, > input:not([type="checkbox"]):not([type="radio"])) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--text-dim);
+  font-size: 16px;
+}
+
+[data-viewer-tools] label > select,
+[data-viewer-tools] label > input:not([type="checkbox"]):not([type="radio"]) {
+  flex: 0 1 60%;
+  min-width: 0;
+}
+
+[data-viewer-tools] input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+[data-viewer-hitbox-draw-settings]:not([hidden]) {
+  display: block;
+  margin-top: 6px;
+}
+
+/* The pointer tools strip: a panel edge like the editor's right panel. */
+[data-viewer-tool-field] {
+  padding: 6px;
+  background: var(--panel);
+  border-right: var(--px) solid var(--line);
+}
+
+/* The bar in the strip (Q2): compact fields like the editor's zoom field. */
+[data-viewer-bar] input[type="number"] {
+  width: 8ch;
+}
+
+[data-viewer-bar] label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+[data-viewer-status] {
+  color: var(--text-dim);
+  font-size: 16px;
+  white-space: nowrap;
+}
+
+
+/* The Asset view's bar must not push the strip's "?" off the window. */
+#asset-view-strip {
+  flex: 1 1 auto;
+  overflow-x: auto;
 }

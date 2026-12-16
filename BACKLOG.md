@@ -10,6 +10,12 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 
+#### Asked 2026-12-16 (B-093), no answer yet: Q5 where do the asset's Save buttons go in the Asset view?
+Today: Save in place / Save to a separate folder, Undo save and the save status come with the viewer's bar, so they sit in the bottom strip after zoom, rotation and background. Options: leave them there; the top bar's right end, shown only in the Asset view; the top of the right panel under "Asset settings". Cheap to change later. Work continuing meanwhile: they stay in the strip.
+
+#### Answered 2026-12-16 (B-092, B-093): Q1-Q4
+Q1 in-place Asset view (Option A; options were A in-place view, B styled overlay). Q2 view controls in the bottom strip. Q3 Animations and Parts open, the rest collapsed, hitbox drawing settings only while drawing, open/closed kept for the session. Q4 drop the B-088 variants; the two app themes only. Built (B-092, B-093; DECISIONS 2026-12-16).
+
 #### Answered 2026-12-16 (questions 1–5, 11–15; DECISIONS "Open questions round 3"): keep current behaviour everywhere
 1. Converted old bubble steps wait for their bubble (uniform rule). 2. A stopped action leaves its voice and bubble running (stopping them: LONG_TERM_GOALS). 3. Old-step reading code stays (removal: LONG_TERM_GOALS). 4. Step editor line numbers from 1 (file stores 0). 5. Only a bubble's own lock blocks it. 11. "Position on stage"/"Auto position" only in the bubble panel. 12. Bubble panel reached as today (alternatives and a shortcut: LONG_TERM_GOALS). 13. No bone control for a drawn hitbox (redraw). 14. End idle stays a plain dropdown (hover preview: LONG_TERM_GOALS). 15. Playback idle changes only the stage sprite (preview follow: LONG_TERM_GOALS).
 #### Answered 2026-12-16 (B-087 hold trigger, questions 16–18)
@@ -134,6 +140,28 @@ Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same
 
 Triage 2026-12-16 (15 TODO notes → B-075–B-088). Order: B-082 (small fix), then configurer layout B-079/B-080/B-081 and B-083/B-084 (src/viewer/, after B-074), then editor B-075/B-076 (after the B-056 editor step frees src/editor/). Owner answered B-077, B-078, B-085–B-087 the same day; next waves: B-078 + B-087b (runtime, then viewer), B-085/B-087a (viewer + editor), B-075–B-077 (editor). Design for later: B-088 (owner: "the two ui changes above can be saved for later").
 
+Triage 2026-12-16 (evening, 3 TODO notes → B-092, B-093). Both wait on question Q1 (configurer as an in-place view or a styled overlay), asked 2026-12-16, no answer yet. Owner asked for questions one at a time; the queue is in B-093.
+
+### B-092: Escape doesn't take you back to Edit; the configurer is a view, not a menu
+From TODO: "Pressing escape in asset config mode doesnt take you back to edit, asset config section is an alternate view, not a menu."
+Type: bug / improvement | Status: in-progress (built 2026-12-16; owner check pending) | Size: L (in-place view, with B-093)
+Modules: `src/editor/asset-configurer-view.js` (was `asset-configurer-dialog.js`), `src/editor/main.js` (`onKeyDown`), `src/viewer/` Escape handlers (`part-selection.js`, `animation-combobox.js`, `action-steps-editor.js`)
+Found 2026-12-16 (probes in headless Chromium and Electron under Xvfb, not kept): Escape already closes the configurer after opening by button, Shift+E or a row's Edit, and after clicking the canvas, the animation list, a tool, a menu heading, the zoom field or a checkbox; Edit mode stays as it was. Escape needs a second press after a search field with text (the browser clears the field first) and after the help, a selection box, the step picker or the step menu (each takes the first Escape: "one at a time", DECISIONS 2026-12-15). Not reproduced, so the failing case is unknown.
+Done 2026-12-16 (Q1 = in-place view): the configurer is the editor's Asset view (`#app[data-view="asset"]`): preview in the stage area, menus in the right panel, view controls in the bottom strip; a Scene/Asset switch in the top bar (PLACEHOLDER: not designed); Shift+E and Escape (nothing nested open; the More menu closes first) go back to the Scene view with Edit mode as it was. Specs: asset-configurer, shortcut-help, collapsible-sections, desktop (Electron).
+Done when: from every focus in the configurer, Escape returns to the editor in Edit mode after at most the nested-close presses the owner confirms; spec covering each focus case.
+Needs: the owner's check; if Escape still fails for them, the exact case.
+
+### B-093: Asset configurer UI rework (theme, layout, less information at once)
+From TODO: "Improve the UI in the asset config menu. implement best practices and follow the theme that is used for the app. Use conventions of image editing apps and other creative workflow apps such as blender, etc.," / "Ask questions where there are conflicting options. The goal is to make the workflow easy, not overload the user with information, and to improve the looks."
+Type: design (owner-directed: the agent follows best practice and the app theme, asking where options conflict) | Status: in-progress (built 2026-12-16; Q5 open, owner check pending) | Size: L
+Modules: `src/viewer/` (`asset-configurer.js` `buildLayout`, `preview-tools.js`, new `menu-open-state.js`, `hitbox-controls.js`), `style.css` (Asset view and configurer theme rules), `src/editor/` host, `index.html`/`editor.html`
+Supersedes: B-088 (parked colour/layout variants); the owner now asks for the app's own theme instead of variants (Q4 answered 2026-12-16: drop the variants).
+Before (screenshots 1280×800 and 1920×1080, 2026-12-16): a full-screen dialog with no header; a raw control bar (Close, Zoom/Rotation fields, Background, status text running into the Transparent label: "Transparentloaded", save controls); a bulleted animation list; a free-floating tool strip; large h2 headings unlike the editor's small upper-case panel headings; a bulleted Parts list; the hitbox form always shows Bone, Shape, stroke width, Name, Draw/Cancel, Rename/Remove; menus have no panel background.
+Done 2026-12-16: Q1-Q4 (DECISIONS 2026-12-16). Menus use the editor's small upper-case headings, panel colours and dashed section rules; no list bullets; selection in the theme's selection colour; form fields one per row; status as its own read-out. Only Animations and Parts start open, the choice is kept for the session; hitbox Shape/width/Cancel show only while drawing. The bar sits in the bottom strip (scene facts, Guides and zoom hidden there). Right panel titled "Asset settings" (PLACEHOLDER: wording). Full suite 355 passed, 4 skipped; Electron desktop spec passed.
+Questions: Q1-Q4 answered. Q5 where Save/Undo save go (bottom strip as now / top bar right / top of the right panel): asked twice, no answer yet; they stay in the strip meanwhile.
+Done when: the owner accepts the result at 1280×800 and 1920×1080 in both themes; existing viewer, configurer and layout specs pass (updated where the layout moves).
+Needs: Q5; the owner's look at the result.
+
 ### B-075: Shortcut help popover is too small for its text
 From TODO: "The text displayed in the help menu is huge, make the pop-up box taller and wider, currently too small."
 Type: improvement | Status: done 2026-12-16 | Size: S
@@ -250,7 +278,7 @@ Checked 2026-12-16 (runtime Q16–Q18): 450 ms threshold and the hold voice/bubb
 
 ### B-088: Configurer look: colour variants and layout options to choose from
 From TODO: "the ui for the asset config menu is quite bad," / "the asset config section is fully grey, use another colour for the panels; dark grey, crimson, etc. add a few (three) variants of each mode and add a toggle, Ill decide on which layour I like best" / "similarly, use best practices to improve UI layout for the section, besides the details Ive already given; and let me preview and select." / "the two ui changes above can be saved for later."
-Type: design | Status: parked (owner: later) | Size: L
+Type: design | Status: dropped (owner 2026-12-16, Q4: "yes, drop the variants"; the configurer follows the two app themes, B-093) | Size: L
 Modules: `style.css` (configurer panels), `src/viewer/` (layout), a temporary variant toggle
 What: owner asked for agent-made options: three panel-colour variants per theme mode (e.g. dark grey, crimson) with a toggle, plus layout variants following common practice, to preview and pick from. The chosen one becomes the design; the others and the toggle are removed after the owner picks.
 Done when: owner picks; then only the chosen variant remains.

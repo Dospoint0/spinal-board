@@ -15,10 +15,39 @@
  *   importSceneSprites         load a scene file with given sprite records
  *   expectEditedPngWallpaper   check an exported edited-PNG wallpaper draws
  *   serveStatic                serve only allowed files of a simulated static site
+ *   ASSET_VIEW                 selector of the editor while the Asset view (configurer) shows
+ *   openMenus                  open collapsed configurer menus by clicking their headings
+ *   openAllMenus               open every visible collapsed configurer menu
  */
 import { expect } from "playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+
+/** Selector: the editor while the Asset view (the asset configurer, B-092) shows. Its preview,
+ * menus (right panel) and bar (bottom strip) are all inside; nothing matches in the Scene view. */
+export const ASSET_VIEW = '#app[data-view="asset"]';
+
+/** In: page or locator scope, menu tool ids (e.g. "actions", "hitboxes").
+ * Out: resolves once each configurer menu is open (clicks its heading, as a user would).
+ * Why: Q3 (2026-12-16): only Animations and Parts start open; the rest start collapsed. */
+export async function openMenus(scope, ...ids) {
+  for (const id of ids) {
+    const menus = scope.locator(`details[data-viewer-tool="${id}"]`);
+    for (const menu of await menus.all()) {
+      if (!(await menu.isVisible())) continue; // e.g. the PNG crop menu on a Spine asset
+      if (!(await menu.evaluate((node) => node.open))) await menu.locator("summary").click();
+    }
+  }
+}
+
+/** In: page or locator scope. Out: resolves once every visible configurer menu is open.
+ * Why: specs that exercise many menus open them all up front, as a user working through
+ *   them would; the open state is remembered for the session (menu-open-state.js). */
+export async function openAllMenus(scope) {
+  const ids = await scope.locator("details[data-viewer-tool]").evaluateAll((nodes) =>
+    [...new Set(nodes.map((node) => node.dataset.viewerTool))]);
+  await openMenus(scope, ...ids);
+}
 
 /** Boot the editor and wait until the default sprite's skeleton exists. */
 export async function bootEditor(page) {

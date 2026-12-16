@@ -7,10 +7,10 @@
  *
  * INDEX
  *   playbackOf   the stage sprites' playback settings (animation, click, loop, speed)
- *   inspectorSet set an inspector playback control by script (the modal dialog makes it inert)
+ *   inspectorSet set an inspector playback control by script (the Asset view hides the inspector)
  */
 import { test, expect } from "playwright/test";
-import { bootEditor, importSceneSprites } from "./helpers.js";
+import { bootEditor, importSceneSprites, ASSET_VIEW, openMenus } from "./helpers.js";
 
 /** In: editor page. Out: [{ animation, clickAnimation, loop, speed }] per stage sprite. */
 const playbackOf = (page) => page.evaluate(() => window.__spineViewer.sprites().map((s) => {
@@ -47,10 +47,11 @@ test("B-085: the configurer's Playback menu edits the opening sprite, follows th
   const click = names.find((n) => n !== before[0].clickAnimation && n !== other);
 
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   const control = (name) => dialog.locator(`[data-viewer-playback-${name}]`);
   await expect(dialog.locator('[data-viewer-tool="playback"]')).toHaveCount(1);
+  await openMenus(dialog, "playback"); // Q3: starts collapsed
   await expect(control("animation")).toHaveValue(before[0].animation);
   await expect(control("speed")).toHaveValue(String(before[0].speed));
 

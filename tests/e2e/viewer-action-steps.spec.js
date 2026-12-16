@@ -14,7 +14,7 @@
 import { test, expect } from "playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { serveStatic } from "./helpers.js";
+import { openAllMenus, serveStatic } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
 const artifact = /^(?:viewer\.html|style\.css|dist\/viewer\/viewer\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE)|assets\/(?:[\w-]+\/)*[\w.-]+)$/;
@@ -59,6 +59,7 @@ async function waitLoaded(page) {
     const s = window.__spinalViewer.inspect();
     return s.kind === "spine" && s.status === "loaded";
   });
+  await openAllMenus(page); // Q3: most menus start collapsed
 }
 
 /** In: page, a function run in the page that returns showCharacter options.
