@@ -9,6 +9,7 @@
  *   seedSpineDraft         start a draft from a host's per-sprite companion (or none)
  *   validDraft             internal: decode a v2 file-form or normalized companion, or null
  *   combinedSteps          internal: replace LEGACY one-type steps with combined steps (B-069)
+ *   allActions             internal: every click and hold action of a companion (B-087)
  */
 import { COMPANION_VERSION, decodeCompanion, stepContent } from "../runtime/companion-format.js";
 
@@ -103,12 +104,18 @@ function validDraft(raw) {
  *   one-type steps are replaced by their combined form (`stepContent`).
  * Why: drafts are what saves and host edits write; old steps must not be written again (B-069). */
 function combinedSteps(companion) {
-  const actions = [companion.defaultAction, ...companion.hitboxes.map(({ action }) => action)];
-  if (!actions.some((action) => action?.steps.some((step) => Object.hasOwn(step, "type")))) return companion;
+  if (!allActions(companion).some((action) => action?.steps.some((step) => Object.hasOwn(step, "type")))) return companion;
   const plain = structuredClone(companion);
-  for (const action of [plain.defaultAction, ...plain.hitboxes.map(({ action: a }) => a)]) {
+  for (const action of allActions(plain)) {
     if (action) action.steps = action.steps.map((step) => ({ ...stepContent(step) }));
   }
   if (plain.defaultAction === null) delete plain.defaultAction;
   return decodeCompanion(plain).companion;
+}
+
+/** In: a normalized companion. Out: its click and hold actions (B-087), each an Action or null.
+ * Why: every action a draft holds, whatever its press kind, is written with combined steps. */
+function allActions(companion) {
+  return [companion.defaultAction, companion.defaultHoldAction,
+    ...companion.hitboxes.flatMap(({ action, holdAction }) => [action, holdAction])];
 }

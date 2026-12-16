@@ -9,23 +9,21 @@
  *     togglePart           update one default slot visibility
  *     animationChanged                       re-apply the animation parts filter
  *     removeHitbox / renameHitbox            edit the selected trigger
- *     setAction / applyToAll / play          edit or play the chosen action
+ *     setCrop                                set or clear the draft's crop (B-078)
  *     resetEdits                             Reset: drop the draft (a sprite's Spine edits) for the file (B-066)
- *     (audition: animation-audition.js plays a step's hovered animation, B-084)
- *     previewClick                           Interact tool: play a hitbox/default action in the preview
- *     ready / refresh / syncParts / inspect reflect the current draft in the preview
+ *     ready / refresh / syncParts / syncCrop / inspect   reflect the current draft in the preview
  *     update               apply one companion edit and refresh the tools
- *   targetAction           read the selected or default action from a companion
  *
  * NOTES
- *   The Draw hitboxes lifecycle and tool switching live in hitbox-drawing.js.
+ *   The Draw hitboxes lifecycle and tool switching live in hitbox-drawing.js; the Actions menu
+ *   (trigger picker, action editor, Play, Interact audition) in spine-action-authoring.js.
  */
-import { createActionStepsEditor } from "./action-steps-editor.js";
-import { createAnimationAudition } from "./animation-audition.js";
 import { createHitboxControls } from "./hitbox-controls.js";
 import { createHitboxDrawing } from "./hitbox-drawing.js";
-import { createHitboxOverlay, stagePoint } from "./hitbox-overlay.js";
+import { createHitboxOverlay } from "./hitbox-overlay.js";
 import { createPartFinder } from "./part-finder.js";
+import { createSpineActionAuthoring } from "./spine-action-authoring.js";
+import { createSpineCropControls } from "./spine-crop-controls.js";
 import { createSpineDraftData, seedSpineDraft } from "./spine-draft-data.js";
 import { createSpinePartControls } from "./spine-part-controls.js";
 
@@ -36,7 +34,9 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   let active = null;
   const overlay = createHitboxOverlay({ stage, canvas, onShape: (tool, shape) => drawing.commit(tool, shape),
     pickBone: (points) => finder.boneAt(points), project: (bone) => active?.sprite.model.boneStageTransform(bone, canvas.clientWidth, canvas.clientHeight) });
-  canvas.addEventListener("pointerdown", previewClick);
+  // Created before the part finder so its canvas listener keeps running first.
+  const action = createSpineActionAuthoring({ scene, canvas, pointerTools, session: () => active, ready, update,
+    onSelect: selectHitbox, setFeedback: (text) => { feedback.value = text; } });
   const parts = createSpinePartControls({ onToggle: togglePart });
   const hitboxes = createHitboxControls({ onSelect: selectHitbox, onDraw: (tool) => drawing.begin(tool),
     onCancel: () => drawing.cancel(), onRemove: removeHitbox, onRename: renameHitbox });
@@ -48,20 +48,12 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   const partsPanel = document.createElement("div");
   partsPanel.dataset.viewerPartsPanel = ""; // style.css bounds the list's height (B-080)
   partsPanel.append(parts.element, finder.element);
-  const audition = createAnimationAudition({ scene, sprite: () => (ready() ? active.sprite : null) });
-  const actions = createActionStepsEditor({ onChange: setAction, onPlay: play, onApplyToAll: applyToAll,
-    onAudition: audition.play });
-  // PLACEHOLDER: not designed (native trigger picker and action feedback).
+  // PLACEHOLDER: not designed (action feedback).
   const actionPanel = document.createElement("div");
-  const label = document.createElement("label");
-  const triggers = document.createElement("select");
-  let triggerOptions = "";
-  triggers.dataset.viewerActionTrigger = "";
-  triggers.addEventListener("change", () => selectHitbox(triggers.value));
-  label.append("Trigger ", triggers);
   const feedback = document.createElement("output");
   feedback.dataset.viewerSpineStatus = "";
-  actionPanel.append(label, actions.element, feedback);
+  actionPanel.append(action.element, feedback);
+  const crop = createSpineCropControls({ onApply: setCrop, onClear: () => setCrop(null) });
   // Mirrors the PNG tools' reset button (png-tool-controls.js); refusals use the feedback output.
   const resetButton = document.createElement("button");
   resetButton.type = "button";
@@ -72,7 +64,10 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
 
   scene.on("status", (sprite, status) => {
     if (active?.sprite !== sprite) return;
-    if (status.code === "loaded") syncParts();
+    if (status.code === "loaded") {
+      syncParts();
+      syncCrop();
+    }
     refresh();
     finder.refresh();
   });
@@ -88,7 +83,10 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     session.file = createSpineDraftData(draft, () => sprite.model.companion,
       { onSpineEdits: onSpineEdits ?? null, onRevert: () => reverted(session) });
     active = session;
-    if (sprite.status?.code === "loaded") syncParts();
+    if (sprite.status?.code === "loaded") {
+      syncParts();
+      syncCrop();
+    }
     refresh();
   }
 
@@ -97,6 +95,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   function reverted(session) {
     if (active !== session) return;
     if (ready()) scene.setSpineDraftParts(session.sprite.id, session.file.read().parts.hidden);
+    syncCrop();
     feedback.value = "Edit not applied";
     refresh();
   }
@@ -104,9 +103,8 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   /** In: none. Out: drops UI and pending pointer capture, keeping the stored variant draft.
    * Why: switching assets cannot carry another draft's trigger or outline state. */
   function clear() {
-    audition.play(null);
+    action.clear();
     active = null;
-    actions.closeMenu();
     overlay.cancel();
     overlay.show([]);
     finder.reset();
@@ -156,42 +154,12 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     }, { outlines: false });
   }
 
-  /** In: a complete action from the row editor. Out: replaces the selected trigger's action.
-   * Why: action edits never alter another trigger. */
-  function setAction(action) {
-    update((file) => {
-      if (!active.selectedId) file.defaultAction = action;
-      else {
-        const hitbox = file.hitboxes.find((item) => item.id === active.selectedId);
-        if (hitbox) hitbox.action = action;
-      }
-    }, { outlines: false, rows: false });
-  }
-
-  /** In: source action { loop, steps, endIdle }. Out: copies the whole action to every trigger.
-   * Why: owner 2026-12-15: Loop and End idle travel with the steps; apply-to-all copies data,
-   *   never shared step references. */
-  function applyToAll(action) {
-    update((file) => {
-      file.defaultAction = structuredClone(action);
-      for (const hitbox of file.hitboxes) hitbox.action = structuredClone(action);
-    }, { outlines: false });
-  }
-
-  /** In: explicit clicked action or, by default, the selected trigger's action.
-   * Out: runs the chosen action only on the preview model.
-   * Why: Play auditions the draft before it is written to an asset. Like a stage click, a
-   *   running finite action blocks a new Play, but a running looping set gives way (B-065). */
-  async function play(action = active && targetAction(active.file.read(), active.selectedId)) {
-    const session = active;
-    if (!ready() || !action || (session.playing && !session.playing.loop)) return;
-    const run = { loop: action.loop === true };
-    session.playing = run;
-    feedback.value = "Playing";
-    const finished = await scene.playSpineAction(session.sprite.id, action);
-    if (session.playing !== run) return; // a later Play replaced this looping set
-    session.playing = null;
-    if (active === session) feedback.value = finished ? "Played" : "Action not played";
+  /** In: crop { x, y, width, height } in skeleton units, or null to remove it.
+   * Out: none; stores it in the draft (published to a host like any edit) and shows it in the preview.
+   * Why: B-078: the crop is a companion field, saved with the asset or in the sprite's Spine edits;
+   *   the draft companion's validation refuses a bad rectangle ("Edit not applied"). */
+  function setCrop(rect) {
+    update((file) => { file.crop = rect; }, { crop: true, outlines: false });
   }
 
   /** In: Reset button click. Out: drops the draft once the host (if any) accepts `onSpineEdits(null)`,
@@ -211,19 +179,9 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
       const file = session.file.read();
       if (!file.hitboxes.some(({ id }) => id === session.selectedId)) session.selectedId = null;
       if (ready()) scene.setSpineDraftParts(session.sprite.id, file.parts.hidden);
+      syncCrop();
     } else feedback.value = "Edit not applied";
     refresh();
-  }
-
-  /** In: primary pointerdown on the preview canvas while the Interact tool is active.
-   * Out: auditions the hitbox or default action found at that point, if any.
-   * Why: a user can check the authored region directly without changing the editor's trigger selection. */
-  function previewClick(event) {
-    if (pointerTools.current() !== "interact" || !ready() || active.drawing || event.button !== 0
-      || event.defaultPrevented) return;
-    const [x, y] = stagePoint(canvas, event);
-    const action = active.sprite.model.spineActionAtPoint(x, y, canvas.clientWidth, canvas.clientHeight, active.file.read());
-    if (action) void play(action);
   }
 
   /** In: none. Out: whether draft editing can safely read all source data.
@@ -244,15 +202,8 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     parts.show(slots, file.parts.hidden);
     if (outlines) overlay.show(file.hitboxes);
     hitboxes.show({ bones: enabled ? sprite.model.boneNames : [], hitboxes: file.hitboxes, selectedId, drawing, enabled });
-    const optionsKey = JSON.stringify(file.hitboxes.map(({ name, id }) => [name, id]));
-    if (optionsKey !== triggerOptions) {
-      triggers.replaceChildren(new Option("Default action", ""), ...file.hitboxes.map(({ name, id }) => new Option(name || id, id)));
-      triggerOptions = optionsKey;
-    }
-    triggers.value = selectedId ?? "";
-    triggers.disabled = !enabled || drawing;
-    if (rows) actions.show({ action: targetAction(file, selectedId), animations: enabled ? sprite.model.animationNames : [],
-      parts: slots, clips: active.voiceClips, enabled: enabled && !drawing });
+    action.refresh({ file, enabled, slots, rows });
+    crop.show({ crop: file.crop ?? null, bounds: enabled ? sprite.model.setupBounds ?? null : null, enabled: enabled && !drawing });
     resetButton.disabled = !enabled || drawing || active.resetting || !active.draft.companion;
   }
 
@@ -262,12 +213,22 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     if (active?.draft.companion) scene.setSpineDraftParts(active.sprite.id, active.file.read().parts.hidden);
   }
 
+  /** In: none. Out: previews the draft's crop (none = uncropped), or the file's when there is no draft.
+   * Why: B-078: the draft replaces the file companion, crop included; a load drops the runtime's draft crop. */
+  function syncCrop() {
+    if (active?.sprite.status?.code !== "loaded") return;
+    const { sprite, draft } = active;
+    if (draft.companion) scene.setSpineDraftCrop(sprite.id, draft.companion.crop ?? null);
+    else scene.clearSpineDraftCrop(sprite.id);
+  }
+
   /** In: companion mutation and optional refresh options. Out: whether validation accepted it.
    * Why: every editing control uses the shared versioned companion model. */
   function update(mutate, options) {
     if (!ready() || active.drawing) return false;
     const changed = active.file.change(mutate);
     if (changed && options?.parts) syncParts();
+    if (changed && options?.crop) syncCrop();
     if (!changed) feedback.value = "Edit not applied";
     refresh(changed ? options : undefined);
     return changed;
@@ -277,16 +238,9 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
    * Why: diagnostics distinguish loaded data from materialized edits that can later be saved. */
   function inspect() {
     return active && { companion: active.file.read(), draft: active.draft.companion ?? null, selectedId: active.selectedId,
-      audition: audition.current() };
+      audition: action.audition.current(), played: action.played() };
   }
 
-  return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, resetButton, show, clear, inspect,
+  return { parts: partsPanel, hitboxes: hitboxes.element, actions: actionPanel, crop: crop.element, resetButton, show, clear, inspect,
     toolChanged: drawing.toolChanged, animationChanged };
-}
-
-/** In: companion and selected hitbox id, or null for the default.
- * Out: the selected action or null.
- * Why: an explicitly selected hitbox must never fall back to the default action on Play. */
-function targetAction(file, selectedId) {
-  return selectedId ? file.hitboxes.find(({ id }) => id === selectedId)?.action ?? null : file.defaultAction;
 }

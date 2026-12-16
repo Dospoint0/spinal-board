@@ -11,7 +11,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { bootEditor, importSceneSprites } from "./helpers.js";
 
-const SPINE_TOOLS = ["animations", "parts", "hitboxes", "actions", "colour"];
+const SPINE_TOOLS = ["animations", "parts", "hitboxes", "actions", "colour", "crop"];
 const PNG_TOOLS = ["crop", "resize", "rotate-flip", "colour-adjust", "colour-key", "fill"];
 // B-056: the embedded host also gets the Speech bubble menu, last, for every asset kind.
 const BUBBLE_TOOL = "bubble";

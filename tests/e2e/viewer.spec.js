@@ -131,7 +131,7 @@ test("Open folder shows a Spine model and its animation list switches animations
   expect(shown.characterId).toBe("hero40");
   expect(shown.animations.length).toBeGreaterThan(1);
   expect(await page.locator("[data-viewer-tool]").evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerTool)))
-    .toEqual(["animations", "parts", "hitboxes", "actions", "colour"]);
+    .toEqual(["animations", "parts", "hitboxes", "actions", "colour", "crop"]);
   expect(await page.evaluate(() => window.__spinalViewer.drawnPixels())).toBeGreaterThan(500);
 
   const list = page.locator("[data-viewer-animation]");
