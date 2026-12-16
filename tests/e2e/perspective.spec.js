@@ -65,9 +65,13 @@ test("height posts size sprites by depth, keep their feet fixed, and flag the sk
   const invalid = await boxOfActive(page);
   expect(boxHeight(invalid)).toBeCloseTo(boxHeight(sitting), 1);
   const enabled = page.locator("#perspective-panel #persp-enabled");
+  // B-082: the toggle names what pressing it does.
+  await expect(enabled).toHaveText("Disable perspective");
   await enabled.click();
   await expect(page.locator(".edit-overlay.warning-only")).toHaveCount(0);
+  await expect(page.locator("#perspective-panel #persp-enabled")).toHaveText("Enable perspective");
   await enabled.click();
+  await expect(page.locator("#perspective-panel #persp-enabled")).toHaveText("Disable perspective");
   await expect(page.locator(".edit-overlay.persp-invalid.warning-only")).toBeVisible();
 
   // Moving back to the ground recovers auto-sizing. Changing the crop must
