@@ -4,7 +4,7 @@
  *   BLEND_MODE_INDEX / blendMode   persisted mode names and shader selectors
  *   makeProgram / makeTexture     initialise the stage pass resources
  *   BlendCompositor               reusable layer and accumulated stage textures
- *     prepare                     allocate texture storage only at a new size
+ *     prepare                     allocate texture (and crop-mask depth, B-078) storage only at a new size
  *     beginSprite / endSprite     isolate a sprite's slot draws, then blend it
  *     drawBackdrop / clearBackdrop draw the selected stage backdrop
  *     resetBackdrop               forget pixels of a replaced backdrop source
@@ -118,6 +118,8 @@ export class BlendCompositor {
     this.destination = makeTexture(gl, gl.NEAREST);
     this.backdrop = makeTexture(gl, gl.LINEAR);
     this.framebuffer = gl.createFramebuffer();
+    // Depth for the crop mask (B-078) of a cropped sprite drawn through the compositor.
+    this.depth = gl.createRenderbuffer();
     gl.useProgram(this.program);
     gl.uniform1i(gl.getUniformLocation(this.program, "u_source"), 0);
     gl.uniform1i(gl.getUniformLocation(this.program, "u_destination"), 1);
@@ -142,6 +144,10 @@ export class BlendCompositor {
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.framebuffer);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.layer, 0);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, this.depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, w, h);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, null);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depth);
     this.ready = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return this.ready;
@@ -237,6 +243,7 @@ export class BlendCompositor {
     const gl = this.gl;
     for (const texture of [this.layer, this.destination, this.backdrop]) gl.deleteTexture(texture);
     gl.deleteFramebuffer(this.framebuffer);
+    gl.deleteRenderbuffer(this.depth);
     gl.deleteBuffer(this.vertices);
     gl.deleteProgram(this.program);
     this.media = null;

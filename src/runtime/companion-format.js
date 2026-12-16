@@ -9,6 +9,7 @@
  *   decodeCompanion      validated, normalised, frozen companion (or null) and issues
  *   _decodeHitboxes   internal: hitbox list without invalid or duplicate entries
  *   _decodeHitbox     internal: one hitbox record, or null
+ *   _decodeCrop       internal: the drawable-area rectangle (B-078), or null
  *   _decodeAction     internal: one action (loop + steps + endIdle)
  *   _decodeStep       internal: one step (animation / voice / bubble / parts together), or null
  *   _decodeLegacyStep internal: LEGACY one-type step ({ type, ... }), or null
@@ -28,7 +29,13 @@
  *     { spinal: 2,
  *       parts: { hidden: string[] },                 default part toggles (slot names)
  *       defaultAction: Action | null,                plays on a click outside every hitbox
- *       hitboxes: [{ id, name, bone, shape, action: Action }] }
+ *       hitboxes: [{ id, name, bone, shape, action: Action }],
+ *       crop: { x, y, width, height } | null }       drawable area (B-078); file: omitted when none
+ *     crop: a rectangle in the skeleton's own world units (the space of the setup-pose
+ *       bounds, y up), x/y its lower-left corner. Every sprite of the model draws, hit-tests
+ *       and sizes only inside it, so it follows position, scale, rotation and mirror.
+ *       Finite numbers, |value| <= maxCropCoordinate, width and height > 0; anything else
+ *       drops the crop ("invalidCrop"). `crop: null` reads as absent (no issue).
  *     Action = { loop: boolean, steps: Step[], endIdle: string | null }   loop default false
  *       loop: the set plays all its steps, then starts again from the first, forever
  *       (it never reaches endIdle; a click on the sprite is not ignored meanwhile).
@@ -78,7 +85,8 @@
  *     notObject, notArray, unsupportedVersion, tooMany, tooManyIssues,
  *     invalidName, invalidId, duplicateId, invalidShape, shapeTooLarge,
  *     unknownStepType, stepType, emptyStep, invalidLoop, stepLoop, invalidRepeat,
- *     invalidSpeed, emptyParts, invalidVoice, invalidBubble, invalidLine, invalidText
+ *     invalidSpeed, emptyParts, invalidVoice, invalidBubble, invalidLine, invalidText,
+ *     invalidCrop
  *   Untrusted input: only own known keys are read (`__proto__`, `constructor`
  *   and other extras are ignored, never copied); every list and string is capped.
  */
@@ -103,6 +111,8 @@ export const COMPANION_LIMITS = Object.freeze({
   /** Own bubble text, in UTF-16 units (the same cap as a sprite bubble line). */
   maxBubbleText: 200,
   maxSpeed: 10,
+  /** Largest absolute crop coordinate or size, in skeleton units (B-078). */
+  maxCropCoordinate: 1e6,
   maxIssues: 200,
 });
 
@@ -177,9 +187,30 @@ export function decodeCompanion(raw) {
   const rawDefault = _own(raw, "defaultAction");
   const defaultAction = rawDefault === undefined ? null : _decodeAction(rawDefault, "defaultAction", report);
   const hitboxes = _decodeHitboxes(raw, report);
+  const crop = _decodeCrop(_own(raw, "crop") ?? null, report);
 
-  const companion = _deepFreeze({ spinal: COMPANION_VERSION, parts: { hidden }, defaultAction, hitboxes });
+  const companion = _deepFreeze({ spinal: COMPANION_VERSION, parts: { hidden }, defaultAction, hitboxes, crop });
   return { companion, issues };
+}
+
+/**
+ * In:   raw crop value (null when absent), report(path, code).
+ * Out:  { x, y, width, height } (new object) or null; a bad crop is reported and dropped.
+ * Why:  B-078: the crop is optional and additive; files without it decode unchanged, and a
+ *       broken one must not cost the rest of the companion.
+ */
+function _decodeCrop(raw, report) {
+  if (raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) return report("crop", "notObject"), null;
+  const crop = {};
+  for (const key of ["x", "y", "width", "height"]) {
+    const value = _own(raw, key);
+    const size = key === "width" || key === "height";
+    const ok = typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= L.maxCropCoordinate && (!size || value > 0);
+    if (!ok) return report(`crop.${key}`, "invalidCrop"), null;
+    crop[key] = value;
+  }
+  return crop;
 }
 
 /**

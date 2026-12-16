@@ -53,7 +53,8 @@ import { assetUrl } from "./asset-source.js";
  *       playAudioUrl, _playActionVoice, _voiceLine, _libraryClip, voiceClipNames,
  *       _playVoiceClip, _playSnippet          voice audio (defaults and action voices, B-069)
  *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (voice + bubble, then companion action or hold animation)
- *     setSpineDraftParts, playSpineAction, _showActionBubble, stopSpineAction   Spine action runs
+ *     setSpineDraftParts, setSpineDraftCrop, clearSpineDraftCrop (B-078),
+ *       playSpineAction, _showActionBubble, stopSpineAction   Spine drafts and action runs
  *     _spriteRect                             a sprite's on-stage box (bubbles, backdrop sampling)
  *     (speech bubbles and bubble elements: methods in scene-bubbles.js, installed
  *       onto SceneController by installSceneBubbles at the end of this file)
@@ -97,7 +98,7 @@ import {
   normaliseViewOnly, effectiveHidden, effectiveLocked, SPRITE_CATEGORIES,
 } from "./group-flags.js";
 import { normaliseSpineEdits, serialiseSpineEdits } from "./sprite-spine-edits.js";
-import { stepContent } from "./companion-format.js";
+import { stepContent, decodeCompanion, COMPANION_VERSION } from "./companion-format.js";
 
 export const MAX_SPRITES = 30;
 
@@ -1008,6 +1009,28 @@ export class SceneController {
     const sprite = this.sprites.get(id);
     return sprite?.status?.code === "loaded" && sprite.status.kind === "spine"
       ? sprite.model.setSpineDraftParts(names) : false;
+  }
+
+  /**
+   * In:   sprite id; crop draft { x, y, width, height } (companion `crop` rules, skeleton units)
+   *       or null to preview without a crop.
+   * Out:  true if installed on a loaded Spine sprite; false for an invalid crop or another sprite.
+   * Why:  B-078 crop authoring previews drawing, hit tests and bounds like the saved crop,
+   *       without scene or file writes; `clearSpineDraftCrop` (or the next load) ends it.
+   *       The sprite's modelRect changes, so callers re-read it (no event is emitted).
+   */
+  setSpineDraftCrop(id, crop) {
+    const sprite = this.sprites.get(id);
+    if (sprite?.status?.code !== "loaded" || sprite.status.kind !== "spine") return false;
+    if (crop === null) return sprite.model.setSpineDraftCrop(null);
+    const { companion, issues } = decodeCompanion({ spinal: COMPANION_VERSION, crop });
+    return !issues.length && !!companion.crop && sprite.model.setSpineDraftCrop(companion.crop);
+  }
+
+  /** In: sprite id. Out: true if a draft crop was dropped.
+   * Why: B-078: leaving crop authoring shows the sprite's effective companion crop again. */
+  clearSpineDraftCrop(id) {
+    return this.sprites.get(id)?.model.clearSpineDraftCrop() ?? false;
   }
 
   /** In: sprite id and a companion-format action draft.

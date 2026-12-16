@@ -15,9 +15,10 @@ export function encodeCompanionBytes(draft) {
   if (raw.defaultAction === null) delete raw.defaultAction;
   const { companion, issues } = decodeCompanion(raw);
   if (!companion || issues.length) return null;
-  const { defaultAction, hitboxes, ...rest } = companion;
+  const { defaultAction, hitboxes, crop, ...rest } = companion;
   const file = { ...rest, hitboxes: hitboxes.map((hitbox) => ({ ...hitbox, action: _fileAction(hitbox.action) })) };
   if (defaultAction) file.defaultAction = _fileAction(defaultAction);
+  if (crop) file.crop = { ...crop }; // B-078: additive, omitted when there is none
   const bytes = new TextEncoder().encode(`${JSON.stringify(file, null, 2)}\n`);
   return bytes.byteLength <= COMPANION_LIMITS.maxBytes ? bytes : null;
 }

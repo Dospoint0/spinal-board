@@ -77,10 +77,11 @@ test("a valid file decodes to the normalised form with defaults and no issues", 
       },
       { id: "h2", name: "", bone: "hand", shape: stroke, action: { loop: false, steps: [], endIdle: null } },
     ],
+    crop: null,
   });
   // Optional sections may be absent.
   expect(decodeCompanion({ spinal: 2 })).toEqual({
-    companion: { spinal: 2, parts: { hidden: [] }, defaultAction: null, hitboxes: [] },
+    companion: { spinal: 2, parts: { hidden: [] }, defaultAction: null, hitboxes: [], crop: null },
     issues: [],
   });
 });
@@ -251,7 +252,7 @@ test("untrusted keys are ignored and never reach the output or Object.prototype"
   const { companion, issues } = decodeCompanion(raw);
   expect(issues).toEqual([]);
   expect({}.polluted).toBeUndefined();
-  expect(Object.keys(companion)).toEqual(["spinal", "parts", "defaultAction", "hitboxes"]);
+  expect(Object.keys(companion)).toEqual(["spinal", "parts", "defaultAction", "hitboxes", "crop"]);
   expect(Object.getPrototypeOf(companion)).toBe(Object.prototype);
   expect(companion.polluted).toBeUndefined();
   expect(companion.parts).toEqual({ hidden: ["a"] });
@@ -319,6 +320,38 @@ test("the encoder writes v2 with the action loop, and refuses step loops and v1"
   stepLoop.defaultAction.steps[0].loop = true;
   expect(encodeCompanionBytes(stepLoop)).toBeNull();
   expect(encodeCompanionBytes({ ...valid(), spinal: 1 })).toBeNull();
+});
+
+test("B-078 crop: optional and additive, validated, null reads as absent, encoded only when set", () => {
+  const crop = { x: -10.5, y: 20, width: 300, height: 400.25 };
+  const { companion, issues } = decodeCompanion({ ...valid(), crop: { ...crop, extra: 1 } });
+  expect(issues).toEqual([]);
+  expect(companion.crop).toEqual(crop);
+  expect(Object.isFrozen(companion.crop)).toBe(true);
+  expect(decodeCompanion({ spinal: 2, crop: null })).toEqual(decodeCompanion({ spinal: 2 }));
+  const max = COMPANION_LIMITS.maxCropCoordinate;
+  for (const [bad, path, code] of [
+    [[1, 2, 3, 4], "crop", "notObject"],
+    ["0,0,1,1", "crop", "notObject"],
+    [{ y: 0, width: 1, height: 1 }, "crop.x", "invalidCrop"],
+    [{ x: 0, y: "1", width: 1, height: 1 }, "crop.y", "invalidCrop"],
+    [{ x: 0, y: 0, width: 0, height: 1 }, "crop.width", "invalidCrop"],
+    [{ x: 0, y: 0, width: 1, height: -1 }, "crop.height", "invalidCrop"],
+    [{ x: Infinity, y: 0, width: 1, height: 1 }, "crop.x", "invalidCrop"],
+    [{ x: 0, y: 0, width: max * 2, height: 1 }, "crop.width", "invalidCrop"],
+  ]) {
+    const out = decodeCompanion({ ...valid(), crop: bad });
+    expect(out.companion.crop).toBeNull(); // the rest of the file still decodes
+    expect(out.companion.hitboxes).toHaveLength(2);
+    expect(out.issues).toEqual([{ path, code }]);
+  }
+  // Encoding: written when set (round trip), omitted when null or absent, refused when invalid.
+  const file = JSON.parse(new TextDecoder().decode(encodeCompanionBytes({ ...valid(), crop })));
+  expect(file.crop).toEqual(crop);
+  expect(decodeCompanion(file)).toEqual({ companion, issues: [] });
+  expect(JSON.parse(new TextDecoder().decode(encodeCompanionBytes({ ...valid(), crop: null })))).not.toHaveProperty("crop");
+  expect(JSON.parse(new TextDecoder().decode(encodeCompanionBytes(valid())))).not.toHaveProperty("crop");
+  expect(encodeCompanionBytes({ ...valid(), crop: { x: 0, y: 0, width: 0, height: 1 } })).toBeNull();
 });
 
 /** A v2 companion whose default action uses B-069 combined steps. */
