@@ -185,11 +185,11 @@ Needs: nothing (styling: placeholder until B-088) | Depends on: B-074 (src/viewe
 
 ### B-082: Perspective toggle says "Enable" while enabled
 From TODO: "in perspective menu, enable perspective should say disable, while enable"
-Type: bug | Status: ready | Size: S
+Type: bug | Status: done 2026-12-16 | Size: S
 Modules: `src/editor/guide-tools/perspective/guide-panel.js` (`enableButton`)
-What: the button text is always "Enable perspective"; it should read "Disable perspective" while perspective is on.
+What: the button text was always "Enable perspective"; it now reads "Disable perspective" while perspective is on.
 Done when: text follows the state after each toggle; perspective spec.
-Needs: nothing
+Checked 2026-12-16: perspective spec failed on "Disable perspective" before the fix, passes after; perspective + editor-layout specs 18/18.
 
 ### B-083: Hitbox bone defaults to the bone under the drawing
 From TODO: "root bone of hitbox should automatically be set to the one underneath it."
