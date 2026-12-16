@@ -2,10 +2,12 @@
  * Unit tests (Node) for the `.spinal.json` v2 decoder in
  * src/runtime/companion-format.js and the encoder in companion-encode.js: a valid
  * file, rejected v1 and unknown versions, action-level loop (B-065), malformed
- * parts/steps/hitboxes, size limits, untrusted keys and no input aliasing.
+ * parts/steps/hitboxes, size limits, untrusted keys and no input aliasing; B-069
+ * combined steps ({ animation, voice, bubble, parts }), their codes, stepContent and
+ * the LEGACY one-type steps the viewer still writes.
  */
 import { test, expect } from "playwright/test";
-import { decodeCompanion, readCompanionBytes, COMPANION_LIMITS, COMPANION_VERSION } from "../../src/runtime/companion-format.js";
+import { decodeCompanion, readCompanionBytes, stepContent, COMPANION_LIMITS, COMPANION_VERSION } from "../../src/runtime/companion-format.js";
 import { MAX_VERTICES } from "../../src/drawing/shapes.js";
 import { encodeCompanionBytes } from "../../src/runtime/companion-encode.js";
 
@@ -317,4 +319,107 @@ test("the encoder writes v2 with the action loop, and refuses step loops and v1"
   stepLoop.defaultAction.steps[0].loop = true;
   expect(encodeCompanionBytes(stepLoop)).toBeNull();
   expect(encodeCompanionBytes({ ...valid(), spinal: 1 })).toBeNull();
+});
+
+/** A v2 companion whose default action uses B-069 combined steps. */
+const combined = () => structuredClone({
+  spinal: 2,
+  defaultAction: {
+    steps: [
+      { animation: { name: "wave", repeat: 2 }, voice: { line: 0 }, bubble: { text: "Hi!" }, parts: { hide: ["hat"] } },
+      { voice: { clip: "hero_01.wav" }, bubble: { line: "next" } },
+      { bubble: { line: 3 }, voice: null },
+      { voice: { line: "next" } },
+    ],
+  },
+});
+
+test("combined steps decode with every part present (absent or null parts as null)", () => {
+  const { companion, issues } = decodeCompanion(combined());
+  expect(issues).toEqual([]);
+  const none = { animation: null, voice: null, bubble: null, parts: null };
+  expect(companion.defaultAction.steps).toEqual([
+    { animation: { name: "wave", repeat: 2, speed: 1 }, voice: { line: 0 }, bubble: { text: "Hi!" }, parts: { show: [], hide: ["hat"] } },
+    { ...none, voice: { clip: "hero_01.wav" }, bubble: { line: "next" } },
+    { ...none, bubble: { line: 3 } },
+    { ...none, voice: { line: "next" } },
+  ]);
+});
+
+test("malformed combined steps are dropped as a whole with their codes", () => {
+  const steps = [
+    {},
+    { voice: null, bubble: null },
+    { type: "animation", name: "a", voice: { line: 0 } },
+    { animation: { name: "" }, voice: { line: 0 } },
+    { animation: "wave" },
+    { animation: { name: "a", speed: 0 } },
+    { voice: {} },
+    { voice: { line: 0, clip: "x.wav" } },
+    { voice: { line: -1 } },
+    { voice: { line: 1.5 } },
+    { voice: { line: COMPANION_LIMITS.maxLineIndex + 1 } },
+    { voice: { line: "first" } },
+    { voice: { clip: "" } },
+    { bubble: { line: 0, text: "x" } },
+    { bubble: { text: "   " } },
+    { bubble: { text: "x".repeat(COMPANION_LIMITS.maxBubbleText + 1) } },
+    { bubble: { text: 5 } },
+    { parts: { show: [] } },
+    { bubble: { line: "next" }, loop: true },
+    { voice: { line: COMPANION_LIMITS.maxLineIndex } },
+  ];
+  const { companion, issues } = decodeCompanion({ spinal: 2, defaultAction: { steps } });
+  expect(companion.defaultAction.steps).toEqual([
+    { animation: null, voice: { line: COMPANION_LIMITS.maxLineIndex }, bubble: null, parts: null },
+  ]);
+  const p = "defaultAction.steps";
+  expect(issues).toEqual([
+    { path: `${p}[0]`, code: "emptyStep" },
+    { path: `${p}[1]`, code: "emptyStep" },
+    { path: `${p}[2].type`, code: "stepType" },
+    { path: `${p}[3].animation.name`, code: "invalidName" },
+    { path: `${p}[4].animation`, code: "notObject" },
+    { path: `${p}[5].animation.speed`, code: "invalidSpeed" },
+    { path: `${p}[6].voice`, code: "invalidVoice" },
+    { path: `${p}[7].voice`, code: "invalidVoice" },
+    { path: `${p}[8].voice.line`, code: "invalidLine" },
+    { path: `${p}[9].voice.line`, code: "invalidLine" },
+    { path: `${p}[10].voice.line`, code: "invalidLine" },
+    { path: `${p}[11].voice.line`, code: "invalidLine" },
+    { path: `${p}[12].voice.clip`, code: "invalidName" },
+    { path: `${p}[13].bubble`, code: "invalidBubble" },
+    { path: `${p}[14].bubble.text`, code: "invalidText" },
+    { path: `${p}[15].bubble.text`, code: "invalidText" },
+    { path: `${p}[16].bubble.text`, code: "invalidText" },
+    { path: `${p}[17].parts`, code: "emptyParts" },
+    { path: `${p}[18].loop`, code: "stepLoop" },
+  ]);
+});
+
+test("stepContent maps LEGACY one-type steps to the combined shape", () => {
+  const { companion } = decodeCompanion(valid());
+  const none = { animation: null, voice: null, bubble: null, parts: null };
+  expect(companion.hitboxes[0].action.steps.map(stepContent)).toEqual([
+    { ...none, animation: { name: "laugh", repeat: 2, speed: 1.5 } },
+    { ...none, parts: { show: ["hat"], hide: ["cape"] } },
+    { ...none, bubble: { line: "next" } },
+  ]);
+  const step = decodeCompanion(combined()).companion.defaultAction.steps[0];
+  expect(stepContent(step)).toBe(step);
+});
+
+test("the encoder writes combined steps without their absent parts and round-trips them", () => {
+  const bytes = encodeCompanionBytes(combined());
+  const file = JSON.parse(new TextDecoder().decode(bytes));
+  expect(file.defaultAction.steps).toEqual([
+    { animation: { name: "wave", repeat: 2, speed: 1 }, voice: { line: 0 }, bubble: { text: "Hi!" }, parts: { show: [], hide: ["hat"] } },
+    { voice: { clip: "hero_01.wav" }, bubble: { line: "next" } },
+    { bubble: { line: 3 } },
+    { voice: { line: "next" } },
+  ]);
+  expect(readCompanionBytes(bytes)).toEqual({ ...decodeCompanion(combined()), reason: null });
+  const bad = combined();
+  bad.defaultAction.steps[0].voice = { line: "first" };
+  expect(encodeCompanionBytes(bad)).toBeNull();
 });
