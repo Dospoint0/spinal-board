@@ -12,7 +12,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 |---|---|
 | `main.js` | Composition root: boot order, factories, scene-event fan-out, `wireEvents`, `onKeyDown`, test hook |
 | `asset-configurer-dialog.js` | The shared viewer's editor host: modal lifecycle, both entry points, focus restore and preview unload |
-| `asset-configurer-target.js` | Resolve the source/variant, key file drafts, and keep PNG edits, Spine edits, tint and speech-bubble content on the originating sprite only (B-052, B-056) |
+| `asset-configurer-target.js` | Resolve the source/variant, key file drafts, and keep PNG edits, Spine edits, tint and speech-bubble content on the originating sprite only (B-052, B-056); hand the scene's voice-clip names to the configurer (`voiceClips`, B-069 e) |
 | `asset-saving/` | Save destination adapter: trusted desktop server writer or browser folder/ZIP fallback |
 | `picker/` | Library picker, card previews, library bar, library switching, library boot steps |
 | `scenes/` | Named scenes, scene files, examples, scene list |
@@ -37,7 +37,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 
 ## Depends on
 `src/viewer/` (`createAssetConfigurer` and its `showCharacter` method for the embedded preview).
-`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `isSpriteLocked` (group locks), `get/setSpriteSpineEdits` (B-052), `replaceFileCompanion` / `reloadFileImage` (B-063), `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`; and the status objects (the `status` event and `sprite.status`), worded by `status-text.js` (B-018, B-023; native error messages pass through unchanged).
+`src/runtime/`, `src/library/`, `src/guides/`, `src/export/` (lazy import). From `src/runtime/` the editor also uses the B-007a flags: the `applyHidden: true` SceneController option, `setSpriteLocked/Hidden`, `setPartLocked/Hidden`, `isSpriteLocked` (group locks), `get/setSpriteSpineEdits` (B-052), `replaceFileCompanion` / `reloadFileImage` (B-063), the B-056 bubble members (`bubbleElements`, `setSpriteBubbleLook`, `setBubbleHidden/Locked`, `pinBubbleElements`, `bubbleAtPoint`, `bubbleBox`, `setBubblePlace`; events `bubbleElementsChanged`, `bubbleMoved`), the optional `voiceClipNames()` (B-069 e; PROVISIONAL: called only when the runtime has it), `spriteParts` and the sprite fields `locked`, `hidden`, `hiddenParts`, `lockedParts`; and the B-016 public members `relayout`, `bringSpriteToFront`, `spriteDrawOrder`, `setSpriteDrawOrder`, `playAudioUrl`, `renderOnce`/`canvasPixels`/`pixelSignature`/`bubbleKeys`/`bubbleBox` (test hook) and `SpinePlayer.renderFrame`/`unload`; and the status objects (the `status` event and `sprite.status`), worded by `status-text.js` (B-018, B-023; native error messages pass through unchanged).
 
 ## Libraries used
 - `wavesurfer.js`: audio trimming (`inspector/audio-snippet-editor.js`).
