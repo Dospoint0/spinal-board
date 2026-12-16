@@ -55,7 +55,7 @@ Built editor and wallpaper bundles, the local server, `scripts/fetch-fixtures.mj
 - Electron tests are opt-in. See `MAP.md` for the headless Linux command.
 - Use real controls for interaction regressions; use automation hooks for setup and diagnostics.
 - Spine hitboxes follow animated bones: find a point and press it in the same `page.evaluate`, or the press can miss under load.
-- A Select parts box (and a click pick) reads the parts under it at that moment; the idle animation moves them, so two boxes over the same pixels can list different parts. Compare against invariants (narrower than all, non-empty), not an earlier box.
+- A Select parts box (and a click pick) reads the parts under it at that moment; the idle animation moves them, so two boxes over the same pixels can list different parts. Compare against invariants (narrower than all, non-empty), not an earlier box. Same for click picks (B-090): assert one marked row and a bone from the list, and search a region for a part (e.g. a face slot on "head") instead of expecting a fixed part at a fixed point.
 
 ## Tests
 `pnpm test`; see `MAP.md` for focused and Electron runs.

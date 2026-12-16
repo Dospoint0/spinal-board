@@ -608,19 +608,30 @@ test("Select parts: a click marks and scrolls to the topmost part and chooses it
   await expect(marked).toHaveCount(0);
   await tool("select").click();
   const bones = await boneOptions(page);
-  const points = [[0.5, 0.45], [0.5, 0.7], [0.5, 0.3]];
-  const picked = [];
-  for (const [fx, fy] of points) {
+  // B-090: spineboy's idle animation moves the parts, so what a click picks depends on timing
+  // (badly so under load). Check invariants, not exact picks (like B-074).
+  const pick = async (fx, fy) => {
     await page.mouse.click(canvas.x + canvas.width * fx, canvas.y + canvas.height * fy);
     await expect(marked).toHaveCount(1);
     await expect(marked).toBeInViewport();
     const slot = await marked.locator("[data-viewer-spine-part]").getAttribute("data-viewer-spine-part");
-    picked.push([slot, await page.locator('[data-viewer-hitbox-control="bone"]').inputValue()]);
-  }
+    return [slot, await page.locator('[data-viewer-hitbox-control="bone"]').inputValue()];
+  };
+  const picked = [];
+  for (const [fx, fy] of [[0.5, 0.45], [0.5, 0.7], [0.5, 0.3]]) picked.push(await pick(fx, fy));
   expect(new Set(picked.map(([slot]) => slot)).size).toBeGreaterThan(1);
-  // spineboy's "mouth" slot sits on the "head" bone: the bone comes from the slot, not its name.
-  expect(picked).toContainEqual(["mouth", "head"]);
   for (const [, bone] of picked) expect(bones).toContain(bone);
+  // spineboy's face slots sit on the "head" bone: the bone comes from the slot, not its name.
+  // Search the head area until a click lands on one of them.
+  const FACE = ["mouth", "goggles", "eye"];
+  let face = picked.find(([slot]) => FACE.includes(slot));
+  for (const fy of [0.3, 0.25, 0.35, 0.2, 0.4, 0.28, 0.32]) {
+    if (face) break;
+    const result = await pick(0.5, fy);
+    if (FACE.includes(result[0])) face = result;
+  }
+  expect(face, `no face part picked; picks: ${JSON.stringify(picked)}`).toBeTruthy();
+  expect(face[1]).toBe("head");
   // A click on empty stage picks nothing and keeps the mark.
   await page.mouse.click(canvas.x + 5, canvas.y + 5);
   await expect(marked).toHaveCount(1);
