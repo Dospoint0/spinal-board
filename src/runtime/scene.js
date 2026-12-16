@@ -52,7 +52,8 @@ import { assetUrl } from "./asset-source.js";
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playActionVoice, _voiceLine, _libraryClip, voiceClipNames,
  *       _playVoiceClip, _playSnippet          voice audio (defaults and action voices, B-069)
- *     (press handling: pressSprite, _clickAction, releaseSprite in scene-press.js, installed
+ *     (press handling: pressSprite, releaseSprite and their helpers, click and hold (B-087),
+ *       in scene-press.js, installed
  *       onto SceneController by installScenePress at the end of this file)
  *     setSpineDraftParts, setSpineDraftCrop, clearSpineDraftCrop (B-078),
  *       playSpineAction, _showActionBubble, stopSpineAction   Spine drafts and action runs
@@ -214,6 +215,7 @@ export class SceneController {
     this.activeSpriteId = null;
     this.spriteSeq = 0;
     this.holdingSprite = null; // sprite with an active click animation
+    this._holdWait = null; // B-087 press waiting for its hold threshold (scene-press.js)
     /** Speech bubbles shown on click (created on first use). Exported
      *  wallpapers load the bubble fonts from their own fonts/ folder. */
     this.bubbles = null;
@@ -316,8 +318,8 @@ export class SceneController {
 
   /**
    * In:   canvas-relative CSS-pixel point.
-   * Out:  the topmost sprite with an effective-companion hitbox (active bone) at the
-   *       point, else spriteAtPoint(x, y); hidden sprites are skipped like spriteAtPoint.
+   * Out:  the topmost sprite with an effective-companion hitbox (active bone; click or hold
+   *       steps, B-087) at the point, else spriteAtPoint(x, y); hidden sprites are skipped like spriteAtPoint.
    * Why:  B-061: hitboxes may reach outside the artwork; Preview and wallpaper clicks
    *       use this, editor selection keeps spriteAtPoint. Clicks only (not per frame).
    */
@@ -325,7 +327,7 @@ export class SceneController {
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
     const order = this.stageRenderer.drawOrder();
     for (let i = order.length - 1; i >= 0; i--) {
-      if (order[i].companionHitboxAt(x, y, w, h)) return this.findSpriteByModel(order[i]);
+      if (order[i].companionHitboxAt(x, y, w, h, undefined, "any")) return this.findSpriteByModel(order[i]);
     }
     return this.spriteAtPoint(x, y);
   }
@@ -524,6 +526,7 @@ export class SceneController {
     if (!sprite) return;
     this._stopSpriteAudio(sprite);
     if (this.holdingSprite === sprite) this.holdingSprite = null;
+    if (this._holdWait?.sprite === sprite) this._cancelHoldWait();
     // Revoke object URLs of IndexedDB audio uploads.
     for (const line of sprite.audioEntry?.custom || []) {
       if (line.idb && line.url) {

@@ -1,22 +1,43 @@
 /**
- * scene-press.js: the press concern of SceneController (scene.js): what a click on a sprite
- * plays (voice, bubble, companion action or the hold-to-play click animation) and its release.
+ * scene-press.js: the press concern of SceneController (scene.js): what a click or a hold on
+ * a sprite plays (voice, bubble, companion action or the hold-to-play click animation) and
+ * its release.
  *
  * `installScenePress(SceneController)` copies these methods onto the controller's prototype,
  * like scene-bubbles.js, so they are called exactly as before (`scene.pressSprite(...)`) and
  * run with `this` = the controller. `ScenePressMethods` is only the method holder.
  *
- * Controller state used here: `holdingSprite` (sprite with an active click animation), `canvas`.
+ * Controller state used here: `holdingSprite` (sprite with an active click animation),
+ * `_holdWait` (B-087 press waiting for the hold threshold), `canvas`, `sprites`.
  * Controller methods used: `playSpriteAudio`, `showSpriteBubble`, `playSpineAction`.
  *
  * INDEX
+ *   HOLD_THRESHOLD_MS     press length that turns a click into a hold (PLACEHOLDER: not designed)
  *   installScenePress     copy the methods below onto SceneController.prototype
  *   ScenePressMethods     method holder
- *     pressSprite         a press: voice + bubble, then the companion action or the click animation
- *     _clickAction        the companion click action at a point, or null
- *     releaseSprite       end the held click animation
+ *     pressSprite         a press: click at once, or wait for the hold threshold (B-087)
+ *     releaseSprite       end a waiting press as a click, then end the held click animation
+ *     _playPress          play one click or hold: voice + bubble defaults, then the action
+ *     _holdFired          the threshold passed while still pressed: play the hold action
+ *     _cancelHoldWait     drop a waiting press without playing anything
+ *     _pressAction        the companion action of a trigger at a point, or null
+ *
+ * NOTES
+ *   B-087 (owner 2026-12-16): where no hold action exists at the point a press behaves exactly
+ *   as before (click action on press; hold-to-play click animation). Where one exists the press
+ *   waits: a release before HOLD_THRESHOLD_MS plays the click (the click action resolved at
+ *   press time, or the click animation for one instance), holding past it plays the hold
+ *   action instead. Click and hold actions resolve separately at the press point (a hitbox
+ *   without steps for a trigger counts as absent for it, like clicks). A press while a finite
+ *   action runs is ignored entirely; a running looping set gives way to the played action.
+ *   PROVISIONAL: depends on owner confirmation of B-087 details: a hold plays the sprite's
+ *   default voice and bubble under the same rule as a click (a hold step with a voice / bubble
+ *   replaces it); a looping hold set keeps going after release like a looping click set.
  */
 import { stepContent } from "./companion-format.js";
+
+/** Press length (ms) after which a press on a hold action plays the hold action. PLACEHOLDER: not designed. */
+export const HOLD_THRESHOLD_MS = 450;
 
 /**
  * In:   target class (SceneController).
@@ -40,11 +61,44 @@ class ScenePressMethods {
    *   replaces the matching default: any step with a voice skips the sprite's voice, any step
    *   with a bubble skips its bubble (B-069). A click while a finite companion action runs is
    *   ignored entirely (owner 2026-12-16); a running looping set gives way to the clicked action.
-   * Side effects: audio, bubble, animation tracks; may stop a looping set. */
+   *   With a hold action at the point (B-087) the press waits for release or the threshold.
+   * Side effects: audio, bubble, animation tracks; may stop a looping set; may start a timer. */
   pressSprite(sprite, x, y) {
     if (!sprite) return;
+    this._cancelHoldWait();
     if (sprite.model.spineActionActive) return;
-    const action = this._clickAction(sprite, x, y);
+    const click = this._pressAction(sprite, x, y, "click");
+    const hold = this._pressAction(sprite, x, y, "hold");
+    if (!hold) {
+      this._playPress(sprite, click, true);
+      return;
+    }
+    const wait = { sprite, click, hold, timer: 0 };
+    wait.timer = setTimeout(() => this._holdFired(wait), HOLD_THRESHOLD_MS);
+    this._holdWait = wait;
+  }
+
+  /** In: none. Out: none.
+   * Why: a release before the hold threshold is a click (B-087); then the held click animation
+   *   finishes gracefully (so a quick tap plays one instance of it, as before).
+   * Side effects: may play the click; clears `holdingSprite`; animation tracks. */
+  releaseSprite() {
+    const wait = this._holdWait;
+    if (wait) {
+      this._cancelHoldWait();
+      if (!wait.sprite.model.spineActionActive) this._playPress(wait.sprite, wait.click, true);
+    }
+    if (!this.holdingSprite) return;
+    const sprite = this.holdingSprite;
+    this.holdingSprite = null;
+    sprite.model.stopClickAnimation();
+  }
+
+  /** In: sprite, the resolved action (or null), clickAnimation (true: no action falls back to
+   *   the sprite's hold-to-play click animation).
+   * Out: none.
+   * Why: clicks and holds share the voice/bubble default rule (B-069) and action playback. */
+  _playPress(sprite, action, clickAnimation) {
     const steps = action?.steps.map(stepContent) ?? [];
     if (!steps.some((step) => step.voice)) this.playSpriteAudio(sprite);
     if (!steps.some((step) => step.bubble)) this.showSpriteBubble(sprite);
@@ -53,28 +107,38 @@ class ScenePressMethods {
       return;
     }
     const name = sprite.clickAnimation;
-    if (name && name !== "none") {
+    if (clickAnimation && name && name !== "none") {
       this.holdingSprite = sprite;
       sprite.model.startClickAnimation(name);
     }
   }
 
-  /** In: sprite and the pressed canvas CSS-px point (non-finite = unknown).
-   * Out: the companion action (finite or looping set) a click there plays, or null for the click animation.
-   * Why: a resolved action replaces the hold-to-play click animation; no companion or no point keeps it. */
-  _clickAction(sprite, x, y) {
-    const model = sprite.model;
-    if (!model.effectiveCompanion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
+  /** In: the waiting press record. Out: none.
+   * Why: still pressed past the threshold: the hold action plays instead of the click (B-087).
+   *   A stale timer, a removed sprite or a finite action started meanwhile plays nothing. */
+  _holdFired(wait) {
+    if (this._holdWait !== wait) return;
+    this._holdWait = null;
+    const sprite = wait.sprite;
+    if (this.sprites.get(sprite.id) !== sprite || sprite.model.spineActionActive) return;
+    this._playPress(sprite, wait.hold, false);
   }
 
   /** In: none. Out: none.
-   * Why: releasing the pointer finishes the held click animation gracefully.
-   * Side effects: clears `holdingSprite`; animation tracks. */
-  releaseSprite() {
-    if (!this.holdingSprite) return;
-    const sprite = this.holdingSprite;
-    this.holdingSprite = null;
-    sprite.model.stopClickAnimation();
+   * Why: a new press, a removed sprite or a release replaces the waiting press. */
+  _cancelHoldWait() {
+    if (!this._holdWait) return;
+    clearTimeout(this._holdWait.timer);
+    this._holdWait = null;
+  }
+
+  /** In: sprite, the pressed canvas CSS-px point (non-finite = unknown), trigger "click" | "hold".
+   * Out: the companion action (finite or looping set) of that trigger there, or null (no
+   *   companion, no point, nothing for that trigger).
+   * Why: a click action replaces the click animation; a hold action makes the press wait (B-087). */
+  _pressAction(sprite, x, y, trigger) {
+    const model = sprite.model;
+    if (!model.effectiveCompanion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1, undefined, trigger);
   }
 }

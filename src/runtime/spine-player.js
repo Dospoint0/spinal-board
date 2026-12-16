@@ -30,7 +30,7 @@
  *     rotation / setRotation / setMirror   orient the model around its own centre
  *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
  *     boneStageTransform / boneScreenOffset   current bone affine / offset from setup pose
- *     companionHitboxAt / spineActionAtPoint   hitbox at a stage point / its action, then the artwork default
+ *     companionHitboxAt / spineActionAtPoint   hitbox at a stage point / its action, then the artwork default (click or hold trigger)
  *     hitTest / _pointInSkeleton   tight test of a stage / world point against visible artwork (inside the crop)
  *     slotsAtPoint / slotsInRect   visible slot names at a stage point / overlapping a stage rect, top first
  *     slotBone     name of the bone a slot is attached to
@@ -1473,28 +1473,36 @@ export class SpineModel {
     return this._pointInSkeleton(w.x, w.y);
   }
 
-  /** In: stage point and canvas size in CSS px, plus an optional companion draft.
-   * Out: the first hitbox with action steps, on an active bone, containing the point; or null (also when hidden).
+  /** In: stage point and canvas size in CSS px, an optional companion draft, and the trigger:
+   *   "click" (default; `action`), "hold" (`holdAction`, B-087) or "any" (either).
+   * Out: the first hitbox with steps for that trigger, on an active bone, containing the point; or null (also when hidden).
    * Why: B-061 click routing must find hitboxes outside the visible artwork. A hitbox whose action
-   *   has no steps counts as absent, so the click falls through to the default (owner, 2026-12-15). */
-  companionHitboxAt(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
+   *   has no steps counts as absent, so the click falls through to the default (owner, 2026-12-15);
+   *   the hold trigger resolves the same way on its own action. */
+  companionHitboxAt(x, y, canvasW, canvasH, companion = this.effectiveCompanion, trigger = "click") {
     if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion?.hitboxes.length) return null;
-    const playable = companion.hitboxes.filter((hitbox) => hitbox.action?.steps.length);
+    const playable = companion.hitboxes.filter((hitbox) =>
+      (trigger !== "hold" && hitbox.action?.steps.length) || (trigger !== "click" && hitbox.holdAction?.steps.length));
     if (!playable.length) return null;
     const point = this.screenToWorld(x, y, canvasW, canvasH);
     if (!point || !cropContains(this._crop, point.x, point.y)) return null; // B-078: outside the crop
     return hitboxAtPoint(playable, (name) => this.skeleton.findBone(name), point);
   }
 
-  /** In: stage point and canvas size in CSS px, plus an optional companion draft
-   *   (default: `effectiveCompanion`).
-   * Out: matched hitbox action (hitboxes without steps are skipped), else the artwork default, or null.
-   * Why: authored hitboxes can extend outside the visible attachment geometry. */
-  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
+  /** In: stage point and canvas size in CSS px, an optional companion draft (default:
+   *   `effectiveCompanion`; `undefined` keeps the default), and the trigger "click" (default) or "hold".
+   * Out: the matched hitbox's action for the trigger (hitboxes without such steps are skipped),
+   *   else the artwork default for it (`defaultAction`; `defaultHoldAction` only with steps), or null.
+   * Why: authored hitboxes can extend outside the visible attachment geometry; a press resolves
+   *   its click and its hold action separately (B-087). */
+  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.effectiveCompanion, trigger = "click") {
     if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
-    const hitbox = this.companionHitboxAt(x, y, canvasW, canvasH, companion);
-    if (hitbox) return hitbox.action;
-    return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
+    const hitbox = this.companionHitboxAt(x, y, canvasW, canvasH, companion, trigger);
+    if (hitbox) return trigger === "hold" ? hitbox.holdAction : hitbox.action;
+    const fallback = trigger === "hold"
+      ? (companion.defaultHoldAction?.steps.length ? companion.defaultHoldAction : null)
+      : companion.defaultAction;
+    return fallback && this.hitTest(x, y, canvasW, canvasH) ? fallback : null;
   }
 
   /** In: slot name. Out: name of the bone that slot is attached to, or null

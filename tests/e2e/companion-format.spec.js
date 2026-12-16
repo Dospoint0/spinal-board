@@ -59,6 +59,7 @@ test("a valid file decodes to the normalised form with defaults and no issues", 
     spinal: 2,
     parts: { hidden: ["hat", "cape"] },
     defaultAction: { loop: true, steps: [{ type: "animation", name: "wave", repeat: 1, speed: 1 }], endIdle: "idle" },
+    defaultHoldAction: null,
     hitboxes: [
       {
         id: "h1",
@@ -74,14 +75,15 @@ test("a valid file decodes to the normalised form with defaults and no issues", 
           ],
           endIdle: "idle2",
         },
+        holdAction: null,
       },
-      { id: "h2", name: "", bone: "hand", shape: stroke, action: { loop: false, steps: [], endIdle: null } },
+      { id: "h2", name: "", bone: "hand", shape: stroke, action: { loop: false, steps: [], endIdle: null }, holdAction: null },
     ],
     crop: null,
   });
   // Optional sections may be absent.
   expect(decodeCompanion({ spinal: 2 })).toEqual({
-    companion: { spinal: 2, parts: { hidden: [] }, defaultAction: null, hitboxes: [], crop: null },
+    companion: { spinal: 2, parts: { hidden: [] }, defaultAction: null, defaultHoldAction: null, hitboxes: [], crop: null },
     issues: [],
   });
 });
@@ -252,11 +254,11 @@ test("untrusted keys are ignored and never reach the output or Object.prototype"
   const { companion, issues } = decodeCompanion(raw);
   expect(issues).toEqual([]);
   expect({}.polluted).toBeUndefined();
-  expect(Object.keys(companion)).toEqual(["spinal", "parts", "defaultAction", "hitboxes", "crop"]);
+  expect(Object.keys(companion)).toEqual(["spinal", "parts", "defaultAction", "defaultHoldAction", "hitboxes", "crop"]);
   expect(Object.getPrototypeOf(companion)).toBe(Object.prototype);
   expect(companion.polluted).toBeUndefined();
   expect(companion.parts).toEqual({ hidden: ["a"] });
-  expect(Object.keys(companion.hitboxes[0])).toEqual(["id", "name", "bone", "shape", "action"]);
+  expect(Object.keys(companion.hitboxes[0])).toEqual(["id", "name", "bone", "shape", "action", "holdAction"]);
   expect(companion.hitboxes[0].shape).toEqual({ type: "polygon", points: [0, 0, 1, 0, 0, 1] });
 
   // Inherited values (e.g. from a polluted prototype) are not read either.
@@ -352,6 +354,41 @@ test("B-078 crop: optional and additive, validated, null reads as absent, encode
   expect(JSON.parse(new TextDecoder().decode(encodeCompanionBytes({ ...valid(), crop: null })))).not.toHaveProperty("crop");
   expect(JSON.parse(new TextDecoder().decode(encodeCompanionBytes(valid())))).not.toHaveProperty("crop");
   expect(encodeCompanionBytes({ ...valid(), crop: { x: 0, y: 0, width: 0, height: 1 } })).toBeNull();
+});
+
+test("B-087 hold actions: optional and additive on hitboxes and the default, decoded like actions, encoded only when set", () => {
+  const hold = { loop: true, steps: [{ animation: { name: "pet" }, voice: { line: "next" } }] };
+  const raw = valid();
+  raw.defaultHoldAction = { steps: [{ type: "animation", name: "wave" }], endIdle: "idle" };
+  raw.hitboxes[0].holdAction = hold;
+  const { companion, issues } = decodeCompanion(raw);
+  expect(issues).toEqual([]);
+  expect(companion.defaultHoldAction).toEqual({ loop: false, steps: [{ type: "animation", name: "wave", repeat: 1, speed: 1 }], endIdle: "idle" });
+  expect(companion.hitboxes[0].holdAction).toEqual({
+    loop: true, steps: [{ animation: { name: "pet", repeat: 1, speed: 1 }, voice: { line: "next" }, bubble: null, parts: null }], endIdle: null,
+  });
+  expect(companion.hitboxes[1].holdAction).toBeNull();
+  // null reads as absent; a malformed default hold is dropped alone, a malformed hitbox hold drops the hitbox.
+  expect(decodeCompanion({ spinal: 2, defaultHoldAction: null, hitboxes: [{ ...raw.hitboxes[1], holdAction: null }] }).issues).toEqual([]);
+  expect(decodeCompanion({ ...valid(), defaultHoldAction: [] })).toMatchObject({
+    companion: { defaultHoldAction: null }, issues: [{ path: "defaultHoldAction", code: "notObject" }],
+  });
+  const bad = valid();
+  bad.hitboxes[0].holdAction = { steps: [{ voice: { line: -1 } }], loop: "yes" };
+  const dropped = decodeCompanion(bad);
+  expect(dropped.companion.hitboxes[0].holdAction).toEqual({ loop: false, steps: [], endIdle: null });
+  expect(dropped.issues.map((i) => i.path)).toEqual(["hitboxes[0].holdAction.loop", "hitboxes[0].holdAction.steps[0].voice.line"]);
+  bad.hitboxes[0].holdAction = "pet";
+  expect(decodeCompanion(bad).companion.hitboxes.map((h) => h.id)).toEqual(["h2"]);
+  // Encoding: written when set and round-tripped; files without hold actions are unchanged.
+  const file = JSON.parse(new TextDecoder().decode(encodeCompanionBytes(raw)));
+  expect(file.defaultHoldAction).toBeDefined();
+  expect(file.hitboxes[0].holdAction.steps[0]).toEqual({ animation: { name: "pet", repeat: 1, speed: 1 }, voice: { line: "next" } });
+  expect(file.hitboxes[1]).not.toHaveProperty("holdAction");
+  expect(decodeCompanion(file)).toEqual({ companion, issues: [] });
+  const plain = JSON.parse(new TextDecoder().decode(encodeCompanionBytes(decodeCompanion(valid()).companion)));
+  expect(plain).not.toHaveProperty("defaultHoldAction");
+  expect(plain.hitboxes.every((h) => !("holdAction" in h))).toBe(true);
 });
 
 /** A v2 companion whose default action uses B-069 combined steps. */

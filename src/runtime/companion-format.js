@@ -29,8 +29,13 @@
  *     { spinal: 2,
  *       parts: { hidden: string[] },                 default part toggles (slot names)
  *       defaultAction: Action | null,                plays on a click outside every hitbox
- *       hitboxes: [{ id, name, bone, shape, action: Action }],
+ *       defaultHoldAction: Action | null,            plays on a hold outside every hitbox (B-087)
+ *       hitboxes: [{ id, name, bone, shape, action: Action, holdAction: Action | null }],
  *       crop: { x, y, width, height } | null }       drawable area (B-078); file: omitted when none
+ *     Triggers (B-087): `action` / `defaultAction` play on a click (press), `holdAction` /
+ *       `defaultHoldAction` on pressing and holding (scene-press.js). Both hold fields are
+ *       optional and additive: absent or null reads as none (no issue) and files omit them.
+ *       A hold action is an Action like a click action (combined steps, `loop`, endIdle).
  *     crop: a rectangle in the skeleton's own world units (the space of the setup-pose
  *       bounds, y up), x/y its lower-left corner. Every sprite of the model draws, hit-tests
  *       and sizes only inside it, so it follows position, scale, rotation and mirror.
@@ -186,10 +191,12 @@ export function decodeCompanion(raw) {
 
   const rawDefault = _own(raw, "defaultAction");
   const defaultAction = rawDefault === undefined ? null : _decodeAction(rawDefault, "defaultAction", report);
+  const rawHold = _own(raw, "defaultHoldAction") ?? null;
+  const defaultHoldAction = rawHold === null ? null : _decodeAction(rawHold, "defaultHoldAction", report);
   const hitboxes = _decodeHitboxes(raw, report);
   const crop = _decodeCrop(_own(raw, "crop") ?? null, report);
 
-  const companion = _deepFreeze({ spinal: COMPANION_VERSION, parts: { hidden }, defaultAction, hitboxes, crop });
+  const companion = _deepFreeze({ spinal: COMPANION_VERSION, parts: { hidden }, defaultAction, defaultHoldAction, hitboxes, crop });
   return { companion, issues };
 }
 
@@ -236,9 +243,10 @@ function _decodeHitboxes(raw, report) {
 
 /**
  * In:   raw hitbox, its path, report(path, code).
- * Out:  { id, name, bone, shape, action } or null (reported) when unusable.
+ * Out:  { id, name, bone, shape, action, holdAction } or null (reported) when unusable.
  * Why:  a hitbox needs an id, a bone to follow and a hittable shape; a missing
- *       action just means "no steps yet", a malformed one drops the hitbox.
+ *       action just means "no steps yet", a malformed one drops the hitbox. The optional
+ *       hold action (B-087) is null when absent; a malformed one drops the hitbox too.
  */
 function _decodeHitbox(raw, path, report) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return report(path, "notObject"), null;
@@ -258,7 +266,10 @@ function _decodeHitbox(raw, path, report) {
   const rawAction = _own(raw, "action");
   const action = rawAction === undefined ? { loop: false, steps: [], endIdle: null } : _decodeAction(rawAction, `${path}.action`, report);
   if (!action) return null;
-  return { id, name, bone, shape, action };
+  const rawHold = _own(raw, "holdAction") ?? null;
+  const holdAction = rawHold === null ? null : _decodeAction(rawHold, `${path}.holdAction`, report);
+  if (rawHold !== null && !holdAction) return null;
+  return { id, name, bone, shape, action, holdAction };
 }
 
 /**
