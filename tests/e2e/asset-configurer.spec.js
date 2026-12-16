@@ -354,8 +354,7 @@ function silentWav() {
   return b;
 }
 
-// needs runtime voiceClipNames (B-069 e)
-test.fixme("B-069 (e): the embedded configurer offers the scene's voice clips as an action step's Clip", async ({ page }) => {
+test("B-069 (e): the embedded configurer offers the scene's voice clips as an action step's Clip", async ({ page }) => {
   await bootEditor(page);
   await page.setInputFiles("#audio-upload", { name: "voice.wav", mimeType: "audio/wav", buffer: silentWav() });
   await expect(page.locator("#audio-custom .audio-item")).toHaveCount(1);
