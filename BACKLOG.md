@@ -29,6 +29,7 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 #### Open (configurer wave, 2026-12-16)
 13. Changing a drawn hitbox's bone: no control (current), or a bone select for the selected hitbox that re-projects its shape?
 14. Hover preview on End idle: keep a plain dropdown (current), or the same preview picker as steps?
+15. Choosing the idle animation in the configurer's Playback menu: change only the sprite on the stage (current; the left Animations list drives the preview), or also play it in the preview and move the Animations list selection to it?
 Design input (B-056, placeholders): bubble panel wording (section names "Speech bubble", "Bubble look"; Visible, Locked, Size, Colour, Theme colour, Opacity); the colour field shows white while the theme fill is used; bubble row name "Speech bubble", `message` icon, placed right after its sprite on All; pick priority (bubble before sprite where they overlap); Delete and arrow keys do nothing while a bubble is selected.
 
 ### Design input needed: speech-bubble elements (B-056)
@@ -221,6 +222,8 @@ Modules: `src/viewer/` (a playback menu in the configurer, only when opened on a
 What: the configurer, opened on a sprite, shows the inspector's playback settings (base/idle animation, default/click animation, hold-to-play, and the other simple playback options there), stored per sprite in the scene (B-086). Changes in either place show in the other. Absent in the standalone viewer (no sprite).
 Done when: changing the idle/click animation in the configurer updates the sprite on the stage and the inspector, survives save/reload; standalone viewer has no such menu; specs.
 Needs: nothing | Depends on: configurer wave (wip/cfg) and the B-056 editor step (src/editor/)
+Done 2026-12-16 (viewer): host-only collapsible Playback menu (Animation, Click, Loop, Speed; inspector wording) through the optional `playback: { get, set, onChange }` showCharacter hook; absent standalone; a refused change reverts; missing names listed as "(missing)". Left out: Variant (would switch the configurer's asset), Play/Pause/Restart (stage controls, not settings). viewer-playback spec; integrated full suite 332/332 (4 skipped).
+Next: editor wiring in `asset-configurer-target.js` (`playback` get/set/onChange applying like `playback-controls.js`, `persistStage`, `onSpriteChanged`) plus an inspector → configurer notification (`onPlaybackChanged`), since inspector playback changes emit no scene event.
 
 ### B-086: Set the base/idle animation in the configurer
 From TODO: "the ability to set the bas/idle animation shoulf also be in asset config"
@@ -267,11 +270,11 @@ Needs: nothing
 
 ### B-090: Flaky viewer test "Select parts: a click marks…"
 From: found by agent (B-074).
-Type: bug (tests) | Status: ready | Size: S
+Type: bug (tests) | Status: done 2026-12-16 | Size: S
 Modules: `tests/e2e/viewer.spec.js` (line ~572, `toContainEqual(["mouth","head"])`)
 What: failed once under heavy load; likely the same cause as B-074 (the click reads parts at an animated moment).
 Done when: root cause confirmed and the test checks invariants; 20 loaded isolated runs pass.
-Needs: nothing | Depends on: configurer wave (viewer specs)
+Checked 2026-12-16: reproduced 8/20 under load (same clicks picked goggles/rear-thigh instead of mouth/rear-shin as the idle moved); the test now checks one marked row per click, different picks, bones in the list, and searches the head area for a face part on bone `head`. 20/20 loaded isolated runs, twice.
 
 
 ### B-056: Speech bubbles move into the asset configurer and become stage elements
