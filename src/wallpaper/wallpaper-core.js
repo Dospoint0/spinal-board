@@ -85,13 +85,16 @@ export function attachWallpaperInput({ canvas, scene }) {
  * Out:  none; sets window.__lwpg = { ready, stage }.
  * Why:  tests of both entries (live page and exported packages) wait for "ready"
  *   (first post-boot frame) and probe the stage through public SceneController
- *   methods only (harmless in production). `stage.drawOrder()` returns models bottom->top.
+ *   methods only (harmless in production). `stage.drawOrder()` returns models bottom->top;
+ *   `stage.spriteIds()` their sprite ids; `stage.bubbleBox(id)` a shown bubble's box (B-056).
  */
 export function exposeReadyProbe(scene) {
   const stage = {
     renderOnce: () => scene.renderOnce(),
     canvasPixels: () => scene.canvasPixels(),
     drawOrder: () => scene.spriteDrawOrder().map((id) => scene.sprites.get(id).model),
+    spriteIds: () => scene.spriteDrawOrder(),
+    bubbleBox: (id) => scene.bubbleBox(id),
   };
   window.__lwpg = { ready: false, stage };
   requestAnimationFrame(() => {
