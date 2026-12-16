@@ -4,8 +4,12 @@
  * INDEX
  *   createHitboxControls  assemble the forms and bind host callbacks
  *     show                refresh choices and availability from the host
+ *     setBoneScope        limit the bone choices to a set (box / animation filters)
+ *     chooseBone          choose one bone, e.g. of a picked part
+ *     renderBones         list the bones matching the filters, keeping the chosen one
  *     updateWidth         make local width editable only for strokes
- *     submitDraw          send a drawing aid request, not a saved shape
+ *     submitDraw          native Draw submit: request drawing
+ *     requestDraw         send a drawing aid request for the current form, not a saved shape
  *     selectHitbox        request selection by companion ID
  *     submitRename        request a name change for the displayed selection
  *     removeHitbox        request removal of the displayed selection
@@ -15,6 +19,7 @@
  *   setChoices            populate a select using plain text labels
  */
 import { COMPANION_LIMITS } from "../runtime/companion-format.js";
+import { createNameFilter, matchesFilter } from "./name-filter.js";
 
 const { maxHitboxes, maxNameLength } = COMPANION_LIMITS;
 const DRAWING_AIDS = [
@@ -23,12 +28,15 @@ const DRAWING_AIDS = [
 ];
 
 /** In: onSelect(id), onDraw({ bone, kind, width, name }), onCancel(), onRemove(id), onRename(id, name).
- * Out: { element, show }; width in an onDraw request is bone-local for a stroke, null for other aids.
+ * Out: { element, show, setBoneScope, chooseBone, requestDraw }; width in an onDraw request is
+ *   bone-local for a stroke, null for other aids.
  * Why: Spine preview hosts can expose authoring commands without moving stage or draft logic into the forms. */
 export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onRename }) {
   const element = document.createElement("div");
   element.dataset.viewerHitboxControls = "";
 
+  // Outside the draw form so Enter in the search field cannot submit a draw request.
+  const boneFilter = createNameFilter("viewerBoneFilter", () => renderBones(bone.value));
   const drawForm = control("form", "draw-form");
   drawForm.title = "Hold Alt to smooth a lasso or stroke while drawing.";
   const bone = control("select", "bone", { required: true });
@@ -49,9 +57,11 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   const rename = control("button", "rename", { type: "submit", textContent: "Rename" });
   const remove = control("button", "remove", { type: "button", textContent: "Remove" });
   editForm.append(labelled("Hitbox", selected), labelled("Name", renameName), rename, remove);
-  element.append(drawForm, editForm);
+  element.append(boneFilter.label, drawForm, editForm);
 
   let currentId = "";
+  let boneNames = [];
+  let boneScope = null;
   kind.addEventListener("change", updateWidth);
   drawForm.addEventListener("submit", submitDraw);
   selected.addEventListener("change", selectHitbox);
@@ -59,15 +69,14 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   remove.addEventListener("click", removeHitbox);
   cancel.addEventListener("click", cancelDraw);
   show({});
-  return { element, show };
+  return { element, show, setBoneScope, chooseBone, requestDraw };
 
   /** In: bone-name strings, hitboxes with { id, name }, selected ID, drawing flag, Spine eligibility.
    * Out: none; refreshes choices and native control availability.
    * Why: selection and authoring state belong to the host; the count cap only blocks new drawings. */
   function show({ bones = [], hitboxes = [], selectedId, drawing = false, enabled = false }) {
-    const previousBone = bone.value;
-    setChoices(bone, bones.map((name) => [name, name]));
-    if (bones.includes(previousBone)) bone.value = previousBone;
+    boneNames = bones;
+    renderBones(bone.value);
 
     const hitbox = hitboxes.find(({ id }) => id === selectedId);
     currentId = hitbox?.id ?? "";
@@ -85,21 +94,51 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
     updateWidth();
   }
 
+  /** In: Set of bone names to keep listed, or null for no limit. Out: none; refills the select.
+   * Why: box and animation filters combine with the text filter. */
+  function setBoneScope(names) {
+    boneScope = names;
+    renderBones(bone.value);
+  }
+
+  /** In: bone name. Out: none; chooses it if the skeleton has it, keeping it listed.
+   * Why: picking a part on the model selects that part's bone for drawing (B-047). */
+  function chooseBone(name) {
+    if (boneNames.includes(name)) renderBones(name);
+  }
+
+  /** In: bone name to keep chosen (may be absent from the current bones). Out: none; refills the select.
+   * Why: the filters narrow the choices but must never change which bone a draw request uses,
+   *   so the chosen bone stays listed even when it does not match. */
+  function renderBones(keep) {
+    const shown = boneNames.filter((name) => name === keep
+      || (matchesFilter(name, boneFilter.input.value) && (!boneScope || boneScope.has(name))));
+    setChoices(bone, shown.map((name) => [name, name]));
+    if (shown.includes(keep)) bone.value = keep;
+  }
+
   /** In: current aid and draw availability. Out: none; updates width availability.
    * Why: a stroke needs thickness but polygon drawing aids do not. */
   function updateWidth() {
     width.disabled = draw.disabled || kind.value !== "stroke";
   }
 
-  /** In: native draw submit event. Out: none; calls onDraw for valid inputs.
-   * Why: stage drawing must start with an eligible bone and usable stroke thickness. */
+  /** In: native draw submit event. Out: none; requests drawing.
+   * Why: the form must not navigate; Draw and the Draw hitboxes tool share requestDraw. */
   function submitDraw(event) {
     event.preventDefault();
+    requestDraw();
+  }
+
+  /** In: none; reads the draw form. Out: whether onDraw was called (only for valid inputs).
+   * Why: stage drawing must start with an eligible bone and usable stroke thickness. */
+  function requestDraw() {
     const stroke = kind.value === "stroke";
     const localWidth = stroke ? width.valueAsNumber : null;
-    if (draw.disabled || !bone.value || name.value.length > maxNameLength) return;
-    if (stroke && (!Number.isFinite(localWidth) || localWidth <= 0)) return;
+    if (draw.disabled || !bone.value || name.value.length > maxNameLength) return false;
+    if (stroke && (!Number.isFinite(localWidth) || localWidth <= 0)) return false;
     onDraw({ bone: bone.value, kind: kind.value, width: localWidth, name: name.value });
+    return true;
   }
 
   /** In: current native hitbox choice. Out: none; calls onSelect with its ID.

@@ -5,10 +5,13 @@
  *   createAssetSaving   choose server/browser save modes and implement save/undo/zip
  *     desktopAdapter    token-protected local server writer with native folder grants
  *     browserAdapter    File System Access folder writer with ZIP fallback
+ *     rescanLibrary     internal: re-read the folder library after an in-place write (B-063)
  *     serverRequest     authenticated JSON request to the local writer
  *     downloadBlob      browser download helper for the ZIP fallback
  */
+import { setLocalAssetSource } from "../../runtime/asset-source.js";
 import { storedZip } from "../../export/browser-export-zip.js";
+import { prepareBrowserLibrary, readFolderLibrary } from "../../library/browser-library.js";
 import {
   getBrowserSaveZipFiles,
   installBrowserSaveCleanup,
@@ -22,15 +25,15 @@ import {
   undoBrowserAsset,
 } from "../../library/browser-save.js";
 
-/** In: { browserMode, desktopBridge, getLocalLibrary() }.
+/** In: { browserMode, desktopBridge, getLocalLibrary(), setLocalLibrary(library) }.
  * Out: { adapter, initialize } for the shared configurer save controls.
  * Why: the editor owns which writer can safely reach the current library, while the viewer only asks for a save. */
-export function createAssetSaving({ browserMode, desktopBridge, getLocalLibrary }) {
+export function createAssetSaving({ browserMode, desktopBridge, getLocalLibrary, setLocalLibrary }) {
   let adapter = null;
   const server = desktopBridge?.isDesktop && typeof desktopBridge.getWriteToken === "function"
     ? desktopAdapter(desktopBridge) : null;
   if (server) adapter = server;
-  else adapter = browserAdapter({ browserMode, getLocalLibrary });
+  else adapter = browserAdapter({ browserMode, getLocalLibrary, setLocalLibrary });
 
   /** In: none. Out: none; performs browser cleanup and remembers the separate folder.
    * Why: initialize runs once during boot after the save adapter exists. */
@@ -73,8 +76,8 @@ function desktopAdapter(bridge) {
   };
 }
 
-/** In: browser mode and library getter. Out: adapter using folder handles, with ZIP fallback. */
-function browserAdapter({ browserMode, getLocalLibrary }) {
+/** In: browser mode, library getter and setter. Out: adapter using folder handles, with ZIP fallback. */
+function browserAdapter({ browserMode, getLocalLibrary, setLocalLibrary }) {
   const folderApi = supportsBrowserSaveFolder();
   const libraryHandle = () => getLocalLibrary?.()?.handle ?? null;
   const serverMode = !browserMode;
@@ -133,6 +136,7 @@ function browserAdapter({ browserMode, getLocalLibrary }) {
       if (!rootHandle) throw new Error("In-place saving needs a folder library opened with File System Access");
       if (mode === "inplace") await getDestinationHandle({ handle: rootHandle }, true);
       const result = await saveBrowserAsset({ payload, mode, rootHandle, assets: assets() });
+      if (mode === "inplace") await rescanLibrary(getLocalLibrary, setLocalLibrary);
       return { ...result, message: "Saved" };
     },
 
@@ -143,6 +147,7 @@ function browserAdapter({ browserMode, getLocalLibrary }) {
         : libraryHandle();
       if (!rootHandle) throw new Error("The destination folder is unavailable");
       const result = await undoBrowserAsset({ key, rootHandle });
+      if (mode === "inplace") await rescanLibrary(getLocalLibrary, setLocalLibrary);
       return { ...result, message: "Undone" };
     },
 
@@ -154,6 +159,21 @@ function browserAdapter({ browserMode, getLocalLibrary }) {
       return { message: "Downloaded edited files as ZIP" };
     },
   };
+}
+
+/** In: library getter and setter (the editor's mounted browser folder library).
+ * Out: Promise<void>; the editor and the runtime asset source now hold the folder's current files.
+ * Why: B-063 (owner, Option C): a folder library holds File snapshots, which Chrome makes unreadable
+ *   once the file is written; the stage re-reads the saved file only after this rescan. The manifest
+ *   (character objects) is kept, so sprites and configurer drafts keep their identity.
+ * Side effects / errors: replaces the asset source (revokes its cached blob URLs); throws if the folder cannot be read. */
+async function rescanLibrary(getLocalLibrary, setLocalLibrary) {
+  const current = getLocalLibrary?.();
+  if (!current?.handle || !setLocalLibrary) return;
+  const fresh = await prepareBrowserLibrary(await readFolderLibrary({ name: current.root, handle: current.handle }));
+  const next = { ...current, assets: fresh.assets };
+  setLocalLibrary(next);
+  setLocalAssetSource(next.assets);
 }
 
 /** In: viewer payload, mode and destination; Out: JSON body accepted by `/api/save`. */

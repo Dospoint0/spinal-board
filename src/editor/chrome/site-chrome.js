@@ -70,14 +70,13 @@ export function currentTheme() {
 }
 
 /** In: none (looks up #sfx-toggle).
- * Out: no return value; wires the header sound toggle and paints its label.
- * Why: called once at boot, after ../sfx.js initSound; the choice is stored by sfx.js. */
+ * Out: no return value; wires the header sound toggle and paints its pressed state.
+ * Why: called once at boot, after ../sfx.js initSound; the choice is stored by sfx.js.
+ *   B-045: the button's label is a fixed ♪ in the markup; on/off shows only through
+ *   aria-pressed (toggle styling and the accessible state). */
 export function initSoundToggle() {
   const sfxBtn = document.getElementById("sfx-toggle");
-  const paint = () => {
-    sfxBtn.setAttribute("aria-pressed", String(isSfxOn()));
-    sfxBtn.textContent = isSfxOn() ? "Sound: on" : "Sound: off";
-  };
+  const paint = () => sfxBtn.setAttribute("aria-pressed", String(isSfxOn()));
   sfxBtn.addEventListener("click", () => {
     setSfxOn(!isSfxOn());
     paint();
@@ -87,7 +86,8 @@ export function initSoundToggle() {
 
 /** In: none (looks up the credits dialog nodes).
  * Out: no return value; wires open, close, backdrop click and Escape.
- * Why: called once at boot; adds a document keydown listener (Escape closes). */
+ * Why: called once at boot; adds a document keydown listener (Escape closes). The
+ *   Escape stops there, so it doesn't also close a menu behind the dialog (one at a time). */
 export function initCredits() {
   const dialog = document.getElementById("credits-dialog");
   const close = () => dialog.classList.add("hidden");
@@ -97,7 +97,9 @@ export function initCredits() {
     if (ev.target === dialog) close();
   });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && !dialog.classList.contains("hidden")) close();
+    if (ev.key !== "Escape" || dialog.classList.contains("hidden")) return;
+    ev.stopPropagation(); // main.js onKeyDown (on window) must not close the More menu too
+    close();
   });
 }
 

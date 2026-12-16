@@ -12,10 +12,16 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `global-setup.mjs` | Prepare the fixture library before the suite |
 | `fixtures/media/` | Small image, GIF and video samples |
 | `e2e/helpers.js` | Editor boot, stage diagnostics and interaction helpers shared by browser specs (`selectBackground`/`showBackgroundPanel` reach the background mode, B-039); `serveStatic` emulates a static site or unzipped wallpaper |
-| `e2e/editor-layout.spec.js` | B-039 layout: top-bar groups and order, one-row bottom strip, appearance panel modes and empty message, docked layers, aspect field in the guides panel, read-outs |
-| `e2e/layers-elements.spec.js` | B-007: real layer-row controls, visibility and lock across reload, selection, layer moves, removal and the Edit entry point |
+| `e2e/editor-layout.spec.js` | B-039 layout: top-bar groups and order, one-row bottom strip (shortcut help at its right end), appearance panel modes and empty message, docked layers, aspect field in the guides panel, read-outs; B-045 ♪ sound toggle; B-067 top-bar overflow ("More" menu at 1280 px, Escape/outside click) |
+| `e2e/editor-controls.spec.js` | Scale slider/field (B-044: slider 10×, unlimited field, reload), +/- keys and resize handle past 5×, edit boxes, mirror (B-025), scene rename |
+| `e2e/shortcut-help.spec.js` | B-055 shortcut help popover: "?" key and button, typing guard, Escape and outside click, strip size |
+| `e2e/layers-elements.spec.js` | B-007: real layer-row controls, type icons, visibility and lock across reload, selection, layer moves, removal and the Edit entry point |
+| `e2e/layers-panels.spec.js` | B-057–B-060: panel indicators and swipe (mouse, touch), per-panel element lists and view-only, category eye (only/hidden/normal) and lock, layer collapse (not saved), layer eye (visible/hidden/only) and lock |
 | `e2e/library.spec.js`, `e2e/browser.spec.js`, `e2e/content-folder.spec.js` | Scanner (incl. companions add no cards/variants and variants carry `companion` URLs), picker, browser folder access and local-server library behavior |
-| `e2e/companion-format.spec.js`, `e2e/companion.spec.js` | `.spinal.json` byte validation and decoding; delayed and stale arrival statuses, unchanged editor text, and offline packages that preserve usable companions and report omissions |
+| `e2e/companion-format.spec.js`, `e2e/companion.spec.js` | `.spinal.json` v2 byte validation, decoding and encoding (v1 and step `loop` rejected, action `loop`); delayed and stale arrival statuses, unchanged editor text, and offline packages that preserve usable companions and report omissions |
+| `e2e/click-actions.spec.js` | B-009 click routing through companions in editor Preview (Edit mode presses nothing) and an offline export: hitbox and default actions, ignored re-click, endIdle, looping set repeat and click-through (B-065), legacy fallback for no companion; B-062 live `wallpaper.html` (editor's current scene via localStorage) plays a hitbox action |
+| `e2e/spine-edits.spec.js` | B-052 per-sprite `spineEdits` (replace the file companion for one sprite: slot defaults, hitboxes, clicks; save/reload, setter validation, offline export) and B-061 `spriteForPress` for a hitbox outside the artwork |
+| `e2e/group-flags.spec.js` | B-057/B-059/B-060 runtime layer and category hidden/locked (saved, element flags kept), editor-only view-only, effective lock refusing rotation, exported wallpaper still drawing hidden groups |
 | `e2e/zoom.spec.js` | View-only stage zoom: field, Fit, Ctrl keys, Ctrl+wheel around the pointer, preview, scene reset, unchanged scene file, drag and overlay alignment at 50%/200% |
 | `e2e/bubbles.spec.js` | Speech bubbles in the editor and offline wallpaper, including layout size and placement-drag distance at 200% stage zoom |
 | `e2e/degradation.spec.js`, `e2e/status-text.spec.js` | Load failures and exact editor status wording |
@@ -23,8 +29,9 @@ How it works: Playwright's global setup prepares a fixture library from public S
 | `e2e/export.spec.js`, `e2e/browser.spec.js` | Server and browser packaging, including offline ZIP replay of a cropped and smooth-resized PNG |
 | `e2e/viewer.spec.js` | Standalone viewer locally and on static Pages: open/drop, playback, tool order, PNG edits, Spine parts, hitbox drawing, action Play/clipboard and no scene writes |
 | `e2e/asset-configurer.spec.js` | Embedded exact-variant preview, PNG/Spine tool routing, tint/part/action draft retention and unchanged scene state |
-| `e2e/asset-saving.spec.js` | Browser folder writes but private backups/undo, copied-library ZIP fallback, token/Origin guarded server saves, exact dependencies, conflicts and backup cleanup |
+| `e2e/asset-saving.spec.js` | Browser folder writes but private backups/undo, copied-library ZIP fallback, token/Origin guarded server saves, exact dependencies, conflicts and backup cleanup; after an in-place save/undo the stage uses the saved file (B-063: Spine companion, PNG pixels through the desktop writer and through a browser folder) |
 | `e2e/rotation.spec.js` | Sprite rotation pixels and hit-testing, mirror composition, lock/reset, saved scenes and offline export |
+| `e2e/spine-parts.spec.js` | SpineModel `slotsAtPoint` / `slotsInRect` / `animationParts` on 3.7, 3.8, 4.0 and 4.2 spineboys: hidden parts, rotation/mirror, constraint-moved bones, shared hit-test outline rules |
 | `e2e/scene-look.spec.js` | Per-sprite Scene look effects in the runtime: colour grade, depth haze and contact shadow maths/pixels, perspective-fed haze depth, save/reload/reset, offline export |
 | `e2e/backdrop-adjust.spec.js` | Backdrop image adjustments: normaliser, colour/placement, guides on image features, CSS↔WebGL match, reload/reset, offline export |
 | `e2e/auto-match.spec.js` | B-037 auto-match: `averageColour`/`matchLook` maths, backdrop sampling on colour, two-half image (plain and turned), video frame and transparent stages |
@@ -41,6 +48,7 @@ Built editor and wallpaper bundles, the local server, `scripts/fetch-fixtures.mj
 - Build first; browser specs run against the generated bundles, not unbundled source files.
 - Electron tests are opt-in. See `MAP.md` for the headless Linux command.
 - Use real controls for interaction regressions; use automation hooks for setup and diagnostics.
+- Spine hitboxes follow animated bones: find a point and press it in the same `page.evaluate`, or the press can miss under load.
 
 ## Tests
 `pnpm test`; see `MAP.md` for focused and Electron runs.

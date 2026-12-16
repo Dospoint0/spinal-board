@@ -65,8 +65,9 @@ export function attachWallpaperInput({ canvas, scene }) {
   canvas.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0) return;
     const rect = canvas.getBoundingClientRect();
-    const sprite = scene.spriteAtPoint(ev.clientX - rect.left, ev.clientY - rect.top);
-    if (sprite) scene.pressSprite(sprite);
+    const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+    const sprite = scene.spriteForPress(x, y);
+    if (sprite) scene.pressSprite(sprite, x, y);
   });
   const release = () => scene.releaseSprite();
   window.addEventListener("pointerup", release);
@@ -82,9 +83,9 @@ export function attachWallpaperInput({ canvas, scene }) {
 /**
  * In:   scene (SceneController of this wallpaper).
  * Out:  none; sets window.__lwpg = { ready, stage }.
- * Why:  tests of exported packages wait for "ready" (first post-boot frame) and
- *   probe the stage through public SceneController methods only (harmless in
- *   production). `stage.drawOrder()` returns the sprites' models bottom->top.
+ * Why:  tests of both entries (live page and exported packages) wait for "ready"
+ *   (first post-boot frame) and probe the stage through public SceneController
+ *   methods only (harmless in production). `stage.drawOrder()` returns models bottom->top.
  */
 export function exposeReadyProbe(scene) {
   const stage = {

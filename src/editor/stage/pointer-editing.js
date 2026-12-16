@@ -29,7 +29,7 @@ export function createPointerEditing(ctx, parts) {
    * Why: called from stage.js's wireControls at the old spot in wireEvents; keeps the
    *   original listener order (drag end before sprite release). In edit mode a press in
    *   a corner zone of the active sprite rotates it (before any selection); a locked
-   *   sprite (sprite.locked) is selected but no drag starts. Every position and drag
+   *   sprite (scene.isSpriteLocked: own, layer or category lock) is selected but no drag starts. Every position and drag
    *   distance is in stage px (clientToStage), whatever the view zoom. */
   function wirePointerEditing() {
     const { canvasSize, pinSprite, updateEditOverlays, updateRotateCursor, startRotate, continueRotate } = parts;
@@ -42,13 +42,15 @@ export function createPointerEditing(ctx, parts) {
       if (ev.button !== 0) return; // left button / primary touch only
       const p = clientToStage(ev.clientX, ev.clientY);
       if (startRotate(p)) return; // edit mode: a corner zone of the active sprite
-      const sprite = scene.spriteAtPoint(p.x, p.y);
+      // Edit mode selects by artwork; Preview presses also reach hitboxes that
+      // extend past the artwork (B-061).
+      const sprite = state.editMode ? scene.spriteAtPoint(p.x, p.y) : scene.spriteForPress(p.x, p.y);
       if (!sprite) return;
       scene.activateSprite(sprite.id);
 
       if (state.editMode) {
         // A locked sprite is selected (above) but never dragged or pinned.
-        if (sprite.locked) return;
+        if (scene.isSpriteLocked(sprite)) return;
         // Drag the sprite. Pin it first so it keeps its size (and gains an
         // explicit position) rather than shrinking when sprites are added.
         pinSprite(sprite);
@@ -61,7 +63,7 @@ export function createPointerEditing(ctx, parts) {
         return;
       }
 
-      scene.pressSprite(sprite);
+      scene.pressSprite(sprite, p.x, p.y);
     });
 
     // Hover: show the rotate cursor over the active sprite's corner zones (edit mode only).
@@ -112,7 +114,8 @@ export function createPointerEditing(ctx, parts) {
           const cx = (r.left + r.right) / 2;
           const cy = (r.top + r.bottom) / 2;
           const dist = Math.hypot(p.x - cx, p.y - cy) || 1;
-          const ratio = Math.min(5, Math.max(0.1, dist / resizeState.startDist));
+          // Shrink at most to 0.1× per drag; growing has no limit, like the scale field (B-044).
+          const ratio = Math.max(0.1, dist / resizeState.startDist);
           resizeState.sprite.model.layoutConfig.fw = resizeState.startFw * ratio;
           resizeState.sprite.model.layoutConfig.fh = resizeState.startFh * ratio;
           scene.relayout();

@@ -54,8 +54,17 @@
       <button id="export-btn" type="button" title="Export the current scene as a Wallpaper Engine / Octos folder package">Export</button>
       <button id="open-folder-btn" type="button" class="toggle-btn" disabled title="Open the exported package folder in your file manager">Open folder</button>
       <button id="theme-toggle" type="button" class="toggle-btn" title="Switch colour theme">Theme: crimson</button>
-      <button id="sfx-toggle" type="button" class="toggle-btn sfx-toggle" aria-pressed="true" title="Play pixel UI sound effects">Sound: on</button>
+      <button id="sfx-toggle" type="button" class="toggle-btn sfx-toggle" aria-pressed="true" aria-label="Sound effects" title="Play pixel UI sound effects">♪</button>
       <button id="credits-btn" type="button" title="Asset and software credits">Credits</button>
+      <!-- B-067: overflow menu (src/editor/chrome/top-bar-overflow.js); the controls
+           that do not fit on one row move into the list, from the end inward.
+           PLACEHOLDER: not designed (trigger label/look, menu layout). -->
+      <div class="multiselect" id="top-bar-more-wrap" hidden>
+        <button id="top-bar-more-btn" type="button" aria-controls="top-bar-more-panel" title="More top-bar controls">More</button>
+        <div id="top-bar-more-panel" class="multiselect-panel hidden">
+          <div id="top-bar-more-list" class="multiselect-options"></div>
+        </div>
+      </div>
     </header>
 
     <div id="main-row">
@@ -183,8 +192,8 @@
             <h3>Quick edit</h3>
             <div class="field slider-field">
               <label for="scale-range">Scale</label>
-              <input type="range" id="scale-range" min="0.1" max="5" step="0.01" value="1" title="Scale the sprite (0.1–5×)" />
-              <input type="number" id="scale-number" aria-label="Scale" min="0.1" max="5" step="0.01" value="1.00" />
+              <input type="range" id="scale-range" min="0.1" max="10" step="0.01" value="1" title="Scale the sprite (0.1–10×)" />
+              <input type="number" id="scale-number" aria-label="Scale" min="0.1" step="0.01" value="1.00" />
             </div>
             <output id="scale-value" for="scale-range scale-number" hidden></output>
             <label class="field">
@@ -467,7 +476,8 @@
 
     <!-- Bottom strip (B-039): the guides button (src/editor/guide-tools/ inserts
          it before #guides-slot and moves the aspect-ratio field into the guides
-         panel), the view zoom, then read-outs (src/editor/status-strip/). -->
+         panel), the view zoom, then read-outs (src/editor/status-strip/), and on
+         the right the keyboard-shortcut help (src/editor/shortcut-help/). -->
     <footer class="bar" id="bottom-bar">
       <span id="guides-slot" hidden></span>
       <label class="field">
@@ -495,6 +505,14 @@
       <span id="character-count" class="strip-readout"></span>
       <span id="strip-hints" class="strip-readout"></span>
       <span id="status" class="status"></span>
+      <!-- PLACEHOLDER: not designed (B-055). Keyboard-shortcut help: the "?"
+           button and its popover, filled by src/editor/shortcut-help/. -->
+      <div class="multiselect" id="shortcut-help-wrap">
+        <button id="shortcut-help-btn" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts [?]">?</button>
+        <div id="shortcut-help-panel" class="multiselect-panel hidden" role="dialog" aria-label="Keyboard shortcuts">
+          <div id="shortcut-help-list" class="multiselect-options"></div>
+        </div>
+      </div>
     </footer>
   </div>
 

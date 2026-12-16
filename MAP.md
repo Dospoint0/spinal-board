@@ -12,6 +12,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 - Test all: `pnpm test` | one spec: `pnpm exec playwright test tests/e2e/scenes.spec.js`; build first and install Chromium with `PLAYWRIGHT_BROWSERS_PATH=.pw-browsers pnpm exec playwright install chromium` if missing
 - Second suite at the same time (e.g. from a git worktree): set `LWPG_TEST_PORT=<free port>`; give the worktree its own `.fixtures/` copy, since export tests write to `.fixtures/exports`
 - Include Electron tests (headless Linux): `RUN_ELECTRON=1 LWPG_ELECTRON_NO_SANDBOX=1 xvfb-run -a pnpm test` with Electron and Xvfb installed
+- Agent sandboxes: pnpm's pre-run dependency check fails there; add `--config.verify-deps-before-run=false` (e.g. `pnpm --config.verify-deps-before-run=false run build`). Test runs set `LWPG_NO_FILE_MANAGER=1` (Playwright config) so exports never open the file manager
 - Lint / format: not configured; whitespace check: `git diff --check`
 - Never commit `AGENTS.md`, `DECISIONS.md`, `LIBRARIES.md` (owner, 2026-12-14; listed in `.git/info/exclude`)
 - After every major change: commit, then `git push origin test` (work happens on the `test` branch; owner instruction 2026-12-14)
@@ -59,6 +60,7 @@ Language and comments: JavaScript (ES2022 browser modules, Node.js 20+); JSDoc b
 
 ## Pre-approved (no need to ask)
 - Libraries (PNG toolset, 2026-12-14): cropperjs, @jsquash/resize, glfx.js, gl-chromakey. Smooth resize uses native Canvas 2D (B-040).
+- Icons (2026-12-15): Pixelarticons free MIT SVGs, copied into `assets/icons/` as needed.
 - Patterns: per-sprite image edits stored as a replayable edit list in the scene
 
 ## Do not read

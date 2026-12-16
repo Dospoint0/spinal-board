@@ -49,10 +49,13 @@ export function createSpriteLayout(ctx, parts) {
    * Out: no return value; updates saved stage dimensions or character scale
    *   (nothing for a locked sprite).
    * Why: keyboard resizing must keep the sprite centered and obey perspective when active;
-   *   B-007 lock rule: a locked sprite keeps its size (sprite-keys.js also checks). */
+   *   B-007 lock rule: a locked sprite (own, layer or category lock: scene.isSpriteLocked)
+   *   keeps its size (sprite-keys.js also checks).
+   *   The on-screen box (fw/fh × scale) has a lower bound only: like the scale field
+   *   (B-044), there is no upper limit, so + never shrinks a large sprite. */
   function scaleActiveSprite(factor) {
     const sprite = getActiveSprite();
-    if (!sprite || sprite.locked) return;
+    if (!sprite || scene.isSpriteLocked(sprite)) return;
     const persp = getPerspective();
     if (persp?.isAutoFor(sprite)) {
       persp.scaleBy(sprite, factor);
@@ -61,8 +64,8 @@ export function createSpriteLayout(ctx, parts) {
     pinSprite(sprite);
     const cfg = sprite.model.layoutConfig;
     const scale = cfg.scale || 1;
-    cfg.fw = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fw ?? 0.2 / scale) * factor));
-    cfg.fh = Math.min(5 / scale, Math.max(0.05 / scale, (cfg.fh ?? 0.2 / scale) * factor));
+    cfg.fw = Math.max(0.05 / scale, (cfg.fw ?? 0.2 / scale) * factor);
+    cfg.fh = Math.max(0.05 / scale, (cfg.fh ?? 0.2 / scale) * factor);
     scene.relayout();
     parts.updateEditOverlays();
     scene.persistStage();
@@ -72,12 +75,12 @@ export function createSpriteLayout(ctx, parts) {
    * Out: no return value; updates and persists the active sprite's sizing. A locked
    *   sprite is unchanged and the control is re-rendered with its real value.
    * Why: scale edits affect either manual sizing or the perspective height, never both;
-   *   B-007 lock rule blocks both for locked sprites. */
+   *   B-007 lock rule blocks both for locked sprites (scene.isSpriteLocked, group locks included). */
   function setSpriteScale(scale) {
     const sprite = getActiveSprite();
     if (!sprite) return;
     const persp = getPerspective();
-    if (sprite.locked) {
+    if (scene.isSpriteLocked(sprite)) {
       if (persp) persp.syncScaleControl(sprite);
       else scaleControl.render(sprite.model.layoutConfig?.scale ?? 1);
       return;

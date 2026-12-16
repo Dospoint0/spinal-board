@@ -8,6 +8,7 @@
  *     load / loadImageAsset / loadVideoAsset / loadGifAsset / loadLive2DAsset
  *                  load paths; still images may replay saved PNG edits before upload
  *     imageSize / applyPngEdits   still-image pixel size and transactional PNG authoring
+ *     reloadPngSource   re-read the PNG file after an in-place save and replay edits on it (B-063)
  *     _imageLoadedStatus  internal: loaded still-image status with pixel dimensions
  *     _initStillImage   internal: initialise image texture and bounds, falling back to decoded source
  *     _initFromImageLike / _buildImageBody   internal: install / build a single-region media body
@@ -15,16 +16,24 @@
  *     _setStatus   internal: forward one status object to onStatus
  *     _loadTextures   internal: load Spine atlas page textures
  *     companion    read-only decoded `.spinal.json` of the loaded Spine variant, or null
+ *     effectiveCompanion / setCompanionOverride / _applyCompanionParts
+ *     replaceFileCompanion   swap in the companion just saved to the file (B-063)
+ *                  scene per-sprite edits (B-052) replacing the file companion; its default mask
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
- *     playSpineAction / stopSpineAction   finite playback preview
+ *     playSpineAction / spineActionActive / stopSpineAction   action playback, finite or looping set (preview and clicks)
  *     update / _applySpinePose / setAnimation / togglePause / restart / setLoop / setSpeed   playback controls
  *     startClickAnimation / stopClickAnimation   legacy hold-to-play controls
  *     layout / layoutPinned / _placeCamera   place the body on screen
  *     rotation / setRotation / setMirror   orient the model around its own centre
  *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
  *     boneStageTransform / boneScreenOffset   current bone affine / offset from setup pose
- *     spineActionAtPoint   resolve a hitbox action, then the artwork default
+ *     companionHitboxAt / spineActionAtPoint   hitbox at a stage point / its action, then the artwork default
+ *     hitTest / _pointInSkeleton   tight test of a stage / world point against visible artwork
+ *     slotsAtPoint / slotsInRect   visible slot names at a stage point / overlapping a stage rect, top first
+ *     slotBone     name of the bone a slot is attached to
+ *     animationParts   bones and slots an animation keys and moves (see animation-parts.js)
+ *     _outlinesVisible / _slotOutline / _outlineScratch   internal: shared visibility rule and reused outline buffer
  *     _disposeModel / dispose   discard asset state and invalidate pending loads
  *   SpinePlayer  render an offscreen thumbnail
  *     load / renderFrame / unload / dispose   load, draw one frame, free for reuse, tear down
@@ -57,7 +66,7 @@
  * content sniffing — is decoded by the runtime matching its version header,
  * and each runtime gets its own SceneRenderer on the shared WebGL context.
  */
-import { assetUrl } from "./asset-source.js";
+import { assetUrl, freshAssetUrl } from "./asset-source.js";
 import { RuntimeLoadError, loadErrorStatus } from "./load-error.js";
 import {
   detectSkeleton,
@@ -76,6 +85,8 @@ import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.
 import { BlendCompositor } from "./blend-compositor.js";
 import { StageBackdrop } from "./stage-backdrop.js";
 import { ContactShadow, shadowEllipse } from "./contact-shadow.js";
+import { pointInPolygon, polygonsOverlap } from "./outline-geometry.js";
+import { timelineParts } from "./animation-parts.js";
 
 export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -84,34 +95,18 @@ export const FIT_MARGIN = 0.9;
 
 const WEBGL_OPTS = { alpha: true, antialias: true, premultipliedAlpha: true };
 
-/** Ray-casting point-in-polygon test over a flat [x, y, ...] vertex array. */
-function pointInPolygon(x, y, vertices, vertexCount) {
-  let inside = false;
-  let j = vertexCount - 1;
-  for (let i = 0; i < vertexCount; i++) {
-    const xi = vertices[i * 2];
-    const yi = vertices[i * 2 + 1];
-    const xj = vertices[j * 2];
-    const yj = vertices[j * 2 + 1];
-    if ((yi < y && yj >= y) || (yj < y && yi >= y)) {
-      if (xi + ((y - yi) / (yj - yi)) * (xj - xi) < x) inside = !inside;
-    }
-    j = i;
-  }
-  return inside;
-}
-
 /**
  * In:   image URL or logical library path.
+ *       Option fresh: bypass cached copies (B-063, re-read a just-saved file).
  * Out:  Promise of the decoded image, or a rejection on failure.
  * Why:  the texture needs the decoded source and its natural dimensions.
  */
-function loadImageElement(url) {
+function loadImageElement(url, { fresh = false } = {}) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
     img.onerror = () => reject(new RuntimeLoadError({ errorCode: "imageLoadFailed", url }));
-    img.src = assetUrl(url);
+    img.src = fresh ? freshAssetUrl(url) : assetUrl(url);
   });
 }
 
@@ -244,8 +239,12 @@ export class SpineModel {
      *  storage for their attachments during draw. */
     this._hiddenSlots = [];
     this._hiddenStash = [];
+    /** Reused world-space outline buffer for slot queries (see _slotOutline). */
+    this._outline = null;
     /** Decoded companion of the loaded Spine variant (see `companion`). */
     this._companion = null;
+    /** Scene-owned per-sprite companion (B-052) that replaces `_companion`; survives reloads. */
+    this._companionOverride = null;
 
     this._loadToken = 0;
     this.loadId = 0;
@@ -272,6 +271,47 @@ export class SpineModel {
    */
   get companion() {
     return this._companion;
+  }
+
+  /**
+   * In:   none.
+   * Out:  the companion this model acts on: the scene's per-sprite edit when set,
+   *       else the loaded file companion (`companion`), else null.
+   * Why:  B-052: edits made in the configurer live per sprite in the scene;
+   *       `companion` keeps meaning "the file" for the configurer.
+   */
+  get effectiveCompanion() {
+    return this._companionOverride ?? this._companion;
+  }
+
+  /**
+   * In:   companion (a decoded, frozen v2 companion) or null to fall back to the file.
+   * Out:  none.
+   * Why:  the scene owns the override; the model re-applies its default part mask
+   *       now and after every (re)load, unless a configurer draft mask is installed.
+   */
+  setCompanionOverride(companion) {
+    this._companionOverride = companion ?? null;
+    if (!this._hasSpineDraftParts) this._applyCompanionParts();
+  }
+
+  /**
+   * In:   companion (a decoded, frozen v2 companion) or null.
+   * Out:  none.
+   * Why:  after an in-place save the file on disk changed; already loaded models
+   *       must act on the saved companion without reloading the skeleton (B-063).
+   */
+  replaceFileCompanion(companion) {
+    if (this.kind !== "spine" || !this.skeleton) return;
+    this._companion = companion ?? null;
+    if (!this._hasSpineDraftParts) this._applyCompanionParts();
+  }
+
+  /** In: none. Out: none; asset-hidden parts := the effective companion's default mask.
+   * Why: one place sets slot defaults from whichever companion is in effect. */
+  _applyCompanionParts() {
+    this._assetHiddenParts = new Set(this.effectiveCompanion?.parts.hidden ?? []);
+    this._resolveHiddenSlots();
   }
 
   /**
@@ -337,7 +377,7 @@ export class SpineModel {
       this.state.timeScale = this.speed;
       this.animationNames = data.animations.map((a) => a.name);
       this.camera = new runtime.OrthoCamera(1, 1);
-      this._resolveHiddenSlots();
+      this._applyCompanionParts(); // scene override now; the file companion arrives below
 
       this._computeBounds();
 
@@ -365,10 +405,7 @@ export class SpineModel {
       companionJob?.then((result) => {
         if (token !== this._loadToken) return;
         this._companion = result.companion;
-        if (!this._hasSpineDraftParts && this._companion) {
-          this._assetHiddenParts = new Set(this._companion.parts.hidden);
-          this._resolveHiddenSlots();
-        }
+        if (!this._hasSpineDraftParts && this._companion) this._applyCompanionParts();
         this._setStatus(companionStatus(loaded, result)); // B-041 arrival signal
       });
     } catch (err) {
@@ -450,13 +487,13 @@ export class SpineModel {
     return { code: "loaded", kind: "image", url, ...this.imageSize() };
   }
 
-  /** In: logical URL, normalised edits, { allowFallback, isCurrent, commit } from the scene.
+  /** In: logical URL, normalised edits, { allowFallback, isCurrent, commit } from the scene;
+   *   optional `original` replaces the decoded source the edits replay from (reloadPngSource).
    * Out: Promise<boolean>; false leaves the installed image untouched.
    * Why: prepare a replacement from the original without changing transforms or
    *   disturbing the GL texture on failure. Commit the scene list before notifying listeners. */
-  async applyPngEdits(url, edits, { allowFallback, isCurrent, commit }) {
+  async applyPngEdits(url, edits, { allowFallback, isCurrent, commit, original = this._pngSource?.original }) {
     if (this.kind !== "image" || this._pngSource?.url !== url || !this.gl) return false;
-    const { original } = this._pngSource;
     const token = ++this._loadToken;
     const edited = await (edits.ops.length
       ? replayPngEdits(original, edits, this.gl, { strictLatest: !allowFallback })
@@ -484,9 +521,27 @@ export class SpineModel {
     const previous = this.texture;
     Object.assign(this, body);
     disposeTexture(previous);
+    this._pngSource = { url, original };
     commit();
     this._setStatus(this._imageLoadedStatus(url));
     return true;
+  }
+
+  /** In: logical URL of the installed PNG, its normalised edits, { isCurrent, commit } from the scene.
+   * Out: Promise<boolean>; false (unreadable file, superseded, other asset) keeps the current picture.
+   * Why: B-063: after an in-place save the file changed under the decoded original; replay must
+   *   start from the saved bytes. Like a load, unreplayable edits fall back to the file and stay saved. */
+  async reloadPngSource(url, edits, { isCurrent, commit }) {
+    if (this.kind !== "image" || this._pngSource?.url !== url) return false;
+    const token = this._loadToken;
+    let original;
+    try {
+      original = await loadImageElement(url, { fresh: true });
+    } catch {
+      return false;
+    }
+    if (token !== this._loadToken) return false;
+    return this.applyPngEdits(url, edits, { allowFallback: true, isCurrent, commit, original });
   }
 
   /**
@@ -1146,15 +1201,27 @@ export class SpineModel {
    * Playback controls
    * ------------------------------------------------------------------ */
 
-  /** In: action draft and optional bubble callback. Out: Promise<boolean>.
-   * Why: preview executes independently from configured playback and rejects overlapping Plays. */
+  /** In: action draft and optional bubble callback.
+   * Out: Promise<boolean>: true when a finite set completes; false on rejection or cancellation
+   *   (a looping set only ever settles false, when stopped or replaced).
+   * Why: preview executes independently from configured playback and rejects overlapping Plays,
+   *   except that a running looping set acts as an idle and gives way (owner, 2026-12-15). */
   playSpineAction(raw, showBubble) {
-    if (this.kind !== "spine" || !this.state || this._spineAction || this._clickActive) return Promise.resolve(false);
+    if (this.kind !== "spine" || !this.state || this._clickActive || this.spineActionActive) return Promise.resolve(false);
     const action = previewAction(raw, this.animationNames);
     if (!action) return Promise.resolve(false);
+    this._spineAction?.finish(false);
     const run = this._spineAction = new SpineAction(this, action, showBubble);
     run.advance();
     return run.promise;
+  }
+
+  /** In: none. Out: true while a finite action's steps are running (not its endIdle,
+   *   and never for a looping set).
+   * Why: a click during a running action is ignored, but a looping set is essentially an
+   *   idle and does not block clicks (owner, 2026-12-15). */
+  get spineActionActive() {
+    return this._spineAction !== null && !this._spineAction.action.loop;
   }
 
   /** In: none. Out: true if a running action was cancelled.
@@ -1306,14 +1373,93 @@ export class SpineModel {
   }
 
   /** In: stage point and canvas size in CSS px, plus an optional companion draft.
-   * Out: matched hitbox action (including an empty action), artwork default, or null.
-   * Why: authored hitboxes can extend outside the visible attachment geometry. */
-  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.companion) {
-    if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
+   * Out: the first hitbox with action steps, on an active bone, containing the point; or null (also when hidden).
+   * Why: B-061 click routing must find hitboxes outside the visible artwork. A hitbox whose action
+   *   has no steps counts as absent, so the click falls through to the default (owner, 2026-12-15). */
+  companionHitboxAt(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
+    if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion?.hitboxes.length) return null;
+    const playable = companion.hitboxes.filter((hitbox) => hitbox.action?.steps.length);
+    if (!playable.length) return null;
     const point = this.screenToWorld(x, y, canvasW, canvasH);
-    const hitbox = hitboxAtPoint(companion.hitboxes, (name) => this.skeleton.findBone(name), point);
-    if (hitbox) return hitbox.action ?? null;
+    return hitboxAtPoint(playable, (name) => this.skeleton.findBone(name), point);
+  }
+
+  /** In: stage point and canvas size in CSS px, plus an optional companion draft
+   *   (default: `effectiveCompanion`).
+   * Out: matched hitbox action (hitboxes without steps are skipped), else the artwork default, or null.
+   * Why: authored hitboxes can extend outside the visible attachment geometry. */
+  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
+    if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
+    const hitbox = this.companionHitboxAt(x, y, canvasW, canvasH, companion);
+    if (hitbox) return hitbox.action;
     return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
+  }
+
+  /** In: slot name. Out: name of the bone that slot is attached to, or null
+   * (not a loaded Spine model, or unknown slot).
+   * Why: callers working with part names can place things on the part's bone. */
+  slotBone(slotName) {
+    if (this.kind !== "spine" || !this.skeleton) return null;
+    return this.skeleton.findSlot(slotName)?.bone?.data?.name ?? null;
+  }
+
+  /**
+   * In:   stage point and canvas size in CSS px.
+   * Out:  names of visible slots whose outline contains the point, topmost
+   *       (last drawn) first; [] if not a laid-out Spine model.
+   * Why:  lets the asset configurer pick parts by clicking (B-047), using the
+   *       same visibility and outline rules as hitTest.
+   */
+  slotsAtPoint(x, y, canvasW, canvasH) {
+    if (this.kind !== "spine" || !this._outlinesVisible()) return [];
+    const point = this.screenToWorld(x, y, canvasW, canvasH);
+    if (!point) return [];
+    const names = [];
+    const order = this.skeleton.drawOrder;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const vertexCount = this._slotOutline(order[i]);
+      if (vertexCount && pointInPolygon(point.x, point.y, this._outline, vertexCount)) names.push(order[i].data.name);
+    }
+    return names;
+  }
+
+  /**
+   * In:   stage-px rectangle edges (any order) and canvas size in CSS px.
+   * Out:  names of visible slots whose outline overlaps the rectangle at all,
+   *       topmost first; [] if not a laid-out Spine model.
+   * Why:  box selection of parts (B-048); the rectangle is mapped into world
+   *       space so rotation and mirror are honoured.
+   */
+  slotsInRect(left, top, right, bottom, canvasW, canvasH) {
+    if (this.kind !== "spine" || !this._outlinesVisible()) return [];
+    const rect = new Float32Array(8);
+    const corners = [left, top, right, top, right, bottom, left, bottom];
+    for (let i = 0; i < 8; i += 2) {
+      const point = this.screenToWorld(corners[i], corners[i + 1], canvasW, canvasH);
+      if (!point) return [];
+      rect[i] = point.x;
+      rect[i + 1] = point.y;
+    }
+    const names = [];
+    const order = this.skeleton.drawOrder;
+    for (let i = order.length - 1; i >= 0; i--) {
+      const vertexCount = this._slotOutline(order[i]);
+      if (vertexCount && polygonsOverlap(this._outline, vertexCount, rect, 4)) names.push(order[i].data.name);
+    }
+    return names;
+  }
+
+  /**
+   * In:   animation name.
+   * Out:  { slots: { keyed, moved }, bones: { keyed, moved } } name lists in
+   *       skeleton order, or null for an unknown animation or a non-Spine model.
+   * Why:  finding parts by animation (B-049) needs what a clip keys and what it
+   *       moves; timelines are read by fields so 3.7-4.2 runtimes all work.
+   */
+  animationParts(name) {
+    if (this.kind !== "spine" || !this.skeleton || typeof name !== "string") return null;
+    const animation = this.skeleton.data.findAnimation(name);
+    return animation ? timelineParts(this.skeleton, animation, this.runtime) : null;
   }
 
   /** In: stage point and canvas size in CSS px.
@@ -1339,42 +1485,61 @@ export class SpineModel {
    *       so they never catch clicks.
    */
   _pointInSkeleton(wx, wy) {
-    const skeleton = this.skeleton;
-    const runtime = this.runtime;
-    if (!skeleton || !runtime) return false;
-    const hidden = this._hiddenSlots;
-    if (skeleton.color && skeleton.color.a <= 0) return false;
-
-    const isRegion = (a) => runtime.RegionAttachment && a instanceof runtime.RegionAttachment;
-    const isMesh = (a) =>
-      (runtime.MeshAttachment && a instanceof runtime.MeshAttachment) ||
-      (runtime.SkinnedMeshAttachment && a instanceof runtime.SkinnedMeshAttachment);
-
-    let world = null;
-    for (const slot of skeleton.slots) {
-      if (!slot.bone || !slot.bone.active) continue;
-      if (hidden.length && hidden.includes(slot)) continue;
-      const attachment = slot.getAttachment ? slot.getAttachment() : slot.attachment;
-      if (!attachment) continue;
-      if (slot.color && slot.color.a <= 0) continue;
-
-      let vertexCount = 0;
-      if (isRegion(attachment)) {
-        if (!world) world = new Float32Array(8);
-        attachment.computeWorldVertices(slot, world, 0, 2);
-        vertexCount = 4;
-      } else if (isMesh(attachment)) {
-        const count = attachment.worldVerticesLength || 0;
-        if (count < 6) continue;
-        if (!world || world.length < count) world = new Float32Array(count);
-        attachment.computeWorldVertices(slot, 0, count, world, 0, 2);
-        vertexCount = count / 2;
-      } else {
-        continue; // bounding box / path / point / clipping — not rendered
-      }
-      if (pointInPolygon(wx, wy, world, vertexCount)) return true;
+    if (!this._outlinesVisible()) return false;
+    for (const slot of this.skeleton.slots) {
+      const vertexCount = this._slotOutline(slot);
+      if (vertexCount && pointInPolygon(wx, wy, this._outline, vertexCount)) return true;
     }
     return false;
+  }
+
+  /** In: none. Out: true when slot outlines can be computed and the skeleton is not fully transparent.
+   * Why: the shared precondition of every outline query (hit test, parts at point / in rect). */
+  _outlinesVisible() {
+    const skeleton = this.skeleton;
+    return !!skeleton && !!this.runtime && !(skeleton.color && skeleton.color.a <= 0);
+  }
+
+  /**
+   * In:   slot of the loaded skeleton (caller checked _outlinesVisible).
+   * Out:  vertex count of its visible outline written to this._outline (world
+   *       space, flat [x, y, ...]), or 0 when it is not visible or not drawn artwork.
+   * Why:  one visibility and outline rule for every point and part query; the
+   *       scratch buffer is reused so per-click hit tests do not allocate.
+   */
+  _slotOutline(slot) {
+    if (!slot.bone || slot.bone.active === false) return 0; // 3.7 bones have no `active` field
+    const hidden = this._hiddenSlots;
+    if (hidden.length && hidden.includes(slot)) return 0;
+    const attachment = slot.getAttachment ? slot.getAttachment() : slot.attachment;
+    if (!attachment) return 0;
+    if (slot.color && slot.color.a <= 0) return 0;
+    const runtime = this.runtime;
+    if (runtime.RegionAttachment && attachment instanceof runtime.RegionAttachment) {
+      // 4.1+ regions (they have a `sequence` field) take the slot; 3.7-4.0 take its bone.
+      attachment.computeWorldVertices("sequence" in attachment ? slot : slot.bone, this._outlineScratch(8), 0, 2);
+      return 4;
+    }
+    if (
+      (runtime.MeshAttachment && attachment instanceof runtime.MeshAttachment) ||
+      (runtime.SkinnedMeshAttachment && attachment instanceof runtime.SkinnedMeshAttachment)
+    ) {
+      // The hull (first hullLength floats, in outline order) is the outline; interior
+      // vertices would zigzag the even-odd test. Meshes without a hull use every vertex.
+      const hull = attachment.hullLength || 0;
+      const count = hull >= 6 ? hull : attachment.worldVerticesLength || 0;
+      if (count < 6) return 0;
+      attachment.computeWorldVertices(slot, 0, count, this._outlineScratch(count), 0, 2);
+      return count / 2;
+    }
+    return 0; // bounding box / path / point / clipping — not rendered
+  }
+
+  /** In: number of floats needed. Out: this._outline, grown when too small.
+   * Why: keeps outline queries allocation-free after the largest mesh was seen once. */
+  _outlineScratch(length) {
+    if (!this._outline || this._outline.length < length) this._outline = new Float32Array(Math.max(length, 8));
+    return this._outline;
   }
 
   /* ------------------------------------------------------------------ *

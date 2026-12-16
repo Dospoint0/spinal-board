@@ -1,5 +1,5 @@
 /**
- * companion-format.js: decode a `.spinal.json` companion file (format version 1).
+ * companion-format.js: decode a `.spinal.json` companion file (format version 2).
  * DOM-free: file bytes or parsed JSON in, a normalised frozen copy plus issue codes out.
  *
  * INDEX
@@ -8,7 +8,7 @@
  *   decodeCompanion      validated, normalised, frozen companion (or null) and issues
  *   _decodeHitboxes   internal: hitbox list without invalid or duplicate entries
  *   _decodeHitbox     internal: one hitbox record, or null
- *   _decodeAction     internal: one action (steps + endIdle)
+ *   _decodeAction     internal: one action (loop + steps + endIdle)
  *   _decodeStep       internal: one step, or null
  *   _nameList         internal: valid, de-duplicated part names of a list
  *   _list             internal: an own array field capped at a limit
@@ -18,37 +18,43 @@
  *
  * NOTES
  *   Normalised output (every field present; arrays and objects are new and frozen):
- *     { spinal: 1,
+ *     { spinal: 2,
  *       parts: { hidden: string[] },                 default part toggles (slot names)
  *       defaultAction: Action | null,                plays on a click outside every hitbox
  *       hitboxes: [{ id, name, bone, shape, action: Action }] }
- *     Action = { steps: Step[], endIdle: string | null }   endIdle: idle animation looped afterwards
- *     Step   = { type: "animation", name, loop, repeat, speed }   defaults false, 1, 1
+ *     Action = { loop: boolean, steps: Step[], endIdle: string | null }   loop default false
+ *       loop: the set plays all its steps, then starts again from the first, forever
+ *       (it never reaches endIdle; a click on the sprite is not ignored meanwhile).
+ *       endIdle: idle animation looped after a finite set.
+ *     Step   = { type: "animation", name, repeat, speed }   defaults 1, 1
  *            | { type: "parts", show: string[], hide: string[] }
  *            | { type: "bubble" }
  *     shape = a src/drawing saved shape after normaliseShape:
  *       { type: "polygon", points: [x, y, ...] } or { type: "stroke", points, width }
  *   Refinements of the approved schema (B-030):
- *     - `spinal` must be the number 1; anything else (or a non-object root) gives null.
+ *     - `spinal` must be the number 2; anything else (or a non-object root) gives null.
+ *       Version 1 (loop on each step) is no longer read (owner, 2026-12-15, B-065).
  *     - hitbox `id` (1-64 chars) and `bone` are required, ids unique; `name` is
  *       optional (default ""); `action` is optional (default no steps).
  *     - an invalid step or hitbox is dropped as a whole; invalid names inside a
  *       name list (parts.hidden, show, hide) are dropped one by one; a parts step
  *       left with no names is dropped. Duplicate names are merged silently.
- *     - `loop` boolean; `repeat` integer 1..MAX_REPEAT; `speed` finite, > 0 and
+ *     - action `loop` boolean (otherwise reported and read as false); a step with
+ *       a `loop` key (the v1 place) is dropped with code "stepLoop".
+ *     - `repeat` integer 1..MAX_REPEAT; `speed` finite, > 0 and
  *       <= MAX_SPEED. Over-long lists keep their first entries (code "tooMany").
  *     - names are not checked against the skeleton here (playback is B-009).
  *   Issues are `{ path, code }`; path is "" for the root, else like
  *   "hitboxes[2].action.steps[0].name". Codes (no words; the editor words them):
  *     notObject, notArray, unsupportedVersion, tooMany, tooManyIssues,
  *     invalidName, invalidId, duplicateId, invalidShape, shapeTooLarge,
- *     unknownStepType, invalidLoop, invalidRepeat, invalidSpeed, emptyParts
+ *     unknownStepType, invalidLoop, stepLoop, invalidRepeat, invalidSpeed, emptyParts
  *   Untrusted input: only own known keys are read (`__proto__`, `constructor`
  *   and other extras are ignored, never copied); every list and string is capped.
  */
 import { normaliseShape, MAX_VERTICES } from "../drawing/shapes.js";
 
-export const COMPANION_VERSION = 1;
+export const COMPANION_VERSION = 2;
 
 export const COMPANION_LIMITS = Object.freeze({
   /** Largest companion file the loader parses, in bytes. */
@@ -88,7 +94,7 @@ export function readCompanionBytes(bytes) {
 
 /**
  * In:   raw: anything (normally the JSON.parse result of a `.spinal.json` file).
- * Out:  { companion, issues }: companion is the normalised, deep-frozen v1 data
+ * Out:  { companion, issues }: companion is the normalised, deep-frozen v2 data
  *       (see NOTES) or null for a non-object root or an unsupported version;
  *       issues lists every dropped part as { path, code }.
  * Why:  the file is untrusted user data; the runtime and editor must be able to
@@ -167,19 +173,25 @@ function _decodeHitbox(raw, path, report) {
     : null;
   if (!shape) return report(`${path}.shape`, "invalidShape"), null;
   const rawAction = _own(raw, "action");
-  const action = rawAction === undefined ? { steps: [], endIdle: null } : _decodeAction(rawAction, `${path}.action`, report);
+  const action = rawAction === undefined ? { loop: false, steps: [], endIdle: null } : _decodeAction(rawAction, `${path}.action`, report);
   if (!action) return null;
   return { id, name, bone, shape, action };
 }
 
 /**
  * In:   raw action, its path, report(path, code).
- * Out:  { steps, endIdle } with only valid steps, or null (reported) for a non-object.
- * Why:  actions are inline step lists per trigger (owner decision 2026-12-14);
- *       an invalid endIdle is dropped on its own so the steps still play.
+ * Out:  { loop, steps, endIdle } with only valid steps, or null (reported) for a non-object.
+ * Why:  actions are inline step lists per trigger (owner decision 2026-12-14) and
+ *       looping belongs to the whole set (B-065); an invalid loop or endIdle is
+ *       dropped on its own so the steps still play.
  */
 function _decodeAction(raw, path, report) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return report(path, "notObject"), null;
+  let loop = _own(raw, "loop") ?? false;
+  if (typeof loop !== "boolean") {
+    report(`${path}.loop`, "invalidLoop");
+    loop = false;
+  }
   const steps = [];
   _list(raw, "steps", `${path}.steps`, L.maxSteps, report).forEach((item, i) => {
     const step = _decodeStep(item, `${path}.steps[${i}]`, report);
@@ -190,18 +202,20 @@ function _decodeAction(raw, path, report) {
     report(`${path}.endIdle`, "invalidName");
     endIdle = null;
   }
-  return { steps, endIdle };
+  return { loop, steps, endIdle };
 }
 
 /**
  * In:   raw step, its path, report(path, code).
  * Out:  a normalised animation, parts or bubble step, or null (reported).
  * Why:  playback (B-009) must never meet a half-valid step, so any bad field
- *       drops the whole step; optional animation fields get their defaults.
+ *       drops the whole step (including a v1-style step `loop`); optional
+ *       animation fields get their defaults.
  */
 function _decodeStep(raw, path, report) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return report(path, "notObject"), null;
   const type = _own(raw, "type");
+  if (Object.hasOwn(raw, "loop")) return report(`${path}.loop`, "stepLoop"), null;
   if (type === "bubble") return { type };
   if (type === "parts") {
     const show = _nameList(raw, "show", `${path}.show`, report);
@@ -212,15 +226,13 @@ function _decodeStep(raw, path, report) {
   if (type !== "animation") return report(`${path}.type`, "unknownStepType"), null;
   const name = _own(raw, "name");
   if (!_isName(name)) return report(`${path}.name`, "invalidName"), null;
-  const loop = _own(raw, "loop") ?? false;
-  if (typeof loop !== "boolean") return report(`${path}.loop`, "invalidLoop"), null;
   const repeat = _own(raw, "repeat") ?? 1;
   if (!Number.isInteger(repeat) || repeat < 1 || repeat > L.maxRepeat) return report(`${path}.repeat`, "invalidRepeat"), null;
   const speed = _own(raw, "speed") ?? 1;
   if (typeof speed !== "number" || !Number.isFinite(speed) || speed <= 0 || speed > L.maxSpeed) {
     return report(`${path}.speed`, "invalidSpeed"), null;
   }
-  return { type, name, loop, repeat, speed };
+  return { type, name, repeat, speed };
 }
 
 /**

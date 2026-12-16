@@ -13,7 +13,7 @@ What: tint, brightness, RGB channels, size, position and rotation for video back
 
 ## Constant on-screen size for handles at any zoom
 From: owner, 2026-12-14 (handles currently scale with the view zoom).
-What: selection-box handles, guide dots and labels keep the same on-screen size at every zoom level.
+What: selection-box handles, the rotate zone outside the corners (owner 2026-12-15: same rule as the handles), guide dots and labels keep the same on-screen size at every zoom level.
 
 ## Effects and blend modes left for later
 From: owner, 2026-12-14.
@@ -22,3 +22,44 @@ What: depth blur; saturation/contrast/hue for all sprite types; edge feather, ou
 ## Animation authoring beyond the first release
 From: owner decisions 2026-12-14.
 What: Live2D authoring; reversing and trimming animations into new ones; rewriting edits into Spine JSON of the same version (companion file first).
+
+## Pixel-exact part picking in the configurer
+From: owner, 2026-12-15 (B-047; outlines are enough for now).
+What: ignore transparent texture pixels when clicking or box-selecting parts; needs a texture readback per pick.
+Start from: `slotsAtPoint` / `slotsInRect` in `src/runtime/spine-player.js`.
+
+## Duplicate an asset
+From: owner, 2026-12-15 (B-052).
+What: make a copy of an asset in the library so edits can differ between copies.
+
+## Save a layer's collapsed state
+From: owner, 2026-12-15 (B-058; collapse is view-only for now).
+
+## Restart a running click action
+From: owner, 2026-12-15 (B-009; a click during an action currently does nothing).
+What: an option to let a repeated click restart the running action.
+
+## Top bar at narrow widths: alternatives to the overflow menu
+From: owner, 2026-12-15 ("overflow menu for now, add other possible options in the long-term changes menu").
+What: at ~1280 px the specified top bar does not fit. Alternatives to revisit: smaller buttons/icon-only buttons, two-row wrap, responsive breakpoints that move groups into the bottom strip.
+
+## Tabled: click priority between sprites (B-061)
+From: owner, 2026-12-15 (keep current, table for later).
+Current: a lower sprite's hitbox beats a higher sprite's artwork at the same point. Alternative: the topmost sprite with either a hitbox or artwork there gets the click.
+Start from: `spriteForPress` in `src/runtime/scene.js`.
+
+## Tabled: Spine edits on Character swap (B-052)
+From: owner, 2026-12-15 (keep, table for later).
+Current: edits are kept per character (swap away starts clean; swap back restores). Alternative: one edit set follows the sprite to the new character where it applies.
+
+## Explicit write grant for regular browsers on the local server
+From: owner, 2026-12-15 ("not until all current phases are complete").
+What: let a regular browser opened on `pnpm run serve` write files in place after an explicit grant; today the guarded writer is Electron-only.
+
+## Tabled: should the sprite lock block auto-match and tint?
+From: owner, 2026-12-15 (current behaviour correct, table for later).
+Current: auto-match colour and tint ignore the lock (it blocks move, scale, rotate, auto-size). Alternative: the lock also blocks auto-match (and possibly tint).
+
+## Tabled: browser-folder library refreshes written paths (B-063, Option A)
+From: owner, 2026-12-15 ("for now, table implementing A for later").
+Current: after an in-place save/undo the editor rescans the whole browser folder library. Later: `src/library` refreshes the File snapshot of each written/restored path (`assets.refresh(path)`, optional `assets` on `undoBrowserAsset`), avoiding the rescan.

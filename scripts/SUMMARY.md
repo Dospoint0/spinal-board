@@ -38,6 +38,7 @@ resolves scene sprites, copies the referenced assets, and writes a static wallpa
 - `/api/manifest` mounts `companion` like `skel`/`atlas`. Export validates the exact bytes it will write and reports unusable companions without dropping the skeleton. Keep the decoder and `src/drawing/shapes.js` in Electron's file list (B-041); the save route also needs `src/library/spine-save-paths.js`, `src/library/atlas-page-names.js` and `src/runtime/companion-encode.js` there.
 - Baked JSON escapes `<` before embedding it in a script element; parsing restores the original scene data.
 - Safe saves require `LWPG_WRITE_TOKEN` plus an exact same-host `Origin`; an empty token disables all three save routes with JSON 403. Grant paths must be existing directories; every output stays under its canonical root with no symlink components/targets.
+- `/api/export/open` (also called right after every server export) runs the host file manager (`xdg-open`/`open`/`explorer.exe`); `LWPG_NO_FILE_MANAGER=1` skips that and still answers ok. `playwright.config.mjs` sets it, so test exports no longer open Thunar windows.
 - Backups live only in a mkdtemp directory (0700, files 0600) under the OS temp dir (or `backupParent`), never inside content or grants; undo and `close`/`dispose` (also server close/signals/exit) delete them. Conflict checks use SHA-256 of disk bytes and the session's `lastWritten` map.
 
 ## Tests

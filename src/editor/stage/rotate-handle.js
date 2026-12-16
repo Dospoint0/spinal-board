@@ -39,12 +39,12 @@ export function createRotateHandle(ctx, parts) {
 
   /** In: p { x, y } in stage px.
    * Out: the active sprite if p is in one of its corner zones, else null.
-   * Why: only the selected, unlocked sprite in edit mode can be rotated; cheap
-   *   early returns keep idle hover moves free. */
+   * Why: only the selected, unlocked (scene.isSpriteLocked, group locks included) sprite
+   *   in edit mode can be rotated; cheap early returns keep idle hover moves free. */
   function rotateZoneSprite(p) {
     if (!state.editMode) return null;
     const sprite = getActiveSprite();
-    if (!sprite || sprite.locked) return null;
+    if (!sprite || scene.isSpriteLocked(sprite)) return null;
     const { w, h } = parts.canvasSize();
     const r = sprite.model.modelRect(w, h);
     if (!r) return null;

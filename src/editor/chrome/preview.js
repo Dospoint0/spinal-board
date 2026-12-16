@@ -7,12 +7,12 @@
  */
 
 /** In: ctx (chrome context: inspector, stageInteraction, picker, sprites, viewZoom,
- *   elements.previewBtn/previewHint/scenesPanel).
+ *   elements.previewBtn/previewHint/popovers).
  * Out: { setPreview }
  * Why: preview hides the editor chrome and must leave every editing mode first. */
 export function createPreview(ctx) {
   const { inspector, stageInteraction, picker, sprites, viewZoom } = ctx;
-  const { previewBtn, previewHint, scenesPanel } = ctx.elements;
+  const { previewBtn, previewHint, popovers } = ctx.elements;
 
   /** In: on (truthy = enter preview).
    * Out: no return value; toggles body.preview, the button and the hint.
@@ -32,7 +32,7 @@ export function createPreview(ctx) {
     viewZoom.applyView();
     if (on) {
       picker.closePicker();
-      scenesPanel.classList.add("hidden");
+      for (const panel of popovers) panel.classList.add("hidden");
     } else {
       stageInteraction.updateEditOverlays();
     }

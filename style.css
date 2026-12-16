@@ -1555,6 +1555,9 @@ body.wallpaper #stage-canvas {
   white-space: nowrap;
 }
 
+.layer-collapse,
+.layer-eye,
+.layer-lock,
 .layer-up,
 .layer-down,
 .layer-delete,
@@ -1602,6 +1605,31 @@ body.wallpaper #stage-canvas {
   flex: 0 0 auto;
   display: flex;
   gap: 4px;
+}
+/* --- end PLACEHOLDER --- */
+
+/* --- PLACEHOLDER: not designed. Category panels, layer collapse and type
+   icons of the layers list (B-057–B-060): only what makes them work. The
+   layer arrow / eye / lock reuse the layer row button rule above. --- */
+/* Pixelarticons (assets/icons/) drawn in the text colour; the mask URL is set by layers/icons.js. */
+.layers-icon {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  background-color: currentColor;
+  -webkit-mask: no-repeat center / contain;
+  mask: no-repeat center / contain;
+}
+
+/* Horizontal touch drags reach the panel swipe instead of scrolling. */
+#layers-list {
+  touch-action: pan-y;
+}
+
+/* Collapsed layers' element rows (.layer-item sets display: flex). */
+#layers-list .layer-item[hidden] {
+  display: none;
 }
 /* --- end PLACEHOLDER --- */
 
@@ -2613,6 +2641,20 @@ body.hide-bottom #bottom-bar > :not(#status) {
   display: none;
 }
 
+/* B-055 (owner 2026-12-15): "?" still opens the shortcut help while the strip is
+   hidden; the popover shows on its own at the strip's bottom-right spot and the
+   strip (and its "?" button) stay hidden. */
+body.hide-bottom #bottom-bar > #shortcut-help-wrap:has(> #shortcut-help-panel:not(.hidden)) {
+  display: block;
+  position: fixed;
+  right: 0;
+  bottom: 0;
+}
+
+body.hide-bottom #shortcut-help-btn {
+  display: none;
+}
+
 /* Status toast: compact layouts, or whenever the bottom bar is hidden. */
 body[data-layout="portrait"] #status,
 body[data-layout="landscape"] #status,
@@ -2756,6 +2798,32 @@ body.hide-bottom #status.flash {
 body[data-layout="desktop"] #top-bar .multiselect-panel {
   top: calc(100% + 6px);
   bottom: auto;
+}
+
+/* B-055: the shortcut help sits at the strip's right end, so its popover opens
+   leftwards (inside the window). */
+body[data-layout="desktop"] #shortcut-help-panel {
+  left: auto;
+  right: 0;
+}
+
+/* B-067: the top bar's overflow menu ("More", the last item) opens leftwards so it
+   stays inside the window; it grows with the moved controls and does not clip a
+   moved Scenes popover. PLACEHOLDER: not designed (trigger look, menu layout). */
+body[data-layout="desktop"] #top-bar-more-panel {
+  left: auto;
+  right: 0;
+  max-height: none;
+  overflow: visible;
+}
+
+#top-bar-more-list {
+  overflow: visible;
+}
+
+/* B-045: the ♪ label only exists in Press Start 2P, not in the body pixel font. */
+.sfx-toggle {
+  font-family: var(--font-head);
 }
 
 /* Bottom strip read-outs (PLACEHOLDER: not designed). */

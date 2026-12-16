@@ -13,14 +13,14 @@ import { createColourDraft } from "./colour-draft.js";
 import { createPngAuthoring } from "./png-authoring.js";
 import { createSpineAuthoring } from "./spine-authoring.js";
 
-/** In: tools host element and isolated preview scene, stage and canvas.
- * Out: { prepareColour, show, clear, inspectPng, inspectSpine } for the asset lifecycle.
+/** In: tools host element, isolated preview scene, stage, canvas and pointer tools { current, select }.
+ * Out: { prepareColour, show, clear, inspectPng, inspectSpine, toolChanged } for the asset lifecycle.
  * Why: override neither shared preview behavior nor the approved D4 section order by host. */
-export function createPreviewTools({ tools, scene, stage, canvas }) {
-  const animation = createAnimationSelect({ scene });
+export function createPreviewTools({ tools, scene, stage, canvas, pointerTools }) {
+  const animation = createAnimationSelect({ scene, onChange: () => authoring.animationChanged() });
   const colour = createColourDraft({ scene });
   const image = createPngAuthoring({ scene });
-  const authoring = createSpineAuthoring({ scene, stage, canvas });
+  const authoring = createSpineAuthoring({ scene, stage, canvas, pointerTools });
   const animations = toolSection("animations", "Animations", animation.element);
   const spine = [
     animations,
@@ -34,14 +34,15 @@ export function createPreviewTools({ tools, scene, stage, canvas }) {
     ["colour-adjust", "Colour adjust"], ["colour-key", "Colour key"], ["fill", "Fill"],
   ].map(([id, name]) => toolSection(id, name, image.controls[id]));
 
-  /** In: preview sprite, logical URL, draft record, optional PNG commit and companion expected flag.
-   * Out: none; attaches the corresponding sections in D4 order.
+  /** In: preview sprite, logical URL, draft record and host options { onImageEdits, hasCompanion,
+   *   spineEdits, onSpineEdits } (all optional).
+   * Out: none; attaches the corresponding sections in D4 order, then the Spine or PNG reset button.
    * Why: PNG tools must not appear on other still image formats or animated media. */
-  function show(sprite, url, draft, onImageEdits, hasCompanion) {
+  function show(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits } = {}) {
     const kind = sprite?.kind;
     if (kind === "spine") {
-      tools.replaceChildren(...spine);
-      authoring.show(sprite, draft, hasCompanion);
+      tools.replaceChildren(...spine, authoring.resetButton);
+      authoring.show(sprite, draft, hasCompanion, { spineEdits, onSpineEdits });
     } else if (kind === "live2d") tools.replaceChildren(animations);
     else if (kind === "image" && isPngAsset(url)) {
       tools.replaceChildren(...png, image.resetButton, image.status);
@@ -60,7 +61,8 @@ export function createPreviewTools({ tools, scene, stage, canvas }) {
     authoring.clear();
   }
 
-  return { prepareColour: colour.prepare, show, clear, inspectPng: image.inspect, inspectSpine: authoring.inspect };
+  return { prepareColour: colour.prepare, show, clear, inspectPng: image.inspect, inspectSpine: authoring.inspect,
+    toolChanged: authoring.toolChanged };
 }
 
 /** In: stable tool ID, approved tool name, optional control element.

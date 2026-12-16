@@ -3,7 +3,7 @@
  *
  * INDEX
  *   createAssetConfigurer   render into a host element and return its controls
- *     buildLayout           PLACEHOLDER DOM: bar, stage with canvas, tool area
+ *     buildLayout           PLACEHOLDER DOM: bar, tools field, stage with canvas, tool area
  *     statusText            PLACEHOLDER words for a runtime load status
  *     showCharacter         preview one exact library variant or clear the stage
  *     setMessage            show a message from the host
@@ -17,6 +17,8 @@ import { isPngAsset } from "../runtime/png-replay.js";
 import { createAssetDrafts } from "./asset-drafts.js";
 import { baselineHash, prepareBaseline, setBaseline } from "./asset-baseline.js";
 import { createBackgroundToggle } from "./background-toggle.js";
+import { createPointerTools } from "./pointer-tools.js";
+import { createPreviewNavigation } from "./preview-navigation.js";
 import { createPreviewTools } from "./preview-tools.js";
 import { createPreviewTransform } from "./preview-transform.js";
 import { exportEditedPng } from "./png-export.js";
@@ -32,13 +34,15 @@ import { createSaveControls } from "./save-controls.js";
  *       audioNoDb: true) so it never writes the editor's saved stage or audio.
  */
 export function createAssetConfigurer({ host, saveAdapter = null }) {
+  const pointerTools = createPointerTools({ onChange: (next, previous) => previewTools.toolChanged(next, previous) });
   const { root, bar, stage, canvas, tools, status } = buildLayout();
   host.appendChild(root);
 
   const scene = new SceneController(canvas, stage, [], { persist: false, audioNoDb: true });
   const getDraft = createAssetDrafts();
-  const previewTools = createPreviewTools({ tools, scene, stage, canvas });
-  const transform = createPreviewTransform({ bar, scene });
+  const previewTools = createPreviewTools({ tools, scene, stage, canvas, pointerTools });
+  const transform = createPreviewTransform({ bar, scene, canvas });
+  createPreviewNavigation({ canvas, isPanning: () => pointerTools.current() === "pan", transform });
   const background = createBackgroundToggle({ bar, scene });
   let missingVariant = false;
   let active = null;
@@ -55,12 +59,13 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /**
    * In:   none.
-   * Out:  the root, bar, stage, canvas, tool area and status elements.
+   * Out:  the root, bar, stage, canvas, tool area and status elements; the tools field is placed
+   *       left of the stage.
    * Why:  the standalone plumbing uses placeholder controls; inline styles give the
    *       canvas a size (the runtime sizes WebGL from the canvas's CSS box).
    */
   function buildLayout() {
-    // PLACEHOLDER: not designed (layout only: bar on top, stage left, tools right).
+    // PLACEHOLDER: not designed (layout only: bar on top, tools field left (owner), stage, tools right).
     const rootEl = document.createElement("div");
     rootEl.dataset.viewer = "";
     rootEl.style.cssText = "display:flex;flex-direction:column;height:100%";
@@ -79,7 +84,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const toolsEl = document.createElement("aside");
     toolsEl.dataset.viewerTools = "";
     toolsEl.style.cssText = "overflow:auto;max-width:48%";
-    row.append(stageEl, toolsEl);
+    row.append(pointerTools.element, stageEl, toolsEl);
     rootEl.append(barEl, row);
     // PLACEHOLDER: not designed (status line).
     const statusEl = document.createElement("output");
@@ -98,12 +103,17 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /**
    * In:   library entry or null; optional variant ID, animation, draft key,
-   *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, and onFileSaved().
+   *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, Spine companion edits
+   *       (spineEdits) and onSpineEdits(companion|null) -> Promise<boolean>, colour ("#rrggbb"|null)
+   *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save) and
+   *       onFileUndone() (after an in-place save of this asset is undone).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
-   * Why:  show file pixels and explicit image edits without copying scene transforms.
+   * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
-  function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits, onFileSaved } = {}) {
+  function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone } = {}) {
     previewTools.clear();
+    pointerTools.reset(false);
     scene.resetStage();
     transform.reset();
     status.value = "";
@@ -120,11 +130,13 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const companionUrl = variantEntry?.companion ?? null;
     prepareBaseline(draft, "companion", companionUrl).catch(() => {});
     prepareBaseline(draft, "png", isPngAsset(character.url) ? character.url : null).catch(() => {});
-    const tint = character.variants ? previewTools.prepareColour(draft) : undefined;
+    const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
-    previewTools.show(sprite, character.url, draft, onImageEdits, !!companionUrl);
+    previewTools.show(sprite, character.url, draft,
+      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits });
+    pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
-    active = { sprite, character, variant, draft, variantEntry, onFileSaved };
+    active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone };
     saveControls?.assetChanged();
     return sprite;
   }
@@ -140,7 +152,8 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
 
   /**
    * In:   none.
-   * Out:  preview identity, load/playback state, transforms, colour, background and PNG state.
+   * Out:  preview identity, load/playback state, transforms (zoom, rotation, view centre),
+   *       pointer tool, colour, background and PNG state.
    * Why:  tests and diagnostics read state without reaching into the runtime.
    */
   function inspect() {
@@ -155,6 +168,8 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
       animation: model?.currentAnimation ?? null,
       zoom: (model?.layoutConfig.scale ?? 1) * 100,
       rotation: model?.rotation ?? 0,
+      centre: transform.centre(),
+      tool: pointerTools.current(),
       colour: sprite?.kind === "spine" ? sprite.tint : null,
       png: previewTools.inspectPng(),
       spine: previewTools.inspectSpine(),
@@ -181,7 +196,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
       if (!draft.companion) return null;
       const id = `save-${++saveSeq}`;
       const baseHash = await baselineHash(draft, "companion", variantEntry?.companion ?? null);
-      saves.set(id, { draft, field: "companion", character, variant, kind: "spine" });
+      saves.set(id, { draft, field: "companion", character, variant, kind: "spine", onFileSaved: active.onFileSaved });
       return { id, kind: "spine", characterId: character.id, variantId: variant,
         asset: { skel: variantEntry.skel, atlas: variantEntry.atlas,
           ...(variantEntry.companion && { companion: variantEntry.companion }) },
@@ -202,27 +217,30 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
   }
 
   /** In: payload id returned by getSaveData and the resulting file hash (or null if restored absent).
-   * Out: none; updates the draft baseline after a host save or undo.
-   * Why: future saves compare against the bytes this session wrote, not the original source. */
+   * Out: promise of whether the id was known; updates the draft baseline after an in-place save,
+   *   then calls the shown asset's onFileSaved() (PNG and Spine) so the host can clear the sprite's edits.
+   * Why: future saves compare against the bytes this session wrote, and edits now in the source file
+   *   must not stay on the sprite (PNG edits would replay twice). */
   async function markSaved(id, hash) {
     const entry = saves.get(id);
     if (!entry) return false;
     setBaseline(entry.draft, entry.field, hash);
-    if (entry.kind === "png") {
-      if (entry.onFileSaved) await entry.onFileSaved();
-      if (active?.sprite === entry.sprite) {
-        await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
-      }
+    if (entry.onFileSaved) await entry.onFileSaved();
+    if (entry.kind === "png" && active?.sprite === entry.sprite) {
+      await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
     }
     return true;
   }
 
   /** In: hash returned from undo for the active draft; Out: whether it updated a baseline.
-   * Why: undo restores previous bytes and must reset conflict detection to those bytes. */
+   * Why: undo restores previous bytes and must reset conflict detection to those bytes;
+   *   the host's onFileUndone() then puts back the sprite's pre-save edits (B-064).
+   * Side effects: calls the shown asset's onFileUndone() without awaiting it. */
   function setActiveBaseline(hash) {
     if (!active?.draft) return false;
     const field = active.sprite?.kind === "spine" ? "companion" : "png";
     setBaseline(active.draft, field, hash);
+    void active.onFileUndone?.();
     return true;
   }
 

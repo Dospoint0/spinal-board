@@ -121,6 +121,8 @@ const WRITE_TOKEN_BYTES = Buffer.from(WRITE_TOKEN, "utf8");
 const MAX_SAVE_BODY_BYTES = 64 * 1024 * 1024;
 const WRITE_ROUTES = new Set(["/api/save/grants", "/api/save", "/api/save/undo"]);
 const saveService = createAssetSaveService({ contentDir: CONTENT_DIR });
+/** Test runs set this so exports never pop up the host file manager (xdg-open → Thunar etc.). */
+const NO_FILE_MANAGER = process.env.LWPG_NO_FILE_MANAGER === "1";
 
 /**
  * Library files are served under this URL prefix (/library/<path>), so a
@@ -626,7 +628,7 @@ const server = createServer(async (req, res) => {
           );
           return;
         }
-        openInFileManager(target);
+        if (!NO_FILE_MANAGER) openInFileManager(target);
         res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ ok: true }));
       } catch (err) {
         res.writeHead(400, { "Content-Type": "application/json" }).end(

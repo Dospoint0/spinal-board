@@ -53,7 +53,7 @@ export function labelField(text, control) {
  *  Why: introducing a row must not publish an incomplete animation or parts step. */
 export function defaultActionStep(type, { animations, parts }) {
   if (type === "animation" && animations.length) {
-    return { type, name: animations[0], repeat: 1, speed: 1, loop: false };
+    return { type, name: animations[0], repeat: 1, speed: 1 };
   }
   if (type === "parts" && parts.length) return { type, show: [parts[0]], hide: [] };
   if (type === "bubble") return { type };
@@ -112,7 +112,7 @@ export function createActionStepRow(initialStep, names, { onChange, onRemove, on
     }
     type.value = step.type;
     /** In: fields changed by a native control. Out: amended complete step.
-     *  Why: other fields, including the imported animation loop flag, stay intact. */
+     *  Why: the step's other fields stay intact. */
     const update = (patch) => {
       step = { ...step, ...patch };
       onChange(step);
@@ -124,7 +124,7 @@ export function createActionStepRow(initialStep, names, { onChange, onRemove, on
 }
 
 /** In: animation step, animation names, update callback. Out: the three editable fields.
- *  Why: loop is carried through but has no control until playback semantics are decided. */
+ *  Why: a step has name, repeat and speed only; looping belongs to the whole action (B-065). */
 function animationFields(step, names, update) {
   const name = actionSelect("viewerActionAnimation", names, [step.name]);
   const repeat = numberField("viewerActionRepeat", step.repeat, "1", LIMITS.maxRepeat, true, (value) => update({ repeat: value }));
@@ -137,7 +137,7 @@ function animationFields(step, names, update) {
 
 /** In: dataset key, current value, HTML minimum, max, integer flag and commit callback.
  *  Out: number input; invalid edits restore the last accepted value.
- *  Why: companion v1 requires positive finite speed and an integer repeat. */
+ *  Why: companion v2 requires positive finite speed and an integer repeat. */
 function numberField(key, current, min, max, integer, commit) {
   const input = document.createElement("input");
   input.dataset[key] = "";

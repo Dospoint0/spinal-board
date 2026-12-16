@@ -11,7 +11,8 @@
 
 /** In: the viewer factory, resolveTarget(spriteId), getActiveSprite(), saveAdapter, dialog elements.
  * Out: { openConfigurer, isOpen, wireControls }.
- * Why: a single viewer preserves drafts across openings without changing the editor scene. */
+ * Why: a single viewer preserves drafts across openings; edits reach the scene only through
+ *   the per-sprite callbacks resolveTarget puts in the options (B-052). */
 export function createConfigurerDialog({ createAssetConfigurer, resolveTarget, getActiveSprite, saveAdapter = null, elements }) {
   const { dialog, host, closeBtn, openBtn } = elements;
   let viewer = null;

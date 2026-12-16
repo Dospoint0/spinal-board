@@ -13,7 +13,7 @@
  *                                      become status-line text via ./status-text.js)
  *   factories                          sceneSettings, viewZoom, stageInteraction, configurerDialog, guideTools, layers, inspector,
  *                                      libraryPicker, syncEditorToLoadedScene + namedScenes, sprites,
- *                                      exportControls, panelModes, statusStrip, chrome
+ *                                      exportControls, panelModes, statusStrip, shortcutHelp, chrome
  *   wireEvents                         call every sub-module's wiring in listener order
  *   onKeyDown                          global shortcut router (guards and key order)
  *   boot sequence                      build, wire, site controls, guides, panels, perspective, scenes
@@ -49,6 +49,7 @@ import { createGuideTools } from "./guide-tools/guide-tools.js";
 import { createLayers } from "./layers/layers.js";
 import { createPanelModes } from "./panel-modes/panel-modes.js";
 import { createStatusStrip } from "./status-strip/status-strip.js";
+import { createShortcutHelp } from "./shortcut-help/shortcut-help.js";
 import { createInspector } from "./inspector/inspector.js";
 import { createPicker } from "./picker/picker.js";
 import { createScenes } from "./scenes/scenes.js";
@@ -285,11 +286,16 @@ const assetSaving = createAssetSaving({
   browserMode,
   desktopBridge: window.spinalBoard,
   getLocalLibrary: () => localLibrary,
+  // The browser folder library after an in-place write (B-063); LIBRARY is that same object.
+  setLocalLibrary: (library) => { localLibrary = LIBRARY = library; },
 });
 
 const configurerDialog = createConfigurerDialog({
   createAssetConfigurer,
-  resolveTarget: createConfigurerTarget(scene),
+  // A configurer tint (B-052) has no scene event; refresh the inspector if it shows that sprite.
+  resolveTarget: createConfigurerTarget(scene, {
+    onSpriteChanged: (sprite) => { if (sprite.id === scene.activeSpriteId) inspector.syncControlsToActive(); },
+  }),
   getActiveSprite,
   saveAdapter: assetSaving.adapter,
   elements: {
@@ -586,6 +592,12 @@ const statusStrip = createStatusStrip({
   elements: { selected: $("strip-selected"), layer: $("strip-layer"), aspect: $("strip-aspect"), hints: $("strip-hints") },
 });
 
+// Keyboard-shortcut help (./shortcut-help/, B-055): the "?" popover in the bottom strip.
+const shortcutHelpPanel = $("shortcut-help-panel");
+const shortcutHelp = createShortcutHelp({
+  elements: { button: $("shortcut-help-btn"), panel: shortcutHelpPanel, list: $("shortcut-help-list") },
+});
+
 // Editor chrome (./chrome/): layouts and panel tabs, preview, popover
 // closing, the stage refit on resize, status toast and site controls.
 // Last, because it calls into most of the others.
@@ -602,9 +614,16 @@ const chrome = createChrome({
     statusEl,
     previewBtn: $("preview-btn"),
     previewHint: $("preview-hint"),
-    scenesPanel,
     panelToggle: $("panel-toggle"),
     panelOpen: $("panel-open"),
+    popovers: [scenesPanel, shortcutHelpPanel, $("top-bar-more-panel")],
+    topBarOverflow: {
+      bar: $("top-bar"),
+      wrap: $("top-bar-more-wrap"),
+      button: $("top-bar-more-btn"),
+      panel: $("top-bar-more-panel"),
+      list: $("top-bar-more-list"),
+    },
   },
 });
 
@@ -634,6 +653,7 @@ function wireEvents() {
   inspector.wireControls();
   namedScenes.wireControls();
   layers.wireControls();
+  shortcutHelp.wireControls();
   // Settings panel buttons, outside click closes popovers, preview button.
   chrome.wireControls();
   sceneSettings.wireVolumeControl();
@@ -649,12 +669,15 @@ function wireEvents() {
 }
 
 /** Keyboard shortcuts.
- *  - Esc: exit preview, else close the picker.
+ *  (The list shown to users is ./shortcut-help/shortcuts.js; keep both in step.)
+ *  - Esc: exit preview, else close the shortcut help or the top bar's overflow menu
+ *         if open, else close the picker.
  *  - F:   toggle preview (entering preview always leaves edit mode).
  *  - E:   toggle edit mode.
  *  - A:   open the picker in add/remove mode.
  *  - G:   cycle aspect-ratio guides.
  *  - H:   hide all panels (top bar, bottom bar, settings), or show them again.
+ *  - ?:   show or hide the keyboard-shortcut help (B-055).
  *  - Ctrl/Cmd + "+" / "-" / "0": view zoom in / out / Fit (= 100%), handled by
  *         ./view-zoom/ before the typing guard so the browser never page-zooms;
  *         ignored (but still blocked) in preview and while the picker is open.
@@ -674,6 +697,8 @@ function onKeyDown(ev) {
       chrome.setPreview(false);
       return;
     }
+    if (shortcutHelp.close()) return;
+    if (chrome.closeTopBarOverflow()) return;
     libraryPicker.closePicker();
     return;
   }
@@ -726,6 +751,11 @@ function onKeyDown(ev) {
     chrome.toggleAllUiParts();
     return;
   }
+  if (ev.key === "?" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    ev.preventDefault();
+    shortcutHelp.toggle();
+    return;
+  }
   // Stage keys (delete / arrows / plain +/- resize) for the active sprite come last.
   stageInteraction.handleSpriteKey(ev);
 }
@@ -771,6 +801,10 @@ window.__spineViewer = {
   picker,
   get player() {
     return getActivePlayer();
+  },
+  // Tests reach runtime-only SceneController methods (B-052, B-059–B-061) here.
+  get scene() {
+    return scene;
   },
   get players() {
     return [...scene.sprites.values()].map((s) => s.model);

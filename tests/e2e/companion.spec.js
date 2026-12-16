@@ -28,7 +28,7 @@ const OFFLINE = "https://wallpaper.test/";
 
 /** Raw companion as an editor would save it, plus one invalid step and an unknown field. */
 const RAW = {
-  spinal: 1,
+  spinal: 2,
   future: { ignored: true },
   parts: { hidden: ["gun"] },
   defaultAction: { steps: [{ type: "animation", name: "jump" }], endIdle: "idle" },

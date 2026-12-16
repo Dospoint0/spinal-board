@@ -15,8 +15,17 @@
  *   2. the editor's CURRENT SCENE (localStorage "spineViewer.scenes")
  *   3. the legacy saved stage ("spineViewer.stage" + "spineViewer.bg")
  *   4. the first character in the manifest (default)
+ *
+ * Like the exported entry it sets the `window.__lwpg` ready probe
+ * (`exposeReadyProbe`) once the scene is applied, for tests.
+ *
+ * INDEX
+ *   readCurrentScene         the editor's current saved scene, or null
+ *   buildUrlSettings         per-sprite settings from URL params, or null
+ *   applyBackgroundOverride  background from URL params; false if none
+ *   runLive                  pick the scene source (order above) and apply it
  */
-import { createWallpaperScene, attachWallpaperInput } from "./wallpaper-core.js";
+import { createWallpaperScene, attachWallpaperInput, exposeReadyProbe } from "./wallpaper-core.js";
 import { loadLibrary } from "../library/manifest-loader.js";
 import { BUNDLED_CHARACTERS } from "../library/bundled-library.js";
 
@@ -126,3 +135,4 @@ async function runLive() {
 
 await runLive();
 attachWallpaperInput({ canvas: document.getElementById("stage-canvas"), scene });
+exposeReadyProbe(scene);

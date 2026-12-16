@@ -8,14 +8,87 @@ Answered 2026-12-14 (round 2): `.spinal.json` uses inline steps per trigger (Opt
 
 For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md`. Bring local `AGENTS.md`, `DECISIONS.md` and `LIBRARIES.md` separately if needed; never commit them.
 
-### Open for confirmation
-- Phase 3 interaction details (see the Phase 3 entry under Done): backdrop drag rule, auto-match and the lock, rotate-zone size.
-- At 1280 px wide the top bar wraps into two rows (design input needed: the owner-specified top bar is about 1,500 px wide at the current button sizes).
-- Handles when zoomed: read as "keep scaling with zoom; constant on-screen size is a long-term goal" (DECISIONS 2026-12-14). Confirm or swap.
-- B-009 playback: what an animation step's `loop` flag means if later steps or an ending idle are present, and whether repeated clicks restart or leave an ongoing action alone. Finite action authoring and explicit Play do not depend on this answer.
-- Regular-browser local server writes: the guarded writer currently serves Electron (paired with the browser folder-access/ZIP fallback for websites and regular browsers). Should a regular browser opened on the local server also get a separate explicit grant flow, or keep that writer Electron-only?
+### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
+
+### Design input needed: top bar overflow trigger and menu (B-067)
+Data available: the top-bar controls that don't fit, in the owner's order.
+Actions it must support: open/close the menu; use every moved control.
+States to cover: nothing overflowing (no trigger), some controls moved, most controls moved (≈700 px).
+Placeholder in place: yes ("More" button in the existing style, column of moved controls in the Scenes popover style; `src/editor/chrome/top-bar-overflow.js`).
+
+### Answered 2026-12-15 (evening; DECISIONS 2026-12-15 "Loop flag format, …")
+B-009 loop flag: action-level `loop`, format v2, v1 dropped (B-065). Spine reset: pixel-styled "reset" button in the configurer menu (B-066). Top bar: overflow menu now, alternatives in LONG_TERM_GOALS (B-067). B-061 click priority and B-052 swap: keep current, alternatives tabled in LONG_TERM_GOALS. Local-server writer stays Electron-only (browser grant flow after all phases, LONG_TERM_GOALS). B-056 layout: configurer right side with collapsible menus; context-based right edit panel.
 
 All D1–D5 design questions are answered (local `DECISIONS.md`, 2026-12-14). Deferred ideas live in `LONG_TERM_GOALS.md`.
+
+### Asked and answered 2026-12-15 (triage of B-044–B-060)
+Answers are in DECISIONS 2026-12-15. Decided later the same day: B-056 per sprite (A), icons Pixelarticons (A), B-052 'copy beside the source' dropped, looping sets never block clicks. Still open: B-009 where the loop flag lives (owner asked for a fuller explanation).
+
+#### Answered 2026-12-15 (B-066: pixel-styled reset button in the configurer menu): reset a sprite's Spine edits (B-052)
+Data available: the sprite's Spine edits (parts, hitboxes, actions) and the asset's file companion.
+Actions it must support: drop the sprite's edits so it uses the file again (the PNG tools already have a reset).
+States to cover: no edits, edits present, reset refused.
+Placeholder in place: no (no control exists; the code path `onSpineEdits(null)` is ready).
+
+#### Decided (B-057, 2026-12-15: Option A, Pixelarticons): source for the royalty-free type and category icons
+Context: element type marks become icons, and category panels get dot/icon indicators. No icon set exists; the bundled fonts have only a few symbols (Press Start 2P has ♪ ♥ ★ but no image/film/figure shapes).
+| | Option A: Pixelarticons (library) | Option B: bundled-font glyphs only | Option C: owner supplies icons |
+|---|---|---|---|
+| What it is | Copy only the needed SVGs from the MIT `pixelarticons` package (24×24 pixel grid, `currentColor`); no runtime dependency | Use whatever symbols the bundled OFL fonts have | Owner draws or picks files; agents wire them |
+| Quality bar | MIT; ~125k weekly downloads; releases through 2026; handcrafted by Gerrit Halfmann; tiny (a few SVG files) | already shipped | n/a |
+| Effort / tokens now | low | low, but icons won't say image/video/model | low once provided |
+| Ongoing | add `LIBRARIES.md` + CREDITS entry | none | none |
+| Main risk | style may differ from the fonts | glyphs don't fit the meanings | waits on the owner |
+
+#### Decided 2026-12-15 (Option A, v1 dropped; B-065) (B-009): where the "loop the set" flag lives in `.spinal.json`
+Context: the owner said loop applies to the whole set, not to single animations. The v1 format stores `loop` on each step; the player refuses any action with a looping step. Also: a click during a running action does nothing, so a looping set would block clicks on that sprite until something else stops it.
+| | Option A: `loop` on the action, format v2 | Option B: keep v1, add an optional action `loop`; step `loop` becomes invalid | Option C: keep v1; a one-step action's step `loop` means "loop the set"; multi-step looping not offered |
+|---|---|---|---|
+| What it is | Version bump; v1 files are read and their step loops dropped with an issue code | Same file version; old step loops reported and dropped | No format change |
+| Effort | medium | low–medium | low |
+| Reversibility | costly (files in the wild) | costly | easy |
+| Main risk | two versions to read | v1 files mean two things over time | multi-step sets can't loop |
+Plus: can a click interrupt a looping set (otherwise it blocks clicks), or does a looping set only make sense as the ending idle?
+Work continuing meanwhile: click routing for non-looping actions (looping ones keep the old click behaviour, PROVISIONAL). The B-052 and B-059 tables are decided (B: per sprite; A: separate group flag).
+Clarifications: B-044 new scale limit; B-047 picking accuracy; B-049 meaning of "used" and always-on vs switchable; B-053 anything beyond the Firefox answer; B-057 filter semantics; B-058 collapse saved or view-only; B-060 meaning of "a scene" and saved vs editor-only; B-056 what a bubble element can do. Design input: B-045 icon; B-047/B-048/B-050/B-051 preview gestures (pick, box, pan, zoom anchor); B-055 help menu; B-058/B-059 layer-row controls; B-057 toggle. Decisions below, plus B-054 (revisit the repository decision now or later).
+
+#### Decision needed (B-052): where do scene-level Spine asset edits live, and whom do they apply to?
+Context: the owner wants configurer edits (colour, parts, hitboxes, actions) saved in the scene and shown in the wallpaper by default, with saving to the file as an option. Today only PNG edits go into the scene (per sprite); Spine drafts live in memory until a file save.
+Constraints: must work on Firefox (no folder access); exports must carry the data; the `.spinal.json` v1 decoder already validates this exact data.
+
+| | Option A: per asset+variant in the scene | Option B: per sprite in the scene | Option C: asset+variant default with per-sprite overrides |
+|---|---|---|---|
+| What it is | Scene file holds one companion-shaped draft per asset+variant; every sprite of that asset uses it | Each sprite stores its own draft, like PNG `imageEdits` today | Scene holds a per-asset draft; a sprite may override it |
+| How common | Common for engine asset overrides (one override per asset) | Same model the project already uses for PNG edits | Common in engines with prefab/instance overrides |
+| Effort to implement | medium | medium | high |
+| Agent token cost, now | runtime scene format + export + configurer target | same as A, plus per-sprite routing (exists for PNG) | A + B plus merge rules |
+| Agent token cost, ongoing | low | low | medium (merge rules to read) |
+| Maintenance and readability | one copy per asset | duplicates when several sprites share an asset | most rules to keep straight |
+| Reversibility | easy (scene format version) | easy | costly once scenes use overrides |
+| Main risk | can't vary two sprites of one asset | edits made on one sprite don't reach its siblings | complexity; surprising which edit wins |
+
+Also open with it: should PNG edits follow the same rule (they are per sprite today)?
+
+#### Decision needed (B-056): where are speech-bubble settings stored once edited in the configurer?
+Context: bubble settings are per sprite in the scene and edited in the inspector; companion actions can already show a bubble. The note moves editing into the configurer (module `src/viewer/`, which owns asset edits).
+
+| | Option A: per sprite in the scene (as today) | Option B: in the asset (companion / B-052 asset draft) | Option C: asset default, per-sprite override |
+|---|---|---|---|
+| What it is | Configurer edits the opening sprite's bubble settings | Bubble settings belong to the asset; every sprite of it shares them | Asset default plus per-sprite changes |
+| Effort to implement | low–medium | medium (companion format v2 field or B-052 storage) | high |
+| Agent token cost, ongoing | low | low | medium |
+| Reversibility | easy | costly once files carry it (file format) | costly |
+| Main risk | configurer edits differ from other asset edits | format change; all sprites of an asset speak alike | most rules |
+
+#### Decision needed (B-059): how does a whole-layer / whole-category eye or lock combine with element flags?
+
+| | Option A: separate group flag (Photoshop, Figma, Blender collections) | Option B: group button sets every element's flag |
+|---|---|---|
+| What it is | Layer/category has its own flag; an element is hidden if it or its group is; element flags are kept | No stored group flag; pressing it writes every element's flag |
+| Effort to implement | medium (scene format + runtime `applyHidden` check) | low (layers UI only) |
+| Agent token cost, ongoing | low | low |
+| Reversibility | easy | easy |
+| Main risk | scene format addition | turning the group back on loses which elements were individually hidden |
 
 ## Ready
 
@@ -23,18 +96,63 @@ Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-00
 
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
+Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Evening 2026-12-15: B-062, B-065, B-066, B-067, B-068 done; backdrop drag rule and touch-only swipe applied. Next: B-063 PNG refresh (in progress), then B-056 (plan confirmed). Waiting on the owner: remaining confirmations, B-067 trigger/menu design.
+
+### B-069: Voice line, speech bubble and hold stay part of clicks; steps mix animation, voice and bubble
+From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be part of the new workflow as well, I never gave instructions to remove those functionalities."; "for each action trigger, including default (but not idle), the actions can include voices, bubbles, AND animations; and the three types can coexist at one step").
+Type: feature | Status: in-progress | Size: L
+Modules: `src/runtime/` (companion-format, companion-encode, scene clicks/playback), `src/viewer/` (action editor), `scripts/` (export of companion audio)
+Done 2026-12-15: (a) sprite voice + bubble play on every accepted click, also with companion actions (an action bubble step wins); hold only without an action; (b) an empty hitbox falls through to the default action. click-actions spec; full suite 290/290.
+Next: (c) step model per DECISIONS 2026-12-15 "Trigger action step model": step = { animation?, voice?, bubble?, parts? }; next step when its animation ends; content = sprite line (number/next) or own companion content; an action voice/bubble replaces the matching sprite default. Runtime first, then the viewer action editor (after B-056's viewer work).
+Choices to confirm: a click ignored during a finite action plays no voice/bubble either.
+Needs: nothing.
+### B-070: Configurer preview shows the old PNG after an in-place save
+From: found by agent (B-063).
+Type: bug | Status: ready | Size: S
+Modules: `src/viewer/asset-configurer.js` (`markSaved`: call the preview scene's `reloadFileImage`)
+Done when: after an in-place PNG save the configurer preview shows the saved pixels; test in asset-saving spec.
+
+### B-071: A new `.spinal.json` saved into a browser folder is not in the library list
+From: found by agent (B-063).
+Type: bug | Status: ready | Size: S
+Modules: `src/editor/asset-saving/` (rescan keeps the old character list), `src/library/` (association)
+What: sprites use it now (`replaceFileCompanion`), but a later reload of that sprite in the session doesn't find it.
+Done when: after an in-place Spine save that creates the companion, removing and re-adding the sprite uses it.
+
+### B-072: Check videos after a browser-folder rescan
+From: found by agent (B-063).
+Type: bug (unverified) | Status: ready | Size: S
+Modules: `src/editor/asset-saving/`, `src/runtime/asset-source.js`
+What: resetting the asset source revokes every blob URL, including those of playing videos.
+Done when: a looping video from a browser folder keeps playing (and survives a reload) after an in-place save of another asset; test added.
+
+### B-056: Speech bubbles move into the asset configurer and become stage elements
+From TODO: "move speech bubble section into asset configuration. The speech bubbles get treated as elements in wallpaper edit mode."
+Type: feature | Status: ready (plan confirmed 2026-12-15, DECISIONS; starts after B-065 frees src/runtime/ and src/viewer/) | Size: L
+Modules: `src/editor/inspector/bubble-controls.js` → `src/viewer/`, `src/runtime/` (bubble settings, sprites), `src/editor/layers/`, `src/editor/stage/`
+What: bubble settings are per sprite in the scene today and edited in the inspector; companion actions can already show a bubble. Moving the section changes which module owns it and where the settings are stored; bubbles as elements means layer rows and stage selection for them.
+Needs: nothing (DECISIONS 2026-12-15: bubble settings stay per sprite, edited from the configurer opened on that sprite; bubble elements get the element options plus resize, colour, opacity). Depends on: B-057 (overlays panel).
+
 ## In progress
+
 
 ### B-009: Author animation sequences and part toggles
 From TODO: "and configuring animations, along with animation sequences with the ability to set a series of animations with a click, ending at an idle state different to the previous idle state, being able to reverse it, being able to toggle individual elements like bd2 l2d allows, and even being able to customize animations by cutting them, reversing them, etc,. in order to save as a new animation."
-Type: feature | Status: authoring, preview, and companion saving verified; wallpaper click routing awaits playback answer | Size: L
+Type: feature | Status: click routing done 2026-12-15, looping sets done with B-065 (format v2) | Size: L
 Modules: `src/runtime/`, `src/viewer/`, `src/drawing/`, then the B-022 asset writer.
 What: Spine slot defaults, bone-local hitbox shapes and independent default/per-hitbox inline actions. A draft starts from the loaded companion and stays with the exact asset variant until the mount ends. The Play control previews finite steps without editing the owning scene. Author polygons and thick strokes (Alt smoothing); Play, drag-to-reorder, copy/paste and apply-to-all follow D5. Live2D authoring, reversing and trimming are deferred.
 Done when: authored sequences and toggles play on their intended trigger and round-trip with the asset companion; no skeleton rewrite. | Depends on: playback confirmation for loop/retrigger; B-022 is done.
 Checked 2026-12-15: standalone spineboy drawing/renaming, parts default, action edit/play/direct region click, copy/paste, apply-to-all, reorder and independent copies; embedded variant draft retention/isolation without scene writes; delayed companion settlement before editing. Full suite 237/237 including Electron and Pages.
-Placeholders: native forms, hitbox outlines, trigger picker and status wording. Loop playback semantics and repeated-click behavior await owner confirmation; wallpaper click routing and companion/file saving are not wired yet.
+Checked 2026-12-15 (routing): new click-actions spec (hitbox action, default action, second click ignored, endIdle after, no-companion and looping fall back, Edit mode never presses, offline export); full suite 264/264. `pressSprite(sprite, x, y)` now takes the click point from both callers.
+Placeholders: native forms, hitbox outlines, trigger picker and status wording. (PROVISIONAL loop fallback removed in B-065.)
 
 ## Parked
+
+### B-054: Viewer in its own repository?
+From TODO: "the viewer is only standalone in the sense that it can be accessed and used separately. perhaps even having it's own repo."
+Type: refactor | Status: parked | Size: L
+What: DECISIONS 2026-12-14 chose "extra entry in this repo" over separate packages or a separate repository. The note reopens the repository question.
+Needs: nothing; owner 2026-12-15: keep in this repo for now
 
 ### B-043: Server export keeps only the first variant used for each character
 From: found by agent while reviewing B-041.
@@ -62,6 +180,218 @@ Done when: both sections expose the approved controls and states.
 Needs: nothing (D1, D2 answered 2026-12-14; carried out as B-039) | Depends on: B-001.3
 
 ## Done
+
+### B-063: Stage keeps showing the old file after an in-place save
+From: found by agent (B-052 wiring).
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `src/runtime/` (`replaceFileCompanion`; PNG: reload the sprite image), `src/editor/asset-configurer-target.js`
+What: an in-place save clears the sprite's edits because the file now has them, but loaded sprites kept acting on what they loaded before the save. Spine: fixed with `SceneController.replaceFileCompanion` (all loaded sprites of that variant switch to the saved companion). PNG: the sprite replays from the pre-save decoded original, so its edits vanish from the stage until reload; needs a runtime reload of the image from the saved file (cache-busted).
+Done when: after an in-place PNG save the stage shows the saved pixels without a page reload; Spine part already checked in asset-saving spec.
+Needs: nothing.
+Checked 2026-12-15: `SceneController.reloadFileImage(characterId)` (cache-busted reload, each sprite re-applies its own edits); browser folders rescan after in-place save/undo (owner Option C; Option A tabled). asset-saving spec: desktop-writer and browser-folder PNG save + undo with a sibling keeping its own crop (both failed before); full suite 290/290 (4 skipped).
+
+### B-065: `.spinal.json` v2 — loop on the action (set), step loop removed
+From: owner decision 2026-12-15 (B-009 loop flag, Option A; "No need to continue supporting old version").
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/runtime/` (`companion-format.js` decoder/encoder, `scene.js` `_clickAction` and set playback), `src/viewer/` (action editor loop control), `scripts/` if it reads companions, bundled/fixture companions, tests.
+What: format version 2: Action = `{ loop, steps, endIdle }`; Step has no `loop`. v1 files are rejected with an issue code. A looping set repeats all steps and never reaches `endIdle`; clicks on a sprite whose running action is a looping set are not ignored (DECISIONS 2026-12-15). Removes the PROVISIONAL loop fallback in `_clickAction`.
+Done when: companion-format and click-actions specs cover v2 decode/encode, v1 rejection, looping set repeat and click-through; authored loop round-trips through save; full suite passes.
+Needs: nothing.
+Checked 2026-12-15: companion-format (v2 decode/encode, v1 + step loop rejected, round trip), click-actions (loop repeats; click during a loop starts the hitbox action), viewer (Loop checkbox), asset-saving (saved file has action loop); full suite 284/284 (4 skipped). Note: scenes with v1-shaped Spine edits load without them (v1 dropped).
+
+### B-066: Reset a sprite's Spine edits from the configurer
+From: owner design input 2026-12-15 ("just a thematic (pixelized) "reset" button in the asset config (spine viewer) menu").
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/` (Spine configurer controls; path `onSpineEdits(null)`).
+Done when: the button drops the sprite's Spine edits so it uses the file again; covers no edits (disabled), edits present, reset refused; test added.
+Needs: nothing.
+Checked 2026-12-15: asset-configurer spec (disabled, refused, accepted). Button uses the global pixel button style.
+
+### B-067: Top bar overflow menu at narrow widths
+From: owner design input 2026-12-15 ("overflow menu for now").
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/editor/chrome/`, `index.html`/`editor.html`, `style.css`.
+What: when the top bar doesn't fit on one row, buttons that don't fit move into an overflow menu instead of wrapping.
+Done when: at 1280 px the top bar is one row and every control stays reachable; editor-layout spec updated.
+Needs: nothing (exact overflow order/trigger look use existing pixel styles; details reported to the owner).
+Checked 2026-12-15: editor-layout spec (no trigger at 1920; one row at 1280 with Theme, ♪, Credits in the menu and working; Escape/outside/trigger close); disclaimer spec moved to 1920 px. Placeholders: trigger and menu layout (design input above).
+
+### B-062: Test hook for the live wallpaper page
+From: found by agent (B-009).
+Type: improvement | Status: done 2026-12-15 | Size: S
+Modules: `src/wallpaper/wallpaper.js` (`exposeReadyProbe` is only called by the export entry)
+Done when: a test clicks a companion hitbox on `wallpaper.html` and sees the action.
+Needs: nothing.
+
+Checked 2026-12-15: live entry calls `exposeReadyProbe`; new click-actions test clicks a hitbox on `wallpaper.html`; full suite 282/282 (4 skipped).
+
+### B-068: Tests opened file-manager windows (Thunar)
+From: owner, 2026-12-15 ("what is opening all these thunar instances?", "a lot of thunar no such file or dir error pop-ups").
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `scripts/serve.mjs`, `playwright.config.mjs`
+What: every server export calls `/api/export/open` → `xdg-open`; test runs (three in parallel) opened Thunar windows, some for folders the tests had already deleted.
+Done when: test runs never open the file manager. Checked: `LWPG_NO_FILE_MANAGER=1` set by the Playwright config (inherited by Electron specs) skips the open; later full runs launched no `xdg-open`.
+
+### B-064: Undo of an in-place save restores the sprite
+From: found by agent (B-063).
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/asset-configurer.js` (`onFileUndone` host option), `src/editor/asset-configurer-target.js` (`restoreFileEdits`, per-sprite save history)
+Done: after an undone in-place save the sprite gets its pre-save PNG/Spine edits back and loaded sprites of that variant act on the previous file companion again.
+Checked 2026-12-15: asset-saving spec (Spine: edits back, file companion absent again); 38/38 focused specs.
+
+### B-052: Asset edits are saved in the scene and show in the wallpaper by default
+From TODO: "asset edits should save to the scene in the website mode. Currently only the download as zip option exists." / "The asset config being standalone is more about it being able to be used as a standlone app; it should still be deeply integrated with the wallpaper designer." / "any changes to the asset made in the viewer must, by default, reflect in the wallpaper."
+Type: feature | Status: done 2026-12-15 | Size: L
+Modules: `src/runtime/` (scene format, applying companion data), `src/editor/asset-configurer-target.js`, `src/viewer/`, `src/export/` + `scripts/export-package.mjs`
+What: today PNG edits already go into the scene per sprite; Spine drafts (colour, parts, hitboxes, actions) stay in memory until saved to a file (folder access, desktop or ZIP), so they do not show in the wallpaper. The owner wants them in the scene by default, with saving to the file as the option. Storing them in the scene is a data-model change and touches the 2026-12-14 decision "animation authoring saves into model assets".
+Done when: an edit made in the embedded configurer shows on the stage after closing it, survives reload, and is in the exported wallpaper, with no file write.
+Needs: nothing (answered 2026-12-15 (DECISIONS): per sprite, Option B; plus options: edit the source file, download a ZIP (the 'copy beside the source' option was dropped 2026-12-15). Asset duplicates are a long-term goal). In progress 2026-12-15: runtime `spineEdits` sprite setting + viewer `spineEdits`/`onSpineEdits`/`colour`/`onColour`; editor wiring next.
+Done: runtime sprite setting `spineEdits` (companion v1, per sprite and character) replaces the file companion for that sprite's slot defaults, hitboxes and click actions, in the editor and in wallpapers (scene state carries it; exporters unchanged). The embedded configurer seeds from the sprite (`spineEdits`, `colour`) and commits every accepted change (`onSpineEdits`, `onColour` → sprite tint); refusals revert the preview. In-place file saves clear the sprite's Spine edits (tint stays); ZIP and separate-folder saves leave them.
+Checked 2026-12-15: spine-edits (one sprite only, reload, invalid refused, offline export), asset-configurer (edits on the originating sprite only; sibling untouched; stage shows them at once; reload; offline export), asset-saving (in-place save clears, tint kept), viewer contract tests; full suite.
+Open: no Spine reset control (design input above).
+
+### B-057: Category toggle in the layers list
+From TODO: "add a mode toggle in the layers menu, cycles between stuff like (pics/pngs/jpgs/webps/webms/gifs/vids)+(spines/later implementtion live2d)+(speech bubbles/drawings)"
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/editor/layers/` (`element-rows.js` already knows each sprite's kind)
+What: three categories: media (images, GIFs, videos), models (Spine, later Live2D), overlays (speech bubbles, drawings). Stage drawings do not exist yet; bubbles are not elements yet (B-056).
+Needs: nothing (answered 2026-12-15 (DECISIONS): swipeable panels with dots/small icons: All, images/videos, bubbles/drawings, Spine/Live2D; layers span categories; a category shows only its elements by default, can be hidden or shown normally; category lock; type text → royalty-free icons). Icons: Pixelarticons SVGs copied to `assets/icons/` 2026-12-15 (see its README for the meaning of each).
+Done: panels All / Media / Overlays / Models with Pixelarticons indicators (click or horizontal swipe); every panel lists all layers with only its elements; entering a category sets the editor-only "only" view; category eye cycles only → hidden (saved) → normal; category lock (saved); element type text replaced by icons with accessible names.
+Checked 2026-12-15: new layers-panels spec, layers/layers-elements/group-flags specs; full suite.
+Placeholders: indicator look, panel/icon names, eye/lock glyphs and labels, panel strip position, no swipe animation, the style.css block.
+
+### B-058: Collapsible layers
+From TODO: "make layers collapsable, ability to lock/hide whole layers at standaloneability to lock/hide whole categories (as discussed 2 lines above)"
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/editor/layers/layers-list.js`
+What: a layer row can hide/show its element rows; whether collapse state is saved in the scene.
+Needs: nothing (answered 2026-12-15 (DECISIONS): view-only; collapse arrow on the left; saving is a long-term goal)
+Done: ▾ arrow on the left of each layer row collapses its element rows; view-only (saving it is a long-term goal).
+Checked 2026-12-15: layers-panels spec.
+
+### B-059: Lock/hide whole layers and categories
+From TODO: same note as B-058.
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/runtime/scene.js` (flags), `src/editor/layers/`
+What: one eye/lock for a whole layer and for a whole category (B-057).
+Needs: nothing (answered 2026-12-15 (DECISIONS): Option A separate group flags; eye and lock follow element-row conventions)
+Done: runtime layer `hidden`/`locked` and `categoryFlags` (saved, separate from element flags, which come back when the group is turned on); `isSpriteHidden`/`isSpriteLocked` used for drawing, hit-testing, rotation refusal and every editor drag/resize/rotate/key/scale/auto-size check; layer rows get eye and lock.
+Checked 2026-12-15: group-flags spec, editing spec (sprite on a locked layer can't be dragged, nudged or scaled; unlocking restores), layers-panels; full suite.
+
+### B-060: "Only this" view state
+From TODO: "ability to view ONLY from a particular layer, category, or even a scene (a third toggle option after visible/hidden)"
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/editor/layers/`, `src/runtime/` (`applyHidden` drawing)
+What: a third eye state that shows only that layer/category and hides everything else in the editor.
+Needs: nothing (answered 2026-12-15 (DECISIONS): editor-only; for categories this is their default view; the 'scene' part is dropped unless the owner raises it again)
+Done: `setViewOnly({ layerId } | { category })`, editor-only, never saved, cleared on scene load and when its layer is removed; layer eye cycles visible → hidden → only → visible.
+Checked 2026-12-15: group-flags and layers-panels specs.
+
+### B-061: Hitboxes outside the artwork never catch clicks
+From: found by agent (B-009 click routing).
+Type: bug | Status: done 2026-12-15 | Size: S
+Modules: `src/runtime/scene.js` (`spriteAtPoint`, `pressSprite`), callers in `src/editor/stage/` and `src/wallpaper/`
+What: wallpaper/preview clicks first find a sprite through the artwork hit test, so an authored hitbox that sticks out past the visible art never fires (DECISIONS 2026-12-14: hitboxes trigger actions). Editor selection must keep using artwork.
+Done when: a click inside a hitbox but off the artwork plays its action in Preview and in an exported wallpaper; Edit-mode selection is unchanged.
+Needs: nothing.
+Done: `SceneController.spriteForPress(x, y)` (effective-companion hitbox first, else artwork); Preview and wallpaper presses use it; Edit-mode selection keeps `spriteAtPoint`.
+Checked 2026-12-15: spine-edits spec reproduces the miss with `spriteAtPoint` and the hit with `spriteForPress`; full suite.
+
+### B-044: Element scale above 5×
+From TODO: "scale should go beyond 5 under element settings"
+Type: improvement | Status: done 2026-12-15 | Size: S
+Modules: `src/editor/scale-control.js` (`render` max 5), both editor HTML pages (`#scale-range`/`#scale-number` max 5), `src/editor/stage/pointer-editing.js` (resize ratio 0.1–5 per drag), `stage/sprite-layout.js` (frame clamp 5/scale)
+What: raise the manual-scale limit. Perspective auto-sizing keeps its own 2× character cap (`CHAR_SCALE_MAX`).
+Done when: the slider, number field, resize handle and +/- keys all reach the new limit; scenes saved at the new scale reload unchanged.
+Needs: nothing (answered 2026-12-15 (DECISIONS): slider to 10×, number field unlimited)
+Done: slider max 10×, number field unbounded (typed values no longer clamped by the slider); +/- keys and the resize handle lost their 5× caps (keys used to shrink sprites above 5× canvas size). Runtime never clamped on load.
+Checked 2026-12-15: editor-controls (typed 25 and 7 survive reload, handle/keys past 5×); full suite 264/264 (4 skipped).
+
+### B-045: Sound toggle as a music icon
+From TODO: "change sound:on in the top bar to just the music icon"
+Type: design | Status: done 2026-12-15 | Size: S
+Modules: both editor HTML pages (`#sfx-toggle`), `src/editor/chrome/site-chrome.js` (sets "Sound: on/off"), `style.css`
+What: the top-bar button toggles the editor's UI sound effects (not music; there is no music player). It currently shows text. No icon set exists in the project; all buttons are text.
+Needs: nothing (answered 2026-12-15 (DECISIONS): royalty-free pixel-art music symbol, ideally a font glyph, more compact)
+Done: `#sfx-toggle` shows ♪ (U+266A) in Press Start 2P (the body font VT323 lacks it); on/off via existing `aria-pressed` styling; aria-label "Sound effects".
+Checked 2026-12-15: editor-layout spec; full suite.
+
+### B-047: Click the preview to find a part
+From TODO: "in asset config, clicking on the areas of the sprite jumps in the parts list to the part that was clicked on (how hard would this be)" and "The above three apply to the bone selector drop down as well."
+Type: feature | Status: done 2026-12-15 | Size: S–M
+Modules: `src/runtime/spine-player.js` (new named method next to `hitTest`), `src/viewer/` (parts list, bone select)
+What: return the topmost visible slot under a point, using the same attachment outlines as `_pointInSkeleton` (region = its rectangle including transparent margins; meshes are tight); the list scrolls to and highlights that slot, the bone select picks the slot's bone. How hard: small; the outline test already exists. Pixel-exact picking (ignore transparent texture pixels) is extra work: a texture readback per click.
+Done when: clicking spineboy's head scrolls to and marks the head slot; bone select shows its bone.
+Needs: nothing (answered 2026-12-15 (DECISIONS): outline accuracy; pixel-exact is a long-term goal; part-selection tool picks on click). Runtime `slotsAtPoint` done 2026-12-15.
+Done (with B-048–B-051): tools field left of the preview: Draw hitboxes, Select parts, Pan, Interact (default on open/switch). Select parts: click picks the topmost slot (`slotsAtPoint`), scrolls/marks its Parts row, selects its bone (`slotBone`).
+Checked 2026-12-15: viewer.spec (8 new tests incl. mouth slot → head bone), asset-configurer embedded test; full suite.
+
+### B-048: Selection box filters the parts list and bone selector
+From TODO: "w-up from above: selection box implementation, parts list only shows parts under the selection box (even if only partially under)" and "The above three apply to the bone selector drop down as well."
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/runtime/spine-player.js` (slots whose outline overlaps a rectangle), `src/viewer/`
+What: drag a box on the preview; the parts list (and bone select) shows only slots whose outline overlaps the box, partly or fully; clearing the box shows all.
+Done when: a box over spineboy's arm lists only arm-area slots; clearing restores the full list.
+Needs: nothing (answered 2026-12-15 (DECISIONS): part-selection tool drags the box; click elsewhere or Escape clears). Runtime `slotsInRect` done 2026-12-15.
+Done: drag (>4 px) in Select parts draws a box; both lists show only overlapping slots (`slotsInRect`) and their bones; Escape or a click outside clears it (that click also picks).
+Checked 2026-12-15: viewer.spec; full suite.
+
+### B-049: Show only the parts the selected animation uses
+From TODO: "in asset config, show only the parts being used for the selected animation." and "The above three apply to the bone selector drop down as well."
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/runtime/` (animation → slots/bones from timelines), `src/viewer/` (`animation-select.js`, parts list, bone select)
+What: filter both lists to the slots/bones the selected animation touches.
+Done when: choosing spineboy "walk" lists only the parts it uses; choosing another animation updates the lists.
+Needs: nothing (answered 2026-12-15 (DECISIONS): keyed or moved by an animated parent bone; switchable). Runtime `animationParts` done 2026-12-15.
+Done: "only parts used by the selected animation" checkbox (off by default) filters both lists to `slots.moved`/`bones.moved`; follows animation changes; combines with text filter and box.
+Checked 2026-12-15: viewer.spec; full suite.
+
+### B-050: Scroll to zoom the configurer preview
+From TODO: "zoom of asset viewer in the asset config controlled by scrolling."
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/preview-transform.js` (zoom input, 1–10,000 %)
+What: the mouse wheel over the preview changes the zoom input (the editor stage uses Ctrl + wheel; the preview would use the plain wheel).
+Done when: wheel up/down over the preview zooms in/out and the Zoom field follows.
+Needs: nothing (answered 2026-12-15 (DECISIONS): no anchor given; zoom toward the pointer like the editor's Ctrl+wheel stage zoom, B-038).
+Done: plain wheel over the preview zooms toward the pointer in any tool, with the editor's wheel rate; Zoom field follows.
+Checked 2026-12-15: viewer.spec (point under pointer stays fixed); full suite.
+
+### B-051: Drag to pan the zoomed configurer preview
+From TODO: "click and drag to pan after zooming"
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/preview-transform.js`, `src/viewer/asset-configurer.js` (pointer routing with `hitbox-gesture.js`)
+What: drag pans the preview; pan is view-only, reset with zoom on asset switch.
+Done when: after zooming, a drag moves the view; nothing is saved.
+Needs: nothing (answered 2026-12-15 (DECISIONS): a Pan tool in the new tools field).
+Done: Pan tool drags the view; never saved; resets on asset switch/unload.
+Checked 2026-12-15: viewer.spec; full suite.
+
+### B-055: Keyboard shortcut help ("?")
+From TODO: "add a help menu at the top with all the keyboard shortcuts, can be accessed via \"?\""
+Type: feature | Status: done 2026-12-15 | Size: M
+Modules: `src/editor/` (`main.js` `onKeyDown`, `chrome/`), both editor HTML pages
+What: a top-bar help entry plus the "?" key open a list of every shortcut. Current shortcuts: Escape, F (preview), E (edit), A, G, H, P (perspective), Delete/Backspace, arrows, +/-, Ctrl + wheel / Ctrl +/-/0 (zoom), Alt (smoothing while drawing), Ctrl+C/V (action steps), Shift (rotate snap).
+Needs: nothing (answered 2026-12-15 (DECISIONS): popover; button in the bottom bar on the right). Button label/glyph and grouping are PLACEHOLDER.
+Done: new `src/editor/shortcut-help/` (shortcut list as data + popover); "?" button at the right end of the bottom strip; "?" key toggles (ignored while typing, in preview, with the picker open); Escape/outside click close.
+Checked 2026-12-15: shortcut-help spec, editor-layout (strip height unchanged); full suite.
+Placeholders: "?" label, list markup, grouping and wording.
+
+### B-046: Search the configurer's parts list and bone selector
+From TODO: "In the asset config, add ability to search throught he individual parts;" and "The above three apply to the bone selector drop down as well."
+Type: feature | Status: done 2026-12-15 | Size: S
+Modules: `src/viewer/` (`spine-part-controls.js`, `hitbox-controls.js`)
+What: a text filter above the Parts list and one for the Hitboxes bone select; case-insensitive substring match on the slot/bone name. Filtering never changes visibility drafts, and the selected bone stays selected even if the filter hides it.
+Done when: typing in each filter narrows its list; clearing restores it; drafts and the chosen bone are unchanged (viewer.spec).
+Done: `src/viewer/name-filter.js` (shared placeholder search field + matcher); Parts rows hide while filtered (drafts untouched, filter survives refresh); bone options rebuild from matches but always keep the chosen bone selected.
+Checked 2026-12-15: new viewer.spec test (drafts kept, refresh, chosen bone kept and used for a draw, clear restores); viewer.spec 14/14; configurer/companion/saving specs 14/14.
+Placeholders: native search field labelled "Filter" and its position (above the slot list; before the draw form).
+
+### B-053: Overwrite files from the website on Firefox
+From TODO: "ability to override save on file on the website? does firefox not allow it?"
+Type: improvement | Status: done 2026-12-15 (answered; covered by B-052) | Size: S
+Modules: `src/library/browser-save`, `src/viewer/standalone-save.js`, `src/editor/asset-saving/`
+What: correct, Firefox does not allow it. Firefox (position "negative") and Safari (position "oppose") don't implement `showDirectoryPicker`/`showSaveFilePicker`, so a website can't write back to a user's file there; Chromium (Chrome, Edge) can, and the in-place save already uses it there. On Firefox the options are the ZIP download, the desktop app, or B-052 (keep edits in the scene).
+Needs: nothing (owner: keep updated assets in the wallpaper/editor by default = B-052)
 
 ### B-022: Save edited assets (companion file, folders, backups)
 From: owner answers 2026-12-14.

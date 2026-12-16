@@ -9,7 +9,14 @@
  *   copyHero40      copy the hero40 Spine folder into the test output
  *   dropFiles       drop files on the configurer with a synthetic DataTransfer
  *   waitLoaded      wait until the shown asset reports "loaded"
- *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls
+ *   openSpine       open the hero40 Spine files; tool and inspect helpers
+ *   visibleParts / boneOptions   what the Parts list and bone select currently show
+ *   drag            primary-button drag between two page points
+ *   showAsHost      re-show the opened asset with embedded-host options (B-052)
+ *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls,
+ *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes, Select parts
+ *     click/box, Pan, wheel zoom), the animation-parts switch combined with the other filters, and
+ *     the B-052 host contract (spineEdits/onSpineEdits, colour/onColour, onFileSaved after in-place save)
  */
 import { test, expect } from "playwright/test";
 import { mkdir, copyFile, readFile } from "node:fs/promises";
@@ -243,6 +250,83 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("step-type").nth(1).selectOption("bubble");
   await action("drag").nth(1).press("ArrowUp");
   expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
+
+  // B-065: loop belongs to the action (set), stays with its trigger, and a looping Play gives way.
+  await action("loop").check();
+  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: null });
+  expect((await inspection()).draft.hitboxes[0].action.loop).toBe(false);
+  await action("drag").first().click({ button: "right" });
+  await action("apply-all").click();
+  expect((await inspection()).draft.defaultAction.loop).toBe(true);
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: false, endIdle: "idle" });
+  const status = page.locator("[data-viewer-spine-status]");
+  await action("play").click();
+  await expect(status).toHaveText("Playing");
+  await page.waitForTimeout(2000); // longer than one pass of the set: it is still playing
+  await expect(status).toHaveText("Playing");
+  const looping = await outline.boundingBox();
+  await page.mouse.click(looping.x + looping.width / 2, looping.y + looping.height / 2);
+  await expect(status).toHaveText("Played");
+  expect(errors).toEqual([]);
+});
+
+test("Spine Parts and bone filters narrow their lists without changing drafts or the chosen bone", async ({ page }) => {
+  const { errors } = await openViewer(page);
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  const inspection = () => page.evaluate(() => window.__spinalViewer.inspect().spine);
+
+  // Spine Parts: hide one slot, then filter it out of view by another slot's name.
+  const parts = page.locator("[data-viewer-spine-part]");
+  const slots = await parts.evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerSpinePart));
+  const hiddenSlot = slots[0];
+  const query = slots.find((name) => !name.toLowerCase().includes(hiddenSlot.toLowerCase())
+    && !hiddenSlot.toLowerCase().includes(name.toLowerCase()));
+  const matching = slots.filter((name) => name.toLowerCase().includes(query.toLowerCase()));
+  await page.locator(`[data-viewer-spine-part="${hiddenSlot}"]`).uncheck();
+  const partsFilter = page.locator("[data-viewer-spine-parts-filter]");
+  await partsFilter.fill(query.toUpperCase());
+  await expect(page.locator("[data-viewer-spine-part]:visible")).toHaveCount(matching.length);
+  await expect(page.locator(`[data-viewer-spine-part="${hiddenSlot}"]`)).toBeHidden();
+  // A visible toggle refreshes the list with the same slots; the filter and the hidden draft survive.
+  await page.locator(`[data-viewer-spine-part="${query}"]`).uncheck();
+  await expect(partsFilter).toHaveValue(query.toUpperCase());
+  await expect(page.locator("[data-viewer-spine-part]:visible")).toHaveCount(matching.length);
+  expect((await inspection()).draft.parts.hidden).toEqual(expect.arrayContaining([hiddenSlot, query]));
+  await partsFilter.fill("");
+  await expect(page.locator("[data-viewer-spine-part]:visible")).toHaveCount(slots.length);
+  await expect(page.locator(`[data-viewer-spine-part="${hiddenSlot}"]`)).not.toBeChecked();
+
+  // Bones: a filter that excludes the chosen bone keeps it chosen and listed.
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  const options = () => field("bone").locator("option").evaluateAll((nodes) => nodes.map((node) => node.value));
+  const bones = await options();
+  const chosen = bones.at(-1);
+  await field("bone").selectOption(chosen);
+  const boneQuery = bones.find((name) => !chosen.toLowerCase().includes(name.toLowerCase())
+    && !name.toLowerCase().includes(chosen.toLowerCase()));
+  const boneFilter = page.locator("[data-viewer-bone-filter]");
+  await boneFilter.fill(boneQuery.toUpperCase());
+  const narrowed = bones.filter((name) => name === chosen || name.toLowerCase().includes(boneQuery.toLowerCase()));
+  expect(narrowed.length).toBeLessThan(bones.length);
+  await expect.poll(options).toEqual(narrowed);
+  await expect(field("bone")).toHaveValue(chosen);
+  await field("kind").selectOption("rect");
+  await field("draw").click();
+  const stage = await page.locator("[data-viewer-stage] canvas").boundingBox();
+  const x = stage.x + stage.width * 0.36;
+  const y = stage.y + stage.height * 0.36;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 90, y + 110);
+  await page.mouse.up();
+  await expect.poll(async () => (await inspection()).draft?.hitboxes[0]?.bone).toBe(chosen);
+  // Refreshing the form after the draw keeps the filter; clearing it restores every bone.
+  await expect(boneFilter).toHaveValue(boneQuery.toUpperCase());
+  await expect.poll(options).toEqual(narrowed);
+  await boneFilter.fill("");
+  await expect.poll(options).toEqual(bones);
+  await expect(field("bone")).toHaveValue(chosen);
   expect(errors).toEqual([]);
 });
 
@@ -356,4 +440,378 @@ test("background switches between a colour and transparent", async ({ page }) =>
   await transparent.check();
   expect(await page.evaluate(() => window.__spinalViewer.inspect().background.mode)).toBe("transparent");
   await expect(stage).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+});
+
+/** In: page. Out: { errors, canvas (bounding box), tool(id) locator, inspect() }.
+ *  Why: the pointer-tool tests (B-047–B-051) all start from the dropped hero40 Spine files. */
+async function openSpine(page) {
+  const { errors } = await openViewer(page);
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  const canvas = await page.locator("[data-viewer-stage] canvas").boundingBox();
+  const tool = (id) => page.locator(`[data-viewer-pointer-tool="${id}"]`);
+  const inspect = () => page.evaluate(() => window.__spinalViewer.inspect());
+  return { errors, canvas, tool, inspect };
+}
+
+/** In: page. Out: slot names of the visible Parts rows.
+ *  Why: filters only hide rows; the visible set is what the user sees. */
+const visibleParts = (page) => page.locator("[data-viewer-spine-part]").evaluateAll((nodes) =>
+  nodes.filter((node) => !node.closest("li").hidden).map((node) => node.dataset.viewerSpinePart));
+/** In: page. Out: values of the bone select's options. */
+const boneOptions = (page) => page.locator('[data-viewer-hitbox-control="bone"] option').evaluateAll((nodes) => nodes.map((node) => node.value));
+
+/** In: page, two [x, y] page points. Out: none; a primary-button drag between them. */
+async function drag(page, [x1, y1], [x2, y2]) {
+  await page.mouse.move(x1, y1);
+  await page.mouse.down();
+  await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2);
+  await page.mouse.move(x2, y2);
+  await page.mouse.up();
+}
+
+test("pointer tools: Interact is the default and only Interact auditions a drafted region", async ({ page }) => {
+  const { errors, canvas, tool, inspect } = await openSpine(page);
+  const names = await page.locator("[data-viewer-pointer-tool]").evaluateAll((nodes) => nodes.map((node) => node.textContent));
+  expect(names).toEqual(["Draw hitboxes", "Select parts", "Pan", "Interact"]);
+  // A vertical strip (owner 2026-12-15): one button per row, same left edge, top to bottom.
+  const boxes = await page.locator("[data-viewer-pointer-tool]").evaluateAll((nodes) =>
+    nodes.map((node) => { const r = node.getBoundingClientRect(); return { x: r.left, y: r.top, bottom: r.bottom }; }));
+  for (let i = 1; i < boxes.length; i++) {
+    expect(boxes[i].x).toBeCloseTo(boxes[0].x, 0);
+    expect(boxes[i].y).toBeGreaterThanOrEqual(boxes[i - 1].bottom - 1);
+  }
+  expect((await inspect()).tool).toBe("interact");
+  await expect(tool("interact")).toHaveAttribute("aria-pressed", "true");
+  for (const id of ["hitboxes", "select", "pan"]) await expect(tool(id)).toHaveAttribute("aria-pressed", "false");
+
+  const action = (name) => page.locator(`[data-viewer-action-${name}]`);
+  await action("add").click(); // default action: plays on visible artwork
+  await action("animation").selectOption("jump");
+  await action("speed").fill("10");
+  await action("speed").press("Tab");
+  const status = page.locator("[data-viewer-spine-status]");
+  const centre = [canvas.x + canvas.width / 2, canvas.y + canvas.height / 2];
+  await page.mouse.click(...centre);
+  await expect(status).toHaveText("Played");
+  for (const id of ["select", "pan"]) {
+    await tool(id).click();
+    await expect(tool(id)).toHaveAttribute("aria-pressed", "true");
+    await expect(tool("interact")).toHaveAttribute("aria-pressed", "false");
+    await page.evaluate(() => { document.querySelector("[data-viewer-spine-status]").value = ""; });
+    await page.mouse.click(...centre);
+    await page.waitForTimeout(300);
+    await expect(status).toHaveText("");
+  }
+  // Opening an asset again starts in Interact.
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  expect((await inspect()).tool).toBe("interact");
+  expect(errors).toEqual([]);
+});
+
+test("Draw hitboxes tool: the Draw button selects it, choosing it arms the form, and a shape returns to the previous tool", async ({ page }) => {
+  const { errors, canvas, tool, inspect } = await openSpine(page);
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  await field("kind").selectOption("rect");
+  await field("name").fill("Tool region");
+  await tool("select").click();
+  await tool("hitboxes").click(); // arms drawing with the form's bone, shape and name
+  await expect(field("cancel")).toBeEnabled();
+  const x = canvas.x + canvas.width * 0.4;
+  const y = canvas.y + canvas.height * 0.4;
+  await drag(page, [x, y], [x + 60, y + 80]);
+  await expect.poll(async () => (await inspect()).spine.draft?.hitboxes.length).toBe(1);
+  expect((await inspect()).spine.draft.hitboxes[0]).toMatchObject({ name: "Tool region", bone: await field("bone").inputValue() });
+  expect((await inspect()).tool).toBe("select");
+  await expect(field("name")).toHaveValue("Tool region"); // the form keeps its values
+
+  await field("draw").click(); // the existing button selects the tool
+  expect((await inspect()).tool).toBe("hitboxes");
+  await field("cancel").click();
+  expect((await inspect()).tool).toBe("select");
+  await tool("hitboxes").click();
+  await tool("pan").click(); // leaving the tool cancels the armed drawing
+  await expect(field("cancel")).toBeDisabled();
+  await drag(page, [x, y], [x + 60, y + 80]);
+  expect((await inspect()).spine.draft.hitboxes.length).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("Select parts: a click marks and scrolls to the topmost part and chooses its bone", async ({ page }) => {
+  const { errors, canvas, tool } = await openSpine(page);
+  await page.locator("[data-viewer-tools]").evaluate((node) => { node.style.maxHeight = "200px"; });
+  const marked = page.locator('[data-viewer-spine-parts] li[aria-current="true"]');
+  await expect(marked).toHaveCount(0);
+  // Interact does not pick.
+  await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+  await expect(marked).toHaveCount(0);
+  await tool("select").click();
+  const bones = await boneOptions(page);
+  const points = [[0.5, 0.45], [0.5, 0.7], [0.5, 0.3]];
+  const picked = [];
+  for (const [fx, fy] of points) {
+    await page.mouse.click(canvas.x + canvas.width * fx, canvas.y + canvas.height * fy);
+    await expect(marked).toHaveCount(1);
+    await expect(marked).toBeInViewport();
+    const slot = await marked.locator("[data-viewer-spine-part]").getAttribute("data-viewer-spine-part");
+    picked.push([slot, await page.locator('[data-viewer-hitbox-control="bone"]').inputValue()]);
+  }
+  expect(new Set(picked.map(([slot]) => slot)).size).toBeGreaterThan(1);
+  // spineboy's "mouth" slot sits on the "head" bone: the bone comes from the slot, not its name.
+  expect(picked).toContainEqual(["mouth", "head"]);
+  for (const [, bone] of picked) expect(bones).toContain(bone);
+  // A click on empty stage picks nothing and keeps the mark.
+  await page.mouse.click(canvas.x + 5, canvas.y + 5);
+  await expect(marked).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test("Select parts: a box narrows the Parts list and the bone select; Escape and a click elsewhere clear it", async ({ page }) => {
+  const { errors, canvas, tool } = await openSpine(page);
+  const allParts = await visibleParts(page);
+  const allBones = await boneOptions(page);
+  const chosen = await page.locator('[data-viewer-hitbox-control="bone"]').inputValue();
+  await tool("select").click();
+  const box = page.locator("[data-viewer-part-box]");
+  await expect(box).toBeHidden();
+  const cx = canvas.x + canvas.width / 2;
+  const cy = canvas.y + canvas.height / 2;
+  await drag(page, [cx - 15, cy - 15], [cx + 15, cy + 15]);
+  await expect(box).toBeVisible();
+  const boxed = await visibleParts(page);
+  expect(boxed.length).toBeGreaterThan(0);
+  expect(boxed.length).toBeLessThan(allParts.length);
+  const boxedBones = await boneOptions(page);
+  expect(boxedBones.length).toBeLessThan(allBones.length);
+  expect(boxedBones).toContain(chosen); // the chosen bone stays listed and chosen
+  await expect(page.locator('[data-viewer-hitbox-control="bone"]')).toHaveValue(chosen);
+
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
+  expect(await visibleParts(page)).toEqual(allParts);
+  expect(await boneOptions(page)).toEqual(allBones);
+
+  await drag(page, [cx - 15, cy - 15], [cx + 15, cy + 15]);
+  expect(await visibleParts(page)).toEqual(boxed);
+  await page.mouse.click(cx, cy); // inside the box: picks, keeps the box
+  await expect(box).toBeVisible();
+  await page.mouse.click(canvas.x + 5, canvas.y + 5); // elsewhere: clears
+  await expect(box).toBeHidden();
+  expect(await visibleParts(page)).toEqual(allParts);
+  expect(errors).toEqual([]);
+});
+
+test("Pan drags the preview without saving and resets on asset switch", async ({ page }) => {
+  const { errors, canvas, tool, inspect } = await openSpine(page);
+  const storage = await page.evaluate(() => JSON.stringify(localStorage));
+  const start = (await inspect()).centre;
+  const cx = canvas.x + canvas.width / 2;
+  const cy = canvas.y + canvas.height / 2;
+  await drag(page, [cx, cy], [cx + 60, cy + 40]); // Interact: no pan
+  expect((await inspect()).centre).toEqual(start);
+  await tool("pan").click();
+  await drag(page, [cx, cy], [cx + 60, cy + 40]);
+  const moved = (await inspect()).centre;
+  expect(moved.x - start.x).toBeCloseTo(60 / canvas.width, 3);
+  expect(moved.y - start.y).toBeCloseTo(40 / canvas.height, 3);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).toBe(storage);
+  await dropFiles(page, ["hero40_00.skel", "hero40_00.atlas", "spineboy.png"].map((name) => ({ name, path: resolve(HERO40, name), type: "" })));
+  await waitLoaded(page, "spine");
+  await expect.poll(async () => (await inspect()).centre.x).toBeCloseTo(start.x, 5);
+  expect((await inspect()).centre.y).toBeCloseTo(start.y, 5);
+  expect(errors).toEqual([]);
+});
+
+test("the wheel zooms toward the pointer with any tool and the Zoom field follows", async ({ page }) => {
+  const { errors, canvas, tool, inspect } = await openSpine(page);
+  const zoom = page.locator("[data-viewer-zoom]");
+  const px = canvas.x + canvas.width * 0.45;
+  const py = canvas.y + canvas.height * 0.4;
+  await tool("select").click();
+  await page.mouse.click(px, py);
+  const marked = page.locator('[data-viewer-spine-parts] li[aria-current="true"] [data-viewer-spine-part]');
+  const before = await marked.getAttribute("data-viewer-spine-part");
+  const start = await inspect();
+  await page.mouse.move(px, py);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(async () => (await inspect()).zoom).toBeGreaterThan(120);
+  const after = await inspect();
+  expect(Number(await zoom.inputValue())).toBeCloseTo(after.zoom, 1);
+  // The model point under the pointer stays put: centre moves away from it by the zoom ratio.
+  const ratio = after.zoom / start.zoom;
+  const sx = px - canvas.x;
+  const sy = py - canvas.y;
+  expect(after.centre.x * canvas.width).toBeCloseTo(sx + (start.centre.x * canvas.width - sx) * ratio, 0);
+  expect(after.centre.y * canvas.height).toBeCloseTo(sy + (start.centre.y * canvas.height - sy) * ratio, 0);
+  await page.mouse.click(px, py);
+  await expect(marked).toHaveAttribute("data-viewer-spine-part", before);
+  // Zoom out with another tool; the field still follows.
+  await tool("pan").click();
+  await page.mouse.move(px, py);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(async () => (await inspect()).zoom).toBeLessThan(after.zoom);
+  expect(Number(await zoom.inputValue())).toBeCloseTo((await inspect()).zoom, 1);
+  expect(errors).toEqual([]);
+});
+
+test("the animation-parts switch narrows both lists, follows the animation and combines with the other filters", async ({ page }) => {
+  const { errors, canvas, tool, inspect } = await openSpine(page);
+  const allParts = await visibleParts(page);
+  const allBones = await boneOptions(page);
+  const used = page.locator("[data-viewer-animation-parts]");
+  await expect(used).not.toBeChecked();
+  const select = page.locator("[data-viewer-animation]");
+  const { animations } = await inspect();
+  await used.check();
+  const counts = {};
+  for (const name of animations) {
+    await select.selectOption(name);
+    counts[name] = { parts: await visibleParts(page), bones: await boneOptions(page) };
+  }
+  const narrow = animations.find((name) => counts[name].parts.length < allParts.length);
+  expect(narrow).toBeTruthy();
+  expect(new Set(animations.map((name) => counts[name].parts.length)).size).toBeGreaterThan(1);
+  await select.selectOption(narrow);
+  expect(await visibleParts(page)).toEqual(counts[narrow].parts);
+  expect(counts[narrow].bones.length).toBeLessThanOrEqual(allBones.length);
+
+  // Text filter ∩ animation.
+  const query = allParts.find((slot) => counts[narrow].parts.includes(slot)).slice(0, 3);
+  await page.locator("[data-viewer-spine-parts-filter]").fill(query);
+  const textOnly = allParts.filter((slot) => slot.toLowerCase().includes(query.toLowerCase()));
+  expect(await visibleParts(page)).toEqual(counts[narrow].parts.filter((slot) => textOnly.includes(slot)));
+  await page.locator("[data-viewer-spine-parts-filter]").fill("");
+
+  // Box ∩ animation.
+  await used.uncheck();
+  expect(await visibleParts(page)).toEqual(allParts);
+  await tool("select").click();
+  const cx = canvas.x + canvas.width / 2;
+  const cy = canvas.y + canvas.height / 2;
+  await drag(page, [cx - 40, cy - 60], [cx + 40, cy + 60]);
+  const boxed = await visibleParts(page);
+  await used.check();
+  expect(await visibleParts(page)).toEqual(boxed.filter((slot) => counts[narrow].parts.includes(slot)));
+  await page.keyboard.press("Escape");
+  expect(await visibleParts(page)).toEqual(counts[narrow].parts);
+  await used.uncheck();
+  expect(await visibleParts(page)).toEqual(allParts);
+  expect(await boneOptions(page)).toEqual(allBones);
+  expect(errors).toEqual([]);
+});
+
+/** In: page, showCharacter options built in the page by `build` (a function source returning them).
+ *  Out: none; re-shows the opened asset like an embedded host and waits for it to load.
+ *  Why: B-052 host options carry callbacks, so they are created inside the page. */
+async function showAsHost(page, build) {
+  await page.evaluate(`window.__spinalViewer.showOpened((${build.toString()})())`);
+  await waitLoaded(page, "spine");
+}
+
+test("B-052 host contract: spineEdits seed the draft and onSpineEdits gets each validated change", async ({ page }) => {
+  const { errors, canvas, inspect } = await openSpine(page);
+  const slots = await page.locator("[data-viewer-spine-part]").evaluateAll((nodes) => nodes.map((node) => node.dataset.viewerSpinePart));
+  const [seeded, toggled] = slots;
+  await page.evaluate((hidden) => { window.__seed = { spinal: 2, parts: { hidden: [hidden] }, hitboxes: [] }; }, seeded);
+  await showAsHost(page, () => ({
+    spineEdits: window.__seed,
+    onSpineEdits: async (companion) => { (window.__calls ??= []).push(JSON.parse(JSON.stringify(companion))); return true; },
+  }));
+  // Seeding: the sprite's edits show at once; opening is not a change.
+  expect((await inspect()).spine.draft.parts.hidden).toEqual([seeded]);
+  await expect(page.locator(`[data-viewer-spine-part="${seeded}"]`)).not.toBeChecked();
+  expect(await page.evaluate(() => window.__calls ?? [])).toEqual([]);
+  const last = () => page.evaluate(() => window.__calls.at(-1));
+  const count = () => page.evaluate(() => window.__calls?.length ?? 0);
+
+  // Parts.
+  await page.locator(`[data-viewer-spine-part="${toggled}"]`).uncheck();
+  await expect.poll(count).toBe(1);
+  expect(await last()).toEqual((await inspect()).spine.draft);
+  expect((await last()).parts.hidden).toEqual([seeded, toggled]);
+
+  // Hitboxes.
+  const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
+  await field("kind").selectOption("rect");
+  await field("name").fill("Host region");
+  await field("draw").click();
+  const x = canvas.x + canvas.width * 0.4;
+  const y = canvas.y + canvas.height * 0.4;
+  await drag(page, [x, y], [x + 60, y + 80]);
+  await expect.poll(count).toBe(2);
+  expect((await last()).hitboxes).toMatchObject([{ name: "Host region", shape: { type: "polygon" } }]);
+
+  // Actions (the new hitbox is the selected trigger).
+  const action = (name) => page.locator(`[data-viewer-action-${name}]`);
+  await action("add").click();
+  await action("animation").selectOption("jump");
+  await expect.poll(async () => (await last()).hitboxes[0].action.steps.map(({ name }) => name)).toEqual(["jump"]);
+  expect(await last()).toEqual((await inspect()).spine.draft);
+
+  // A host that refuses keeps the sprite's edits: the preview draft is restored.
+  const kept = await last();
+  await page.evaluate((companion) => { window.__seed = companion; window.__calls = []; }, kept);
+  await showAsHost(page, () => ({ spineEdits: window.__seed,
+    onSpineEdits: async (companion) => { window.__calls.push(companion); return false; } }));
+  await page.locator(`[data-viewer-spine-part="${seeded}"]`).click(); // the refused change is reverted at once
+  await expect(page.locator("[data-viewer-spine-status]")).toHaveText("Edit not applied");
+  expect(await count()).toBe(1);
+  expect((await inspect()).spine.draft).toEqual(kept);
+  await expect(page.locator(`[data-viewer-spine-part="${seeded}"]`)).not.toBeChecked();
+
+  // The sprite's value is the truth on open: no spineEdits means the file companion, despite the retained draft.
+  await showAsHost(page, () => ({ onSpineEdits: async () => true }));
+  expect((await inspect()).spine.draft).toBeNull();
+  // Standalone (no host options) keeps today's retention and never calls a host.
+  await page.evaluate(() => { window.__calls = []; });
+  await showAsHost(page, () => ({ spineEdits: window.__seed }));
+  await showAsHost(page, () => ({}));
+  expect((await inspect()).spine.draft).toEqual(kept);
+  await page.locator(`[data-viewer-spine-part="${toggled}"]`).check();
+  expect((await inspect()).spine.draft.parts.hidden).toEqual([seeded]);
+  expect(await count()).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test("B-052 host contract: colour seeds the tint and onColour is called once per settled change", async ({ page }) => {
+  const { errors, inspect } = await openSpine(page);
+  await showAsHost(page, () => ({ colour: "#FF0000",
+    onColour: async (hex) => { (window.__colours ??= []).push(hex); return hex !== "#0000ff"; } }));
+  const input = page.locator("[data-viewer-colour]");
+  await expect(input).toHaveValue("#ff0000");
+  expect((await inspect()).colour).toBe("#ff0000");
+  await input.fill("#00ff00");
+  await expect.poll(() => page.evaluate(() => window.__colours)).toEqual(["#00ff00"]);
+  expect((await inspect()).colour).toBe("#00ff00");
+  // Refused by the host: the preview returns to the last kept tint.
+  await input.fill("#0000ff");
+  await expect(input).toHaveValue("#00ff00");
+  expect((await inspect()).colour).toBe("#00ff00");
+  // A null seed means untinted, whatever the retained draft held.
+  await showAsHost(page, () => ({ colour: null, onColour: async () => true }));
+  await expect(input).toHaveValue("#ffffff");
+  // Standalone (no host options): the retained draft is used and nothing is called.
+  await showAsHost(page, () => ({ colour: "#123456" }));
+  await showAsHost(page, () => ({}));
+  await expect(input).toHaveValue("#123456");
+  await input.fill("#654321");
+  expect(await page.evaluate(() => window.__colours.length)).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test("B-052 host contract: an in-place Spine save calls onFileSaved so the host can clear the sprite's edits", async ({ page }) => {
+  const { errors } = await openSpine(page);
+  await showAsHost(page, () => ({ onSpineEdits: async () => true, onFileSaved: async () => { window.__fileSaved = (window.__fileSaved ?? 0) + 1; } }));
+  await page.locator("[data-viewer-spine-part]").first().uncheck();
+  const payload = await page.evaluate(async () => {
+    const data = await window.__spinalViewer.getSaveData();
+    return { id: data.id, kind: data.kind, hidden: data.companion.parts.hidden };
+  });
+  expect(payload).toMatchObject({ kind: "spine", hidden: [expect.any(String)] });
+  expect(await page.evaluate((id) => window.__spinalViewer.markSaved(id, "hash"), payload.id)).toBe(true);
+  expect(await page.evaluate(() => window.__fileSaved)).toBe(1);
+  // The saved draft stays in the preview (it now matches the file) and can be saved again.
+  expect(await page.evaluate(async () => !!(await window.__spinalViewer.getSaveData()))).toBe(true);
+  expect(errors).toEqual([]);
 });
