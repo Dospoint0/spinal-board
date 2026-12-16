@@ -13,7 +13,8 @@
  * Controller state used here (initialised in the SceneController constructor):
  * `bubbles` (BubbleLayer, created on first use), `bubbleEditId`, `bubblesPinned`,
  * `bubbleFontBase`; per sprite `bubble`, `bubbleIndex`. Controller methods used:
- * `_spriteRect`, `spriteDrawOrder`, `isSpriteHidden`, `persistStage`, `emit`.
+ * `_spriteRect`, `spriteDrawOrder`, `persistStage`, `emit`; fields `applyHidden`, `layers`,
+ * `categoryFlags`, `_viewOnly` (bubble group flags, B-089, resolved by group-flags.js).
  *
  * INDEX
  *   installSceneBubbles     copy the methods below onto SceneController.prototype
@@ -28,6 +29,7 @@
  */
 import { normaliseBubble, withKeptBubbleFields, bubbleColour, bubbleOpacity, bubbleScale } from "./bubble-config.js";
 import { BubbleLayer } from "./speech-bubble.js";
+import { effectiveBubbleHidden, effectiveBubbleLocked } from "./group-flags.js";
 
 /**
  * In:   target class (SceneController).
@@ -271,8 +273,8 @@ class SceneBubbleMethods {
    * In:   none.
    * Out:  [{ spriteId, layer, hidden, locked, visible, colour, opacity, scale, place }], one per
    *       sprite with a bubble that has lines, bottom→top in draw order. `hidden`/`locked` are
-   *       the bubble's own flags; `visible` = it may show (own eye and the sprite's effective
-   *       hidden state, with applyHidden); colour null = theme fill; place is a copy or null.
+   *       the bubble's own flags; `visible` = it may show (`_bubbleShowable`: own eye, Overlays
+   *       eye/only, the sprite's own groups, with applyHidden); colour null = theme fill; place is a copy or null.
    * Why:  B-056 bubble elements (layer rows, selection); subscribe to `bubbleElementsChanged`,
    *       and to `elementFlagsChanged` for `visible` changes caused by sprite/group flags.
    */
@@ -300,7 +302,7 @@ class SceneBubbleMethods {
   /**
    * In:   stage point (canvas-relative CSS px, like spriteAtPoint).
    * Out:  id of the topmost shown bubble whose body box holds the point, or null; hidden and
-   *       locked bubbles are skipped. Only bubbles on screen count (pin them in Edit mode).
+   *       locked bubbles (own or Overlays lock, B-089) are skipped. Only bubbles on screen count.
    * Why:  B-056 editor selection of bubble elements. "Topmost" follows the sprites' draw order.
    */
   bubbleAtPoint(x, y) {
@@ -308,7 +310,7 @@ class SceneBubbleMethods {
     const order = this.spriteDrawOrder();
     for (let i = order.length - 1; i >= 0; i--) {
       const sprite = this.sprites.get(order[i]);
-      if (!sprite?.bubble || sprite.bubble.locked || !this._bubbleShowable(sprite)) continue;
+      if (!this._bubbleMovable(sprite) || !this._bubbleShowable(sprite)) continue;
       const box = this.bubbles.boxOf(sprite.id);
       if (box && Math.abs(x - box.x) <= box.hx && Math.abs(y - box.y) <= box.hy) return sprite.id;
     }
@@ -359,19 +361,22 @@ class SceneBubbleMethods {
     else for (const id of this.bubbles?.persistentKeys ?? []) this.bubbles.hide(id, { immediate: true });
   }
 
-  /** In: sprite (or undefined). Out: true if it has a bubble whose own lock is off.
-   * Why: the one rule for every write of `bubble.place` (setBubblePlace and the
-   *   "Position on stage" drag): a locked bubble never moves (B-056). */
+  /** In: sprite (or undefined). Out: true if it has a bubble and neither its own lock nor the
+   *   Overlays category lock is on (B-089).
+   * Why: the one rule for picking (bubbleAtPoint) and every write of `bubble.place`
+   *   (setBubblePlace and the "Position on stage" drag): a locked bubble never moves (B-056). */
   _bubbleMovable(sprite) {
-    return !!sprite?.bubble && !sprite.bubble.locked;
+    return !!sprite?.bubble && !effectiveBubbleLocked(sprite, this.categoryFlags);
   }
 
-  /** In: sprite. Out: true if its bubble may show: it has one and, with applyHidden, neither
-   *   the bubble's eye nor the sprite's effective hidden state hides it.
+  /** In: sprite. Out: true if its bubble may show: it has one and, with applyHidden,
+   *   `effectiveBubbleHidden` does not hide it (own eye, Overlays eye and view-only, the
+   *   sprite's own eye / layer / category; B-089).
    * Why: one visibility rule for clicks, pinning, the element list and hit tests (B-056). */
   _bubbleShowable(sprite) {
     if (!sprite?.bubble) return false;
-    return !this.applyHidden || (!sprite.bubble.hidden && !this.isSpriteHidden(sprite));
+    if (!this.applyHidden) return true;
+    return !effectiveBubbleHidden(sprite, this.layers.find((l) => l.id === sprite.layer), this.categoryFlags, this._viewOnly);
   }
 
   /** In: sprite. Out: none.

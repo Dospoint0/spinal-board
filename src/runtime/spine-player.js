@@ -19,17 +19,19 @@
  *     effectiveCompanion / setCompanionOverride / _applyCompanionParts
  *     replaceFileCompanion   swap in the companion just saved to the file (B-063)
  *                  scene per-sprite edits (B-052) replacing the file companion; its default mask
+ *     bounds / crop / setSpineDraftCrop / clearSpineDraftCrop / _applyCrop / _updateCropQuad
+ *                  B-078 crop: cropped bounds, effective crop, draft preview, clip-space quad
  *     partNames / setHiddenParts / hidden   part list, hidden parts, hidden model
  *     setSpineDraftParts / _applySpineActionParts / _resolveHiddenSlots   asset masks and scene union
  *     playSpineAction / spineActionActive / stopSpineAction   action playback, finite or looping set (preview and clicks)
  *     update / _applySpinePose / setAnimation / togglePause / restart / setLoop / setSpeed   playback controls
  *     startClickAnimation / stopClickAnimation   legacy hold-to-play controls
- *     layout / layoutPinned / _placeCamera   place the body on screen
+ *     layout / layoutPinned / _placeCamera / _orient   place the body on screen (fit a frame)
  *     rotation / setRotation / setMirror   orient the model around its own centre
  *     modelRect / worldToScreen / screenToWorld   fit geometry and point transforms
  *     boneStageTransform / boneScreenOffset   current bone affine / offset from setup pose
- *     companionHitboxAt / spineActionAtPoint   hitbox at a stage point / its action, then the artwork default
- *     hitTest / _pointInSkeleton   tight test of a stage / world point against visible artwork
+ *     companionHitboxAt / spineActionAtPoint   hitbox at a stage point / its action, then the artwork default (click or hold trigger)
+ *     hitTest / _pointInSkeleton   tight test of a stage / world point against visible artwork (inside the crop)
  *     slotsAtPoint / slotsInRect   visible slot names at a stage point / overlapping a stage rect, top first
  *     slotBone     name of the bone a slot is attached to
  *     animationParts   bones and slots an animation keys and moves (see animation-parts.js)
@@ -44,6 +46,7 @@
  *     setBackdrop / setModelBlendMode / setModelHaze   opt-in compositor inputs
  *     _prepareBlend / _releaseBlend     switch and manage the blended stage pass
  *     _drawShadow   contact shadow under a model's feet, before the model (B-035)
+ *     _drawModel    draw one model, inside its crop mask when cropped (B-078)
  *     renderOnce / canvasPixels / pixelSignature   one frame and pixel stats (tests, screenshots)
  *
  *  - SpineModel    — one loaded skeleton with playback state. No canvas, no
@@ -85,6 +88,7 @@ import { spriteTurn, orientCamera, rotateStagePoint } from "./model-orientation.
 import { BlendCompositor } from "./blend-compositor.js";
 import { StageBackdrop } from "./stage-backdrop.js";
 import { ContactShadow, shadowEllipse } from "./contact-shadow.js";
+import { CropMask, croppedBounds, cropContains, clipToCrop } from "./model-crop.js";
 import { pointInPolygon, polygonsOverlap } from "./outline-geometry.js";
 import { timelineParts } from "./animation-parts.js";
 
@@ -193,8 +197,14 @@ export class SpineModel {
     this.stateData = null;
     /** OrthoCamera from this.runtime, created on load. */
     this.camera = null;
-    /** World-space bounds of the model (setup pose). */
-    this.bounds = { x: 0, y: 0, w: 0, h: 0 };
+    /** World-space bounds of the model (setup pose); `bounds` is these limited to the crop. */
+    this.setupBounds = { x: 0, y: 0, w: 0, h: 0 };
+    /** B-078 crop: undefined = no draft (use the effective companion), null / rect = draft. */
+    this._draftCrop = undefined;
+    this._crop = null; // effective crop rectangle (skeleton units) or null
+    this._cropBounds = null; // setupBounds limited to the crop, or null without a crop
+    /** Crop corners in clip space (Float32Array(8)) for the stage's CropMask, or null. */
+    this.cropQuad = null;
 
     this.animationNames = [];
     this.currentAnimation = null;
@@ -293,6 +303,7 @@ export class SpineModel {
   setCompanionOverride(companion) {
     this._companionOverride = companion ?? null;
     if (!this._hasSpineDraftParts) this._applyCompanionParts();
+    this._applyCrop();
   }
 
   /**
@@ -305,6 +316,7 @@ export class SpineModel {
     if (this.kind !== "spine" || !this.skeleton) return;
     this._companion = companion ?? null;
     if (!this._hasSpineDraftParts) this._applyCompanionParts();
+    this._applyCrop();
   }
 
   /** In: none. Out: none; asset-hidden parts := the effective companion's default mask.
@@ -312,6 +324,82 @@ export class SpineModel {
   _applyCompanionParts() {
     this._assetHiddenParts = new Set(this.effectiveCompanion?.parts.hidden ?? []);
     this._resolveHiddenSlots();
+  }
+
+  /**
+   * In:   none.
+   * Out:  world-space bounds used for fitting, `modelRect` and the camera pivot: the setup-pose
+   *       bounds limited to the crop (B-078, see `croppedBounds`), else the setup-pose bounds.
+   * Why:  a cropped model is sized, centred and selected by what it can draw.
+   */
+  get bounds() {
+    return this._cropBounds ?? this.setupBounds;
+  }
+
+  /** In: none. Out: the crop in effect ({ x, y, width, height }, skeleton units) or null.
+   * Why: B-078 read access for the configurer and tests: the draft crop while one is
+   *   installed, else the effective companion's crop. */
+  get crop() {
+    return this._crop;
+  }
+
+  /**
+   * In:   crop draft: { x, y, width, height } (already validated, see scene.setSpineDraftCrop)
+   *       or null to preview the model without a crop.
+   * Out:  true when installed on a loaded Spine model.
+   * Why:  B-078 crop authoring previews a crop like setSpineDraftParts: no scene or file
+   *       writes; the draft wins over the companion until `clearSpineDraftCrop` or the next load.
+   */
+  setSpineDraftCrop(crop) {
+    if (this.kind !== "spine" || !this.skeleton) return false;
+    this._draftCrop = crop ? { x: crop.x, y: crop.y, width: crop.width, height: crop.height } : null;
+    this._applyCrop();
+    return true;
+  }
+
+  /** In: none. Out: true when a draft crop was dropped.
+   * Why: leaving crop authoring goes back to the effective companion's crop. */
+  clearSpineDraftCrop() {
+    if (this._draftCrop === undefined) return false;
+    this._draftCrop = undefined;
+    this._applyCrop();
+    return true;
+  }
+
+  /**
+   * In:   none (draft crop, effective companion, setup bounds).
+   * Out:  none; sets the effective crop, the cropped bounds, and re-fits a laid-out model.
+   * Why:  one place resolves the crop whenever the companion, a draft or the skeleton changes.
+   *       The sprite keeps its frame (layout x/y, fw/fh): the cropped area is fitted into it,
+   *       as the next layout pass would do.
+   */
+  _applyCrop() {
+    const spine = this.kind === "spine" && !!this.skeleton;
+    const crop = !spine ? null : this._draftCrop !== undefined ? this._draftCrop : this.effectiveCompanion?.crop ?? null;
+    this._crop = crop;
+    this._cropBounds = crop ? croppedBounds(this.setupBounds, crop) : null;
+    const placed = this._placement;
+    if (placed?.frameW) this._placeCamera(placed.width, placed.height, placed.x, placed.y, placed.frameW, placed.frameH);
+    else this.cropQuad = null;
+  }
+
+  /** In: none. Out: none; refreshes `cropQuad` (clip-space crop corners) after any camera change.
+   * Why: the stage draws every frame without allocating; the quad only changes with layout,
+   *   mirror, rotation or the crop. */
+  _updateCropQuad() {
+    const crop = this._crop;
+    if (!crop || !this._placement) {
+      this.cropQuad = null;
+      return;
+    }
+    const quad = this.cropQuad ?? new Float32Array(8);
+    const corners = [crop.x, crop.y, crop.x + crop.width, crop.y, crop.x + crop.width, crop.y + crop.height, crop.x, crop.y + crop.height];
+    for (let i = 0; i < 8; i += 2) {
+      const p = this.worldToScreen(corners[i], corners[i + 1], 1, 1);
+      quad[i] = p.x * 2 - 1;
+      quad[i + 1] = 1 - p.y * 2;
+    }
+    this.cropQuad = quad;
   }
 
   /**
@@ -380,6 +468,7 @@ export class SpineModel {
       this._applyCompanionParts(); // scene override now; the file companion arrives below
 
       this._computeBounds();
+      this._applyCrop();
 
       // Default animation: exact "idle", else any name containing "idle",
       // else the first animation.
@@ -406,6 +495,7 @@ export class SpineModel {
         if (token !== this._loadToken) return;
         this._companion = result.companion;
         if (!this._hasSpineDraftParts && this._companion) this._applyCompanionParts();
+        this._applyCrop();
         this._setStatus(companionStatus(loaded, result)); // B-041 arrival signal
       });
     } catch (err) {
@@ -869,8 +959,9 @@ export class SpineModel {
     );
   }
 
-  /** In: none. Out: refreshes setup-pose bounds and bone locations.
-   * Why: camera fit and bone overlays depend on the newly loaded skeleton. */
+  /** In: none. Out: refreshes setup-pose bounds (`setupBounds`) and bone locations.
+   * Why: camera fit and bone overlays depend on the newly loaded skeleton; callers then
+   *   re-apply the crop (`_applyCrop`), which limits `bounds` to it. */
   _computeBounds() {
     Object.assign(this, this._setupGeometry(this.skeleton));
   }
@@ -886,7 +977,7 @@ export class SpineModel {
     // Setup-pose bone positions: speech bubbles that follow a bone move by
     // how far it is from here.
     return {
-      bounds: { x: offset.x, y: offset.y, w: size.x, h: size.y },
+      setupBounds: { x: offset.x, y: offset.y, w: size.x, h: size.y },
       setupBones: new Map(s.bones.map((b) => [b.data.name, { x: b.worldX, y: b.worldY }])),
     };
   }
@@ -1103,9 +1194,8 @@ export class SpineModel {
     if (!this.camera || !this.skeleton) return;
     const { w, h } = this.bounds;
     if (w <= 0 || h <= 0 || viewportW <= 0 || viewportH <= 0) return;
-    const zoom =
-      Math.max(w / (FIT_MARGIN * portionW), h / (FIT_MARGIN * portionH)) / scale;
-    this._placeCamera(viewportW, viewportH, portionCenterX, portionCenterY, zoom);
+    const frameW = FIT_MARGIN * portionW * scale, frameH = FIT_MARGIN * portionH * scale;
+    this._placeCamera(viewportW, viewportH, portionCenterX, portionCenterY, frameW, frameH);
   }
 
   /**
@@ -1119,24 +1209,34 @@ export class SpineModel {
     if (!this.camera || !this.skeleton) return;
     const { w, h } = this.bounds;
     if (w <= 0 || h <= 0 || viewportW <= 0 || viewportH <= 0) return;
-    const zoom = Math.max(w / Math.max(widthPx * scale, 1), h / Math.max(heightPx * scale, 1));
-    this._placeCamera(viewportW, viewportH, centerX, centerY, zoom);
+    this._placeCamera(viewportW, viewportH, centerX, centerY, Math.max(widthPx * scale, 1), Math.max(heightPx * scale, 1));
   }
 
   /**
    * In:   viewport size, on-screen centre (centerX, centerY) for the body
-   *       centre, all in CSS px; zoom (world units per stage px).
-   * Out:  none; saves the fitting frame and updates the camera.
-   * Why:  layout and later mirror/rotation changes use the same centre.
+   *       centre, and the frame (frameW × frameH) the body must fit, all in CSS px.
+   * Out:  none; saves the fitting frame, sets zoom (world units per stage px) so `bounds`
+   *       fits the frame, and updates the camera.
+   * Why:  layout and later mirror/rotation/crop changes (B-078) use the same centre and frame.
    */
-  _placeCamera(viewportW, viewportH, centerX, centerY, zoom) {
+  _placeCamera(viewportW, viewportH, centerX, centerY, frameW, frameH) {
     const placed = this._placement ??= {};
+    const { w, h } = this.bounds;
     placed.width = viewportW;
     placed.height = viewportH;
     placed.x = centerX;
     placed.y = centerY;
-    placed.zoom = zoom;
-    orientCamera(this.camera, this.bounds, placed, this.mirror, this._turn);
+    placed.frameW = frameW;
+    placed.frameH = frameH;
+    placed.zoom = Math.max(w / frameW, h / frameH);
+    this._orient();
+  }
+
+  /** In: none. Out: none; sets the camera from the placement, mirror and turn, and the crop quad.
+   * Why: every orientation change must also move the crop mask (B-078). */
+  _orient() {
+    orientCamera(this.camera, this.bounds, this._placement, this.mirror, this._turn);
+    this._updateCropQuad();
   }
 
   /** In: truthy for a horizontal reflection in the asset's own frame.
@@ -1146,7 +1246,7 @@ export class SpineModel {
     mirror = !!mirror;
     if (this.mirror === mirror) return;
     this.mirror = mirror;
-    if (this._placement) orientCamera(this.camera, this.bounds, this._placement, mirror, this._turn);
+    if (this._placement) this._orient();
   }
 
   /** In: none. Out: clockwise rotation in degrees, zero by default.
@@ -1162,7 +1262,7 @@ export class SpineModel {
     const turn = spriteTurn(degrees);
     if ((turn?.degrees ?? 0) === this.rotation) return false;
     this._turn = turn;
-    if (this._placement) orientCamera(this.camera, this.bounds, this._placement, this.mirror, turn);
+    if (this._placement) this._orient();
     return true;
   }
 
@@ -1366,34 +1466,43 @@ export class SpineModel {
     return { left: (x - hx) * sx, right: (x + hx) * sx, top: (y - hy) * sy, bottom: (y + hy) * sy };
   }
 
-  /** Tight hit test against the visible attachment geometry (current pose). */
+  /** Tight hit test against the visible attachment geometry (current pose), inside the crop (B-078). */
   hitTest(x, y, canvasW, canvasH) {
     const w = this.screenToWorld(x, y, canvasW, canvasH);
-    if (!w) return false;
+    if (!w || !cropContains(this._crop, w.x, w.y)) return false;
     return this._pointInSkeleton(w.x, w.y);
   }
 
-  /** In: stage point and canvas size in CSS px, plus an optional companion draft.
-   * Out: the first hitbox with action steps, on an active bone, containing the point; or null (also when hidden).
+  /** In: stage point and canvas size in CSS px, an optional companion draft, and the trigger:
+   *   "click" (default; `action`), "hold" (`holdAction`, B-087) or "any" (either).
+   * Out: the first hitbox with steps for that trigger, on an active bone, containing the point; or null (also when hidden).
    * Why: B-061 click routing must find hitboxes outside the visible artwork. A hitbox whose action
-   *   has no steps counts as absent, so the click falls through to the default (owner, 2026-12-15). */
-  companionHitboxAt(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
+   *   has no steps counts as absent, so the click falls through to the default (owner, 2026-12-15);
+   *   the hold trigger resolves the same way on its own action. */
+  companionHitboxAt(x, y, canvasW, canvasH, companion = this.effectiveCompanion, trigger = "click") {
     if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion?.hitboxes.length) return null;
-    const playable = companion.hitboxes.filter((hitbox) => hitbox.action?.steps.length);
+    const playable = companion.hitboxes.filter((hitbox) =>
+      (trigger !== "hold" && hitbox.action?.steps.length) || (trigger !== "click" && hitbox.holdAction?.steps.length));
     if (!playable.length) return null;
     const point = this.screenToWorld(x, y, canvasW, canvasH);
+    if (!point || !cropContains(this._crop, point.x, point.y)) return null; // B-078: outside the crop
     return hitboxAtPoint(playable, (name) => this.skeleton.findBone(name), point);
   }
 
-  /** In: stage point and canvas size in CSS px, plus an optional companion draft
-   *   (default: `effectiveCompanion`).
-   * Out: matched hitbox action (hitboxes without steps are skipped), else the artwork default, or null.
-   * Why: authored hitboxes can extend outside the visible attachment geometry. */
-  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.effectiveCompanion) {
+  /** In: stage point and canvas size in CSS px, an optional companion draft (default:
+   *   `effectiveCompanion`; `undefined` keeps the default), and the trigger "click" (default) or "hold".
+   * Out: the matched hitbox's action for the trigger (hitboxes without such steps are skipped),
+   *   else the artwork default for it (`defaultAction`; `defaultHoldAction` only with steps), or null.
+   * Why: authored hitboxes can extend outside the visible attachment geometry; a press resolves
+   *   its click and its hold action separately (B-087). */
+  spineActionAtPoint(x, y, canvasW, canvasH, companion = this.effectiveCompanion, trigger = "click") {
     if (this.kind !== "spine" || !this.skeleton || this.hidden || !companion) return null;
-    const hitbox = this.companionHitboxAt(x, y, canvasW, canvasH, companion);
-    if (hitbox) return hitbox.action;
-    return companion.defaultAction && this.hitTest(x, y, canvasW, canvasH) ? companion.defaultAction : null;
+    const hitbox = this.companionHitboxAt(x, y, canvasW, canvasH, companion, trigger);
+    if (hitbox) return trigger === "hold" ? hitbox.holdAction : hitbox.action;
+    const fallback = trigger === "hold"
+      ? (companion.defaultHoldAction?.steps.length ? companion.defaultHoldAction : null)
+      : companion.defaultAction;
+    return fallback && this.hitTest(x, y, canvasW, canvasH) ? fallback : null;
   }
 
   /** In: slot name. Out: name of the bone that slot is attached to, or null
@@ -1414,7 +1523,7 @@ export class SpineModel {
   slotsAtPoint(x, y, canvasW, canvasH) {
     if (this.kind !== "spine" || !this._outlinesVisible()) return [];
     const point = this.screenToWorld(x, y, canvasW, canvasH);
-    if (!point) return [];
+    if (!point || !cropContains(this._crop, point.x, point.y)) return [];
     const names = [];
     const order = this.skeleton.drawOrder;
     for (let i = order.length - 1; i >= 0; i--) {
@@ -1433,7 +1542,7 @@ export class SpineModel {
    */
   slotsInRect(left, top, right, bottom, canvasW, canvasH) {
     if (this.kind !== "spine" || !this._outlinesVisible()) return [];
-    const rect = new Float32Array(8);
+    let rect = new Float32Array(8), rectCount = 4;
     const corners = [left, top, right, top, right, bottom, left, bottom];
     for (let i = 0; i < 8; i += 2) {
       const point = this.screenToWorld(corners[i], corners[i + 1], canvasW, canvasH);
@@ -1441,11 +1550,16 @@ export class SpineModel {
       rect[i] = point.x;
       rect[i + 1] = point.y;
     }
+    if (this._crop) {
+      // B-078: only the part of the box inside the crop selects.
+      ({ points: rect, count: rectCount } = clipToCrop(rect, 4, this._crop));
+      if (rectCount < 3) return [];
+    }
     const names = [];
     const order = this.skeleton.drawOrder;
     for (let i = order.length - 1; i >= 0; i--) {
       const vertexCount = this._slotOutline(order[i]);
-      if (vertexCount && polygonsOverlap(this._outline, vertexCount, rect, 4)) names.push(order[i].data.name);
+      if (vertexCount && polygonsOverlap(this._outline, vertexCount, rect, rectCount)) names.push(order[i].data.name);
     }
     return names;
   }
@@ -1558,6 +1672,10 @@ export class SpineModel {
     this._companion = null;
     this._assetHiddenParts.clear();
     this._hasSpineDraftParts = false;
+    this._draftCrop = undefined;
+    this._crop = null;
+    this._cropBounds = null;
+    this.cropQuad = null;
     this._pngSource = null;
     this._hiddenSlots = [];
     this._hiddenStash = [];
@@ -2166,13 +2284,39 @@ export class StageRenderer {
       const renderer = model.runtime ? this._rendererFor(model.runtime) : null;
       if (!renderer) continue;
       if (model.shadow && model.skeleton) this._drawShadow(model);
-      if (!compositor || (model.blendMode === "normal" && !model.haze)) model.draw(renderer);
+      if (!compositor || (model.blendMode === "normal" && !model.haze)) this._drawModel(model, renderer);
       else if (model.skeleton && model.camera) {
         compositor.beginSprite();
-        try { model.draw(renderer); }
+        try { this._drawModel(model, renderer); }
         finally { compositor.endSprite(model.blendMode, model.haze); }
       }
     }
+  }
+
+  /**
+   * In:   a visible model and its runtime's SceneRenderer.
+   * Out:  none; draws the model into the bound framebuffer, inside its crop (B-078) if any.
+   * Why:  the crop mask works for rotated and mirrored sprites; uncropped models cost one
+   *       null check. If the mask pass cannot be created the model draws uncropped.
+   * Performance-critical: called per model per frame; no allocations.
+   */
+  _drawModel(model, renderer) {
+    const quad = model.cropQuad;
+    if (!quad || this._cropUnavailable) {
+      model.draw(renderer);
+      return;
+    }
+    try {
+      this._cropMask ??= new CropMask(this.gl);
+    } catch (error) {
+      this._cropUnavailable = true;
+      console.warn("[stage] crop mask unavailable", error);
+      model.draw(renderer);
+      return;
+    }
+    this._cropMask.begin(quad);
+    try { model.draw(renderer); }
+    finally { this._cropMask.end(); }
   }
 
   /** Draw one frame synchronously (tests / screenshots). */
@@ -2231,6 +2375,8 @@ export class StageRenderer {
     this._releaseBlend();
     this._shadows?.dispose();
     this._shadows = null;
+    this._cropMask?.dispose();
+    this._cropMask = null;
     this._compositeCandidates.clear();
     for (const { renderer } of this.renderers.values()) {
       try {

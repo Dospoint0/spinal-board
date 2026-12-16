@@ -52,8 +52,11 @@ import { assetUrl } from "./asset-source.js";
  *     loadSpriteAudio, playSpriteAudio, setAudioSnippet, _stopSpriteAudio,
  *       playAudioUrl, _playActionVoice, _voiceLine, _libraryClip, voiceClipNames,
  *       _playVoiceClip, _playSnippet          voice audio (defaults and action voices, B-069)
- *     pressSprite, _clickAction, releaseSprite   click/hold behaviour (voice + bubble, then companion action or hold animation)
- *     setSpineDraftParts, playSpineAction, _showActionBubble, stopSpineAction   Spine action runs
+ *     (press handling: pressSprite, releaseSprite and their helpers, click and hold (B-087),
+ *       in scene-press.js, installed
+ *       onto SceneController by installScenePress at the end of this file)
+ *     setSpineDraftParts, setSpineDraftCrop, clearSpineDraftCrop (B-078),
+ *       playSpineAction, _showActionBubble, stopSpineAction   Spine drafts and action runs
  *     _spriteRect                             a sprite's on-stage box (bubbles, backdrop sampling)
  *     (speech bubbles and bubble elements: methods in scene-bubbles.js, installed
  *       onto SceneController by installSceneBubbles at the end of this file)
@@ -86,6 +89,7 @@ import { isPngAsset } from "./png-replay.js";
 import { normaliseEdits } from "../pixel-editing/edit-list.js";
 import { normaliseBubble } from "./bubble-config.js";
 import { installSceneBubbles } from "./scene-bubbles.js";
+import { installScenePress } from "./scene-press.js";
 import { blendMode } from "./blend-compositor.js";
 import { normaliseBackdropAdjust } from "./backdrop-adjust.js";
 import { normaliseGrade, gradeFactors, normaliseHaze, normaliseDepth, hazeUniform, normaliseShadow } from "./scene-look.js";
@@ -97,7 +101,7 @@ import {
   normaliseViewOnly, effectiveHidden, effectiveLocked, SPRITE_CATEGORIES,
 } from "./group-flags.js";
 import { normaliseSpineEdits, serialiseSpineEdits } from "./sprite-spine-edits.js";
-import { stepContent } from "./companion-format.js";
+import { decodeCompanion, COMPANION_VERSION } from "./companion-format.js";
 
 export const MAX_SPRITES = 30;
 
@@ -211,6 +215,7 @@ export class SceneController {
     this.activeSpriteId = null;
     this.spriteSeq = 0;
     this.holdingSprite = null; // sprite with an active click animation
+    this._holdWait = null; // B-087 press waiting for its hold threshold (scene-press.js)
     /** Speech bubbles shown on click (created on first use). Exported
      *  wallpapers load the bubble fonts from their own fonts/ folder. */
     this.bubbles = null;
@@ -313,8 +318,8 @@ export class SceneController {
 
   /**
    * In:   canvas-relative CSS-pixel point.
-   * Out:  the topmost sprite with an effective-companion hitbox (active bone) at the
-   *       point, else spriteAtPoint(x, y); hidden sprites are skipped like spriteAtPoint.
+   * Out:  the topmost sprite with an effective-companion hitbox (active bone; click or hold
+   *       steps, B-087) at the point, else spriteAtPoint(x, y); hidden sprites are skipped like spriteAtPoint.
    * Why:  B-061: hitboxes may reach outside the artwork; Preview and wallpaper clicks
    *       use this, editor selection keeps spriteAtPoint. Clicks only (not per frame).
    */
@@ -322,7 +327,7 @@ export class SceneController {
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
     const order = this.stageRenderer.drawOrder();
     for (let i = order.length - 1; i >= 0; i--) {
-      if (order[i].companionHitboxAt(x, y, w, h)) return this.findSpriteByModel(order[i]);
+      if (order[i].companionHitboxAt(x, y, w, h, undefined, "any")) return this.findSpriteByModel(order[i]);
     }
     return this.spriteAtPoint(x, y);
   }
@@ -521,6 +526,7 @@ export class SceneController {
     if (!sprite) return;
     this._stopSpriteAudio(sprite);
     if (this.holdingSprite === sprite) this.holdingSprite = null;
+    if (this._holdWait?.sprite === sprite) this._cancelHoldWait();
     // Revoke object URLs of IndexedDB audio uploads.
     for (const line of sprite.audioEntry?.custom || []) {
       if (line.idb && line.url) {
@@ -968,46 +974,34 @@ export class SceneController {
     }
   }
 
-  /** In: sprite; the pressed canvas CSS-px point (x, y). Out: none.
-   * Why: every click plays the sprite's voice line and speech bubble; the companion action at
-   *   that point (B-009) replaces the hold-to-play click animation (owner, 2026-12-15), and
-   *   replaces the matching default: any step with a voice skips the sprite's voice, any step
-   *   with a bubble skips its bubble (B-069). A click while a finite companion action runs is
-   *   ignored entirely (owner 2026-12-16); a running looping set gives way to the clicked action.
-   * Side effects: audio, bubble, animation tracks; may stop a looping set. */
-  pressSprite(sprite, x, y) {
-    if (!sprite) return;
-    if (sprite.model.spineActionActive) return;
-    const action = this._clickAction(sprite, x, y);
-    const steps = action?.steps.map(stepContent) ?? [];
-    if (!steps.some((step) => step.voice)) this.playSpriteAudio(sprite);
-    if (!steps.some((step) => step.bubble)) this.showSpriteBubble(sprite);
-    if (action) {
-      this.playSpineAction(sprite.id, action);
-      return;
-    }
-    const name = sprite.clickAnimation;
-    if (name && name !== "none") {
-      this.holdingSprite = sprite;
-      sprite.model.startClickAnimation(name);
-    }
-  }
-
-  /** In: sprite and the pressed canvas CSS-px point (non-finite = unknown).
-   * Out: the companion action (finite or looping set) a click there plays, or null for the click animation.
-   * Why: a resolved action replaces the hold-to-play click animation; no companion or no point keeps it. */
-  _clickAction(sprite, x, y) {
-    const model = sprite.model;
-    if (!model.effectiveCompanion || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return model.spineActionAtPoint(x, y, this.canvas.clientWidth || 1, this.canvas.clientHeight || 1);
-  }
-
   /** In: sprite id and draft hidden slot names. Out: true if installed on loaded Spine.
    * Why: authoring previews asset visibility without touching scene flags or storage. */
   setSpineDraftParts(id, names) {
     const sprite = this.sprites.get(id);
     return sprite?.status?.code === "loaded" && sprite.status.kind === "spine"
       ? sprite.model.setSpineDraftParts(names) : false;
+  }
+
+  /**
+   * In:   sprite id; crop draft { x, y, width, height } (companion `crop` rules, skeleton units)
+   *       or null to preview without a crop.
+   * Out:  true if installed on a loaded Spine sprite; false for an invalid crop or another sprite.
+   * Why:  B-078 crop authoring previews drawing, hit tests and bounds like the saved crop,
+   *       without scene or file writes; `clearSpineDraftCrop` (or the next load) ends it.
+   *       The sprite's modelRect changes, so callers re-read it (no event is emitted).
+   */
+  setSpineDraftCrop(id, crop) {
+    const sprite = this.sprites.get(id);
+    if (sprite?.status?.code !== "loaded" || sprite.status.kind !== "spine") return false;
+    if (crop === null) return sprite.model.setSpineDraftCrop(null);
+    const { companion, issues } = decodeCompanion({ spinal: COMPANION_VERSION, crop });
+    return !issues.length && !!companion.crop && sprite.model.setSpineDraftCrop(companion.crop);
+  }
+
+  /** In: sprite id. Out: true if a draft crop was dropped.
+   * Why: B-078: leaving crop authoring shows the sprite's effective companion crop again. */
+  clearSpineDraftCrop(id) {
+    return this.sprites.get(id)?.model.clearSpineDraftCrop() ?? false;
   }
 
   /** In: sprite id and a companion-format action draft.
@@ -1042,14 +1036,6 @@ export class SceneController {
    * Why: shared by bubble placement (scene-bubbles.js) and backdrop sampling. */
   _spriteRect(sprite) {
     return sprite.model.modelRect?.(this.canvas.clientWidth || 1, this.canvas.clientHeight || 1) ?? null;
-  }
-
-  /** Release the held sprite: finish the click animation gracefully. */
-  releaseSprite() {
-    if (!this.holdingSprite) return;
-    const sprite = this.holdingSprite;
-    this.holdingSprite = null;
-    sprite.model.stopClickAnimation();
   }
 
   /** In: sprite ID and finite clockwise degrees. Out: true if the angle changed.
@@ -1974,5 +1960,6 @@ export class SceneController {
   }
 }
 
-// Speech-bubble methods live in scene-bubbles.js; they become SceneController methods here.
+// Speech-bubble and press methods live in scene-bubbles.js / scene-press.js; they become SceneController methods here.
 installSceneBubbles(SceneController);
+installScenePress(SceneController);

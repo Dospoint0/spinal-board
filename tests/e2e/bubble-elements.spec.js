@@ -146,6 +146,72 @@ test("pinned bubbles render the look, hide with their eye or sprite, and are hit
   await expect(bubbleEl(page, id)).toHaveCount(0);
 });
 
+test("B-089: Overlays eye, lock and only reach bubbles; the sprite's own flags still hide its bubble", async ({ page }) => {
+  await bootEditor(page);
+  const id = await addBubble(page);
+  await scene(page, (s) => s.pinBubbleElements(true));
+  await expect(bubbleEl(page, id)).toHaveCount(1);
+  const box = () => scene(page, (s, i) => s.bubbleBox(i));
+  await expect.poll(box).not.toBeNull();
+  const b = await box();
+  const element = async () => (await scene(page, (s) => s.bubbleElements()))[0];
+  const spriteHidden = () => scene(page, (s, i) => s.sprites.get(i).model.hidden);
+
+  // Overlays eye: every bubble goes, the sprite stays; own flags unchanged.
+  expect(await scene(page, (s) => s.setCategoryHidden("overlays", true))).toBe(true);
+  await expect(bubbleEl(page, id)).toHaveCount(0);
+  expect(await element()).toMatchObject({ hidden: false, visible: false });
+  expect(await spriteHidden()).toBe(false);
+  expect(await scene(page, (s, i) => s.showSpriteBubble(s.sprites.get(i)))).toBeNull();
+  await scene(page, (s) => s.setCategoryHidden("overlays", false));
+  await expect(bubbleEl(page, id)).toHaveCount(1);
+  expect((await element()).visible).toBe(true);
+
+  // Overlays lock: no pick, no place, no "Position on stage" drag; own lock unchanged.
+  await scene(page, (s) => s.setCategoryLocked("overlays", true));
+  expect(await scene(page, (s, _i, p) => s.bubbleAtPoint(p.x, p.y), b)).toBeNull();
+  expect(await scene(page, (s, i, p) => s.setBubblePlace(i, { body: { x: p.x + 20, y: p.y } }), b)).toBe(false);
+  expect((await element()).locked).toBe(false);
+  await scene(page, (s) => s.pinBubbleElements(false));
+  await scene(page, (s, i) => s.editSpriteBubble(s.sprites.get(i)));
+  const handle = await page.locator(".sb-handle-body").boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handle.x - 40, handle.y + 30, { steps: 3 });
+  await page.mouse.up();
+  expect(await scene(page, (s, i) => s.sprites.get(i).bubble.place)).toBeNull();
+  await scene(page, (s) => { s.stopBubbleEdit(); s.setCategoryLocked("overlays", false); s.pinBubbleElements(true); });
+  await expect(bubbleEl(page, id)).toHaveCount(1);
+  await expect.poll(async () => scene(page, (s, _i, p) => s.bubbleAtPoint(p.x, p.y), await box())).toBe(id);
+
+  // Overlays "only": sprites hidden, their bubbles shown and pickable.
+  expect(await scene(page, (s) => s.setViewOnly({ category: "overlays" }))).toBe(true);
+  expect(await spriteHidden()).toBe(true);
+  await expect(bubbleEl(page, id)).toHaveCount(1);
+  expect((await element()).visible).toBe(true);
+  expect(await scene(page, (s, _i, p) => s.bubbleAtPoint(p.x, p.y), await box())).toBe(id);
+  // ... but a sprite hidden by its own eye, its layer or its category still hides its bubble.
+  for (const [hide, show] of [
+    [(s, i) => s.setSpriteHidden(i, true), (s, i) => s.setSpriteHidden(i, false)],
+    [(s, i) => s.setLayerHidden(s.sprites.get(i).layer, true), (s, i) => s.setLayerHidden(s.sprites.get(i).layer, false)],
+    [(s) => s.setCategoryHidden("models", true), (s) => s.setCategoryHidden("models", false)],
+  ]) {
+    await scene(page, hide);
+    await expect(bubbleEl(page, id)).toHaveCount(0);
+    expect((await element()).visible).toBe(false);
+    await scene(page, show);
+    await expect(bubbleEl(page, id)).toHaveCount(1);
+  }
+  // Models "only" leaves the bubble out (it belongs to Overlays); a layer "only" keeps it with its sprite.
+  await scene(page, (s) => s.setViewOnly({ category: "models" }));
+  expect(await spriteHidden()).toBe(false);
+  await expect(bubbleEl(page, id)).toHaveCount(0);
+  await scene(page, (s, i) => s.setViewOnly({ layerId: s.sprites.get(i).layer }));
+  await expect(bubbleEl(page, id)).toHaveCount(1);
+  await scene(page, (s) => s.setViewOnly(null));
+  expect((await element()).visible).toBe(true);
+});
+
 test("setBubblePlace moves a bubble in stage px, follows the sprite and respects the lock", async ({ page }) => {
   await bootEditor(page);
   const id = await addBubble(page);
@@ -226,14 +292,14 @@ test("a locked bubble does not move by dragging it while positioned on stage", a
  *   on the exported package's sprite.
  * Why: exports apply the look but ignore eye/lock (owner, B-056).
  */
-async function exportedBubble(page, testInfo, bubble, name) {
+async function exportedBubble(page, testInfo, bubble, name, sceneExtra = {}) {
   const manifest = await (await page.request.get("/api/manifest")).json();
   const hero = manifest.characters.find((c) => c.id === "hero40");
   const pkg = await buildPackage({
     contentDir: join(process.cwd(), ".fixtures", "library"),
     exportDir: testInfo.outputPath("exports"),
     name,
-    scene: { sprites: [{ characterId: hero.id, x: 0.5, y: 0.6, fw: 0.3, fh: 0.5, bubble }] },
+    scene: { sprites: [{ characterId: hero.id, x: 0.5, y: 0.6, fw: 0.3, fh: 0.5, bubble }], ...sceneExtra },
   });
   const served = relative(process.cwd(), join(pkg.folder, "index.html")).split("\\").join("/");
   await page.goto(`/${served.split("/").map(encodeURIComponent).join("/")}`);
@@ -260,7 +326,8 @@ test("exported wallpapers apply bubble colour, opacity and scale but ignore eye 
   const base = { shape: "speech", theme: "comic", lines: ["Look!"] };
   const plain = await exportedBubble(page, testInfo, base, "Bubble plain");
   expect(plain).toMatchObject({ fill: "#ffffff", filter: "none" });
-  const styled = await exportedBubble(page, testInfo, { ...base, colour: "#22aa66", opacity: 0.6, scale: 2, hidden: true, locked: true }, "Bubble styled");
+  const styled = await exportedBubble(page, testInfo, { ...base, colour: "#22aa66", opacity: 0.6, scale: 2, hidden: true, locked: true }, "Bubble styled",
+    { categoryFlags: { overlays: { hidden: true, locked: true } } }); // B-089: Overlays flags ignored too
   expect(styled.fill).toBe("#22aa66");
   expect(styled.filter).toBe("opacity(0.6)");
   expect(styled.hx / plain.hx).toBeGreaterThan(1.7);
