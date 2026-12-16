@@ -17,7 +17,7 @@ import { test, expect } from "playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { serveStatic } from "./helpers.js";
+import { openAllMenus, serveStatic } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
 const artifact = /^(?:viewer\.html|style\.css|dist\/viewer\/viewer\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE)|assets\/(?:[\w-]+\/)*[\w.-]+)$/;
@@ -56,6 +56,7 @@ async function waitLoaded(page) {
     const s = window.__spinalViewer.inspect();
     return s.kind === "spine" && s.status === "loaded";
   });
+  await openAllMenus(page); // Q3: most menus start collapsed
 }
 
 /** In: page, a function run in the page that returns showCharacter options.
@@ -185,7 +186,6 @@ test("host: a hitbox hold action goes to onSpineEdits, reloads from spineEdits, 
   const last = () => page.evaluate(() => window.__calls.at(-1));
   const count = () => page.evaluate(() => window.__calls?.length ?? 0);
   const field = (name) => page.locator(`[data-viewer-hitbox-control="${name}"]`);
-  await field("kind").selectOption("rect");
   await field("name").fill("Hold region");
   await field("draw").click();
   const x = canvas.x + canvas.width * 0.4;

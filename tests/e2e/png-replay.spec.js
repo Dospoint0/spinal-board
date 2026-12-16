@@ -12,7 +12,7 @@
  *                 across Character swaps (B-028)
  */
 import { test, expect } from "playwright/test";
-import { bootEditor, importSceneSprites, renderedPixels } from "./helpers.js";
+import { bootEditor, importSceneSprites, renderedPixels, ASSET_VIEW, openMenus } from "./helpers.js";
 
 const PNG = "samples/sample.png";
 /** Pixel size of tests/fixtures/media/sample.png; the stress/imgNN.png fixtures are copies of it. */
@@ -102,6 +102,7 @@ test("B-021: scene import and reload replay PNG edits independently from source"
  * Out: resolves after submitting the tool.
  * Why: author edit-list entries using the same controls as a person. */
 async function applyPngTool(dialog, id, fields) {
+  await openMenus(dialog, id); // Q3: tool menus start collapsed
   const form = dialog.locator(`form[data-viewer-png-tool="${id}"]`);
   for (const [name, value] of Object.entries(fields)) await form.locator(`[name="${name}"]`).fill(String(value));
   await form.getByRole("button", { name: "Apply", exact: true }).click();
@@ -113,7 +114,7 @@ test("B-021: configurer tools replay in edit order, persist to only their sprite
   const sceneId = await importSceneSprites(page, "Author PNG", [first, { characterId: PNG, x: 0.7 }]);
   await expect.poll(() => drawnSizes(page)).toEqual([SOURCE_SIZE, SOURCE_SIZE]);
   const rows = page.locator("#layers-list .element-item");
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   const status = dialog.locator("[data-viewer-png-status]");
   const crop = dialog.locator('form[data-viewer-png-tool="crop"]');
   const readOps = async () => (await savedSprites(page))[0].imageEdits?.ops ?? [];
@@ -132,6 +133,7 @@ test("B-021: configurer tools replay in edit order, persist to only their sprite
   await expect(crop.locator('[name="w"]')).toHaveValue("48");
   await expect(dialog.locator('form[data-viewer-png-tool="resize"] select')).toHaveValue("smooth");
   await applyPngTool(dialog, "resize", { w: 32, h: 16 });
+  await openMenus(dialog, "rotate-flip");
   await dialog.locator('[data-viewer-png-action="rotate-right"]').click();
   await dialog.locator('[data-viewer-png-action="flip-horizontal"]').click();
   await applyPngTool(dialog, "colour-adjust", { brightness: "0.3", hue: "-0.2" });
@@ -147,7 +149,7 @@ test("B-021: configurer tools replay in edit order, persist to only their sprite
   await expect(status).toHaveText("Edit not applied");
   expect(await readOps()).toEqual(ops);
   await expect(crop.locator('[name="w"]')).toHaveValue("16");
-  await page.locator("#asset-configurer-close").click();
+  await page.locator("#view-scene").click();
   expect(await page.evaluate(() => window.__spineViewer.activeId)).toBe(sibling);
   let sprites = await savedSprites(page);
   expect(sprites[0]).toMatchObject(first);
@@ -230,11 +232,11 @@ test("B-028: Character swap neither replays nor saves PNG edits on another PNG; 
   expect(await renderedPixels(page)).toBeGreaterThan(500);
 
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   await applyPngTool(dialog, "crop", { w: 22, h: 50 });
   await expect.poll(() => drawnSizes(page)).toEqual([[22, 50]]);
-  await page.locator("#asset-configurer-close").click();
+  await page.locator("#view-scene").click();
 
   expect(await pickCharacter(page, "sample", (id) => id === PNG)).toBe(PNG);
   await expect.poll(() => drawnSizes(page), { message: "original replays its edits again" }).toEqual([[48, 24]]);

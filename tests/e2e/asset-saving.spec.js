@@ -20,7 +20,7 @@ import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { serveStatic } from "./helpers.js";
+import { serveStatic, ASSET_VIEW, openMenus } from "./helpers.js";
 import { readCompanionBytes } from "../../src/runtime/companion-format.js";
 import { createAssetSaveService } from "../../scripts/asset-save.mjs";
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -117,7 +117,7 @@ test("static editor saves a Spine companion in place with folder access, clears 
   const closePicker = page.locator("#picker-close");
   if (await closePicker.isVisible()) await closePicker.click();
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   const part = dialog.locator("[data-viewer-spine-part]").first();
   const slot = await part.getAttribute("data-viewer-spine-part");
@@ -188,7 +188,7 @@ test("static editor associates a companion created by an in-place save with late
   const closePicker = page.locator("#picker-close");
   if (await closePicker.isVisible()) await closePicker.click();
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   const part = dialog.locator("[data-viewer-spine-part]").first();
   const slot = await part.getAttribute("data-viewer-spine-part");
@@ -219,7 +219,7 @@ function stageSignature(page) {
  * Out: promise of the preview canvas's RGBA bytes (array), decoded from an element screenshot.
  * Why: B-070: the preview's WebGL canvas keeps no drawing buffer, so read what is on screen. */
 async function previewPixels(page) {
-  const png = await page.locator("#asset-configurer-dialog [data-viewer-stage] canvas").screenshot();
+  const png = await page.locator(`${ASSET_VIEW} [data-viewer-stage] canvas`).screenshot();
   return page.evaluate(async (b64) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
     const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
@@ -269,9 +269,10 @@ async function expectPngInPlaceSaveOnStage(page, characterId) {
   }, ids);
   const original = await stageSignature(page);
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   const previewOriginal = await previewPixels(page);
+  await openMenus(dialog, "colour-adjust"); // Q3: starts collapsed
   const adjust = dialog.locator('form[data-viewer-png-tool="colour-adjust"]');
   await adjust.locator('[name="brightness"]').fill("0.4");
   await adjust.getByRole("button", { name: "Apply", exact: true }).click();
@@ -425,7 +426,8 @@ test("static editor keeps a looping folder video playing across an in-place save
     await expect.poll(async () => (await videoState(page, video.id)).wraps, { timeout: 10000 }).toBeGreaterThan(0);
     // The stage pixels change with every video frame, so this save skips the B-063 pixel checks.
     await page.locator("#asset-configurer-btn").click();
-    const dialog = page.locator("#asset-configurer-dialog");
+    const dialog = page.locator(ASSET_VIEW);
+    await openMenus(dialog, "colour-adjust"); // Q3: starts collapsed
     const adjust = dialog.locator('form[data-viewer-png-tool="colour-adjust"]');
     await adjust.locator('[name="brightness"]').fill("0.4");
     await adjust.getByRole("button", { name: "Apply", exact: true }).click();
@@ -485,10 +487,11 @@ test("static editor separate-folder save copies exact dependencies", async ({ br
   const closePicker = page.locator("#picker-close");
   if (await closePicker.isVisible()) await closePicker.click();
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   await dialog.locator("[data-viewer-spine-part]").first().uncheck();
   // B-065: an authored action-level loop is written to the file.
+  await openMenus(dialog, "actions"); // Q3: starts collapsed
   await dialog.locator("[data-viewer-action-add]").click();
   await dialog.locator("[data-viewer-action-loop]").check();
   await dialog.locator("[data-viewer-save-mode]").selectOption("separate");
@@ -517,7 +520,7 @@ test("copied-file library without folder write access downloads a ZIP of the edi
   await page.addInitScript(() => { window.showDirectoryPicker = undefined; });
   await page.goto(SITE);
   await page.waitForFunction(() => !!window.__spineViewer);
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   const chooser = page.waitForEvent("filechooser");
   await page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" }).click();
   await (await chooser).setFiles(resolve(HERO));

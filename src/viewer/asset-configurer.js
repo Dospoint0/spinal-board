@@ -86,7 +86,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     // PLACEHOLDER: not designed (right-hand tool area).
     const toolsEl = document.createElement("aside");
     toolsEl.dataset.viewerTools = "";
-    toolsEl.style.cssText = "overflow:auto;max-width:48%";
+    toolsEl.style.cssText = "overflow:auto";
     // PLACEHOLDER: not designed (left side; style.css bounds the list inside it).
     const sideEl = document.createElement("div");
     sideEl.dataset.viewerSide = "";

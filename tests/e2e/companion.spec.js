@@ -16,7 +16,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { importSceneSprites, serveStatic } from "./helpers.js";
+import { importSceneSprites, serveStatic, ASSET_VIEW } from "./helpers.js";
 import { decodeCompanion } from "../../src/runtime/companion-format.js";
 
 const ROOT = process.cwd();
@@ -168,7 +168,7 @@ for (const { characterId, outcome, issues, reason, supersede } of [
         return;
       }
       await page.locator("#asset-configurer-btn").click();
-      const configurer = page.locator("#asset-configurer-dialog");
+      const configurer = page.locator(ASSET_VIEW);
       await expect(configurer.locator("[data-viewer-status]")).toHaveText("loaded");
       const add = configurer.locator("[data-viewer-action-add]");
       await expect(add).toBeDisabled(); // don't seed an empty draft while declared source data is pending
@@ -182,7 +182,7 @@ for (const { characterId, outcome, issues, reason, supersede } of [
         await expect(configurer.locator("[data-viewer-action-animation]")).toHaveValue("jump");
         await expect(configurer.locator('[data-viewer-spine-part="gun"]')).not.toBeChecked();
       }
-      await page.locator("#asset-configurer-close").click();
+      await page.locator("#view-scene").click();
     } finally {
       release();
       await request.post("/api/content", { data: { dir: "" } });

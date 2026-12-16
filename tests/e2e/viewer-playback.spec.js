@@ -13,7 +13,7 @@
 import { test, expect } from "playwright/test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { serveStatic } from "./helpers.js";
+import { openMenus, serveStatic } from "./helpers.js";
 
 const SITE = "https://example.test/spinal-board/";
 const artifact = /^(?:viewer\.html|style\.css|dist\/viewer\/viewer\.js|vendor\/spine-[\d.]+\/(?:spine-webgl\.global\.js|LICENSE)|assets\/(?:[\w-]+\/)*[\w.-]+)$/;
@@ -92,7 +92,9 @@ test("Playback menu shows the sprite's settings and writes changes through the h
   await showWithHost(page, { animation: idle, clickAnimation: "none", loop: true, speed: 1 });
 
   const menu = page.locator('[data-viewer-tool="playback"]');
-  await expect(menu).toHaveAttribute("open", "");
+  // Q3: the menu starts collapsed (only Animations and Parts start open).
+  await expect(menu).not.toHaveAttribute("open");
+  await openMenus(page, "playback");
   // Right side: after the Spine menus, before the Speech bubble menu (none here: no onBubble).
   expect(await page.locator("[data-viewer-tools] > [data-viewer-tool]").evaluateAll((n) => n.map((e) => e.dataset.viewerTool)))
     .toEqual(["parts", "hitboxes", "actions", "colour", "crop", "playback"]);
@@ -120,6 +122,7 @@ test("Playback menu: a refused change reverts, host changes show, and switching 
   const { errors, animations } = await openSpine(page);
   const [idle, other] = animations;
   await showWithHost(page, { animation: idle, clickAnimation: "missing_anim", loop: true, speed: 1 });
+  await openMenus(page, "playback");
   // A name the model lacks is shown, not silently replaced.
   await expect(control(page, "click")).toHaveValue("missing_anim");
   await expect(control(page, "click").locator('option[value="missing_anim"]')).toHaveText("missing_anim (missing)");

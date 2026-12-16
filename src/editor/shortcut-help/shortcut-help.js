@@ -12,16 +12,15 @@
  *   The "?" and Escape keys are routed by ../main.js onKeyDown (typing guard there);
  *   an outside click closes the popover in ../chrome/ like the Scenes popover.
  *   B-076: the popover lists only its view's groups. The bottom strip's popover is the
- *   "editor" view. While the configurer dialog is open, keys do not reach onKeyDown and
- *   that popover (outside the modal dialog) would sit under it, so main.js builds a second
- *   one inside the dialog (buildHelpPanel, context "configurer"), routed by
- *   ../asset-configurer-dialog.js.
+ *   "editor" view; main.js builds a second one beside it (buildHelpPanel, context
+ *   "configurer") for the Asset view (B-092), routed by ../asset-configurer-view.js. Both share
+ *   the strip's "?" button; `isActive` says which one it toggles.
  */
 import { SHORTCUT_CONTEXTS, SHORTCUT_GROUPS } from "./shortcuts.js";
 
 /** In: deps { elements: { button?, panel, list } } (#shortcut-help-btn, #shortcut-help-panel,
- *   #shortcut-help-list; no button for the configurer's keyboard-only help), optional context
- *   ("editor" by default; see SHORTCUT_CONTEXTS).
+ *   #shortcut-help-list), optional context ("editor" by default; see SHORTCUT_CONTEXTS),
+ *   optional isActive() -> boolean (default always: whether the button toggles this help now).
  * Out: { close, toggle, wireControls }
  * Why: one place owns the shortcut list and its popover; main.js routes the keys. Only the
  *   groups of the given view are listed (B-076). */
@@ -62,16 +61,16 @@ export function createShortcutHelp(deps) {
   function wireControls() {
     button?.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      toggle();
+      if (deps.isActive?.() ?? true) toggle();
     });
   }
 
   return { close, toggle, wireControls };
 }
 
-/** In: container element (the configurer dialog), id for the popover (the list gets `${id}-list`).
+/** In: container element (the strip's "?" wrapper), id for the popover (the list gets `${id}-list`).
  * Out: { panel, list }, appended hidden to the container.
- * Why: B-076: a help that shows over the modal configurer must live inside it; same markup and
+ * Why: B-076: the Asset view has its own list (its shortcuts only); same markup and
  *   classes as the bottom strip's #shortcut-help-panel (PLACEHOLDER: not designed; placed by
  *   style.css next to the #shortcut-help-panel rules). */
 export function buildHelpPanel(container, id) {

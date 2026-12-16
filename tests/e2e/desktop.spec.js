@@ -14,6 +14,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FIXTURE_LIBRARY } from "../../scripts/fetch-fixtures.mjs";
+import { ASSET_VIEW } from "./helpers.js";
 
 // A dedicated port so the app never collides with the test server (8092) or
 // a manually running 8080.
@@ -142,7 +143,7 @@ test.describe("desktop app", () => {
         && window.__spineViewer.player?.skeleton && window.__spineViewer.activeId);
       const skeletonBefore = readFileSync(join(content, "characters/hero40/hero40_00.skel"));
       await page.locator("#asset-configurer-btn").click();
-      const dialog = page.locator("#asset-configurer-dialog");
+      const dialog = page.locator(ASSET_VIEW);
       await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
       const slot = await dialog.locator("[data-viewer-spine-part]").first().getAttribute("data-viewer-spine-part");
       await dialog.locator("[data-viewer-spine-part]").first().uncheck();

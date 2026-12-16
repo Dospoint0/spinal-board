@@ -17,7 +17,7 @@
  *   behaviour and that known shortcuts appear, not the exact phrasing.
  */
 import { test } from "playwright/test";
-import { bootEditor, expect } from "./helpers.js";
+import { bootEditor, expect, ASSET_VIEW } from "./helpers.js";
 import { groupsForContext } from "../../src/editor/shortcut-help/shortcut-help.js";
 import { SHORTCUT_CONTEXTS, SHORTCUT_GROUPS } from "../../src/editor/shortcut-help/shortcuts.js";
 
@@ -172,7 +172,7 @@ test("with the bottom strip hidden (H), ? still opens the help on its own", asyn
 test("B-076: with the configurer open, ? shows only the configurer shortcuts; Escape closes the help, then the configurer", async ({ page }) => {
   await bootEditor(page);
   await page.locator("#asset-configurer-btn").click();
-  const dialog = page.locator("#asset-configurer-dialog");
+  const dialog = page.locator(ASSET_VIEW);
   await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
   const help = dialog.locator("#asset-configurer-shortcut-help");
   await expect(help).toBeHidden();

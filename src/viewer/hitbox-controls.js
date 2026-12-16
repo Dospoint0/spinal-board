@@ -10,11 +10,17 @@
  *     updateWidth         make local width editable only for strokes
  *     submitDraw          native Draw submit: request drawing
  *     requestDraw         send a drawing aid request for the current form, not a saved shape
+ *     rearm               while drawing, re-arm with a changed shape or stroke width (Q3)
+ *     drawRequest         internal: the form's drawing aid request, or null when invalid
  *     selectHitbox        request selection by companion ID
  *     submitRename        request a name change for the displayed selection
  *     removeHitbox        request removal of the displayed selection
  *     cancelDraw          request cancellation of the active drawing
  *   control               create a native control with a stable marker
+ *
+ * NOTES
+ *   DECISIONS 2026-12-16 (Q3): the drawing settings (Shape, Local stroke width) and Cancel draw
+ *   show only while Draw hitboxes is armed; changing them then re-arms the drawing.
  *   labelled              associate a label with a control
  *   setChoices            populate a select using plain text labels
  */
@@ -48,8 +54,11 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   const name = control("input", "name", { maxLength: maxNameLength });
   const draw = control("button", "draw", { type: "submit", textContent: "Draw" });
   const cancel = control("button", "cancel", { type: "button", textContent: "Cancel draw" });
-  drawForm.append(labelled("Bone", bone), labelled("Shape", kind), labelled("Local stroke width", width),
-    labelled("Name", name), draw, cancel);
+  // Shown only while drawing (Q3); PLACEHOLDER: not designed (grouping element).
+  const drawSettings = document.createElement("span");
+  drawSettings.dataset.viewerHitboxDrawSettings = "";
+  drawSettings.append(labelled("Shape", kind), labelled("Local stroke width", width), cancel);
+  drawForm.append(labelled("Bone", bone), labelled("Name", name), draw, drawSettings);
 
   const editForm = control("form", "edit-form");
   const selected = control("select", "select");
@@ -62,7 +71,12 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   let currentId = "";
   let boneNames = [];
   let boneScope = null;
-  kind.addEventListener("change", updateWidth);
+  let drawingNow = false;
+  kind.addEventListener("change", () => {
+    updateWidth();
+    rearm();
+  });
+  width.addEventListener("change", rearm);
   drawForm.addEventListener("submit", submitDraw);
   selected.addEventListener("change", selectHitbox);
   editForm.addEventListener("submit", submitRename);
@@ -86,9 +100,11 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
     renameName.value = hitbox?.name ?? "";
 
     const editable = enabled && !drawing;
-    draw.disabled = bone.disabled = kind.disabled = name.disabled =
+    drawingNow = enabled && drawing;
+    draw.disabled = bone.disabled = name.disabled =
       !editable || !bones.length || hitboxes.length >= maxHitboxes;
-    cancel.disabled = !(enabled && drawing);
+    kind.disabled = cancel.disabled = !drawingNow;
+    drawSettings.hidden = !drawingNow;
     selected.disabled = !editable || !hitboxes.length;
     renameName.disabled = rename.disabled = remove.disabled = !editable || !currentId;
     updateWidth();
@@ -117,10 +133,11 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
     if (shown.includes(keep)) bone.value = keep;
   }
 
-  /** In: current aid and draw availability. Out: none; updates width availability.
-   * Why: a stroke needs thickness but polygon drawing aids do not. */
+  /** In: current aid and drawing state. Out: none; updates width availability.
+   * Why: a stroke needs thickness but polygon drawing aids do not; the settings are only
+   *   shown (and used) while drawing (Q3). */
   function updateWidth() {
-    width.disabled = draw.disabled || kind.value !== "stroke";
+    width.disabled = !drawingNow || kind.value !== "stroke";
   }
 
   /** In: native draw submit event. Out: none; requests drawing.
@@ -133,12 +150,28 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   /** In: none; reads the draw form. Out: whether onDraw was called (only for valid inputs).
    * Why: stage drawing must start with an eligible bone and usable stroke thickness. */
   function requestDraw() {
+    const request = draw.disabled ? null : drawRequest();
+    if (request) onDraw(request);
+    return !!request;
+  }
+
+  /** In: none; reads the draw form. Out: none; while drawing, a valid changed shape or width
+   *   re-arms the drawing (onDraw again).
+   * Why: Q3: Shape and stroke width are chosen once Draw hitboxes is active, so a change then
+   *   must apply to the shape being drawn. */
+  function rearm() {
+    const request = drawingNow ? drawRequest() : null;
+    if (request) onDraw(request);
+  }
+
+  /** In: none; reads the draw form. Out: { bone, kind, width, name }, or null when invalid.
+   * Why: stage drawing must start with an eligible bone and usable stroke thickness. */
+  function drawRequest() {
     const stroke = kind.value === "stroke";
     const localWidth = stroke ? width.valueAsNumber : null;
-    if (draw.disabled || !bone.value || name.value.length > maxNameLength) return false;
-    if (stroke && (!Number.isFinite(localWidth) || localWidth <= 0)) return false;
-    onDraw({ bone: bone.value, kind: kind.value, width: localWidth, name: name.value });
-    return true;
+    if (!bone.value || name.value.length > maxNameLength) return null;
+    if (stroke && (!Number.isFinite(localWidth) || localWidth <= 0)) return null;
+    return { bone: bone.value, kind: kind.value, width: localWidth, name: name.value };
   }
 
   /** In: current native hitbox choice. Out: none; calls onSelect with its ID.

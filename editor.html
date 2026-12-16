@@ -30,6 +30,12 @@
         <span class="brand-mark" aria-hidden="true">♥</span>
         <span class="brand-name">Spinal Board</span>
       </div>
+      <!-- B-092/B-093 (owner 2026-12-16, Q1): Scene / Asset view switch
+           (src/editor/asset-configurer-view.js). PLACEHOLDER: not designed (place, look). -->
+      <div id="view-switch" class="view-switch" role="group" aria-label="View">
+        <button id="view-scene" type="button" class="toggle-btn" aria-pressed="true" title="Back to the scene [Esc, Shift+E]">Scene</button>
+        <button id="view-asset" type="button" class="toggle-btn" aria-pressed="false" disabled title="Configure the selected sprite's asset [Shift+E]">Asset</button>
+      </div>
       <div class="multiselect" id="scenes-wrap">
         <button id="scenes-btn" type="button" title="Create, switch, rename or delete scenes (each scene keeps its own sprites, layers and background)">Scenes</button>
         <div id="scenes-panel" class="multiselect-panel hidden">
@@ -81,6 +87,9 @@
         </div>
         <!-- Empty-stage guide (filled in by main.js). -->
         <div id="stage-empty" class="stage-empty hidden"></div>
+        <!-- Asset view (B-092, Q1): the configurer's preview replaces the stage view;
+             the scene stays mounted under it (src/editor/asset-configurer-view.js). -->
+        <div id="asset-view-stage" class="asset-view-stage" hidden></div>
         <!-- Panel tabs: show or hide the top bar, the bottom bar and the
              settings panel (src/editor/main.js, remembered per screen layout). On
              phones in landscape the board gets the room back; on desktops
@@ -224,7 +233,7 @@
               <input type="number" id="rotation-number" aria-label="Rotation" min="-180" max="180" step="1" value="0" />
             </div>
             <!-- PLACEHOLDER: not designed. Selected asset configurer entry (B-008/B-010). -->
-            <button id="asset-configurer-btn" type="button" aria-haspopup="dialog" aria-controls="asset-configurer-dialog">Configure asset</button>
+            <button id="asset-configurer-btn" type="button" title="Configure this asset [Shift+E]">Configure asset</button>
           </details>
 
           <details class="panel-section" open>
@@ -448,6 +457,9 @@
           </details>
         </div>
 
+        <!-- Asset view (Q1): the configurer's menus (src/viewer/) fill the panel. -->
+        <div id="asset-panel" class="panel-content asset-panel hidden"></div>
+
         <!-- Layers list docked below the properties (B-039). -->
         <section id="layers-dock" class="panel-section layers-dock">
           <div class="multiselect" id="layers-wrap">
@@ -471,8 +483,8 @@
          panel), the view zoom, then read-outs (src/editor/status-strip/), and on
          the right the keyboard-shortcut help (src/editor/shortcut-help/). -->
     <footer class="bar" id="bottom-bar">
-      <span id="guides-slot" hidden></span>
-      <label class="field">
+      <span id="guides-slot" class="scene-view-only" hidden></span>
+      <label class="field scene-view-only">
         <span>Guides</span>
         <select id="guides-select" title="Overlay the target wallpaper aspect ratio">
           <option value="off" selected>Off</option>
@@ -487,8 +499,11 @@
       <!-- PLACEHOLDER: not designed. View-only stage zoom, 10–800 %
            (src/editor/view-zoom/); also Ctrl + wheel over the stage and
            Ctrl + "+" / "-" / "0" (0 = Fit = 100 %). -->
-      <label>Zoom <input id="zoom-input" type="number" min="10" max="800" step="10" value="100" /></label>
-      <button id="zoom-fit" type="button">Fit</button>
+      <label class="scene-view-only">Zoom <input id="zoom-input" type="number" min="10" max="800" step="10" value="100" /></label>
+      <button id="zoom-fit" type="button" class="scene-view-only">Fit</button>
+      <!-- Asset view (Q2): the configurer's zoom, rotation, background, status and save
+           controls replace Guides and zoom here. -->
+      <div id="asset-view-strip" class="asset-view-strip" hidden></div>
       <!-- PLACEHOLDER: not designed. Read-outs: selected element, active layer,
            target aspect and screen resolution, sprite count, key hints. -->
       <span id="strip-selected" class="strip-readout"></span>
@@ -611,14 +626,6 @@
   <div id="drop-overlay" class="drop-overlay hidden" aria-hidden="true">
     <div class="drop-overlay-card">Drop a folder to use it as your library</div>
   </div>
-
-  <!-- PLACEHOLDER: not designed. Size the shared viewer to replace the scene view. -->
-  <dialog id="asset-configurer-dialog" aria-label="Asset configurer" style="position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box">
-    <div style="display:grid;grid-template-rows:auto minmax(0,1fr);height:100%">
-      <div><button id="asset-configurer-close" type="button" autofocus>Close</button></div>
-      <div id="asset-configurer-host"></div>
-    </div>
-  </dialog>
 
   <script type="module" src="dist/editor/editor.js"></script>
 </body>
