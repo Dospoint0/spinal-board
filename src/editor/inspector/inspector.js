@@ -30,6 +30,8 @@ import { createLookControls } from "./look-controls.js";
  *     populateLayerSelect(): layers (../layers/); setPreview(on): editor chrome (../chrome/);
  *     statusText(status): runtime status object -> status line text (../status-text.js);
  *     autoMatchSprite(id) (optional): one-shot Scene look auto-match (B-037);
+ *     onPlaybackChanged(sprite) (optional): the active sprite's animation, click animation,
+ *       loop or speed was changed here (B-085: an open configurer Playback menu follows);
  *     elements: inspector nodes keyed by their main.js names (see main.js) }
  * Out: { syncControlsToActive, syncBubblePanel, onActiveAnimationsChanged, rebuildAudioPanel,
  *   stopBubblePlacement, populateSpeedSelect, wireControls }
