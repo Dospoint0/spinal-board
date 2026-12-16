@@ -105,13 +105,14 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    * In:   library entry or null; optional variant ID, animation, draft key,
    *       initial PNG edit list, onImageEdits(list) -> Promise<boolean>, Spine companion edits
    *       (spineEdits) and onSpineEdits(companion|null) -> Promise<boolean>, colour ("#rrggbb"|null)
-   *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save) and
-   *       onFileUndone() (after an in-place save of this asset is undone).
+   *       and onColour(hex) -> Promise<boolean>, onFileSaved() (after an in-place save),
+   *       onFileUndone() (after an in-place save of this asset is undone), and bubble (the opening
+   *       sprite's speech-bubble settings or null) with onBubble(settings|null) -> Promise<boolean> (B-056).
    * Out:  the isolated preview sprite, or null when cleared or the variant is missing.
    * Why:  show the source plus the originating sprite's explicit edits without copying scene transforms.
    */
   function showCharacter(character, { variantId, animation, draftKey, imageEdits, onImageEdits,
-    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone } = {}) {
+    spineEdits, onSpineEdits, colour, onColour, onFileSaved, onFileUndone, bubble, onBubble } = {}) {
     previewTools.clear();
     pointerTools.reset(false);
     scene.resetStage();
@@ -133,7 +134,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
     previewTools.show(sprite, character.url, draft,
-      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits });
+      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, bubble, onBubble });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
     active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone };
@@ -220,7 +221,8 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
    * Out: promise of whether the id was known; updates the draft baseline after an in-place save,
    *   then calls the shown asset's onFileSaved() (PNG and Spine) so the host can clear the sprite's edits.
    * Why: future saves compare against the bytes this session wrote, and edits now in the source file
-   *   must not stay on the sprite (PNG edits would replay twice). */
+   *   must not stay on the sprite (PNG edits would replay twice); the PNG preview then re-reads the
+   *   saved file, or it would show the old decoded pixels without the edits (B-070). */
   async function markSaved(id, hash) {
     const entry = saves.get(id);
     if (!entry) return false;
@@ -228,6 +230,7 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     if (entry.onFileSaved) await entry.onFileSaved();
     if (entry.kind === "png" && active?.sprite === entry.sprite) {
       await scene.setSpriteImageEdits(entry.sprite.id, { v: 1, ops: [] });
+      await scene.reloadFileImage(entry.character.id);
     }
     return true;
   }

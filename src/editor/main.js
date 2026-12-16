@@ -168,7 +168,6 @@ scene.on("status", (sprite, status) => {
 scene.on("animationsChanged", (sprite, names, selected) => {
   if (sprite.id === scene.activeSpriteId) {
     inspector.onActiveAnimationsChanged(sprite, names, selected, { forceDefault: true });
-    if (sprite.bubble) inspector.populateBubbleBones(sprite); // bones are known once loaded
     // Fitting completes after this event.
     if (stageInteraction.isEditMode()) requestAnimationFrame(stageInteraction.updateEditOverlays);
   }
@@ -417,18 +416,9 @@ const inspector = createInspector({
     snippetPreviewBtn: $("snippet-preview"),
     snippetClearBtn: $("snippet-clear"),
     snippetHint: $("snippet-hint"),
-    bubbleShape: $("bubble-shape"),
-    bubbleOptions: $("bubble-options"),
-    bubbleTheme: $("bubble-theme"),
-    bubbleLines: $("bubble-lines"),
-    bubbleOrder: $("bubble-order"),
-    bubbleSize: $("bubble-size"),
-    bubbleSeconds: $("bubble-seconds"),
-    bubblePreview: $("bubble-preview"),
+    bubbleSection: $("bubble-section"),
     bubblePlaceBtn: $("bubble-place"),
     bubblePlaceReset: $("bubble-place-reset"),
-    bubbleBoneField: $("bubble-bone-field"),
-    bubbleBone: $("bubble-bone"),
     bubblePlaceHint: $("bubble-place-hint"),
     statusEl,
   },

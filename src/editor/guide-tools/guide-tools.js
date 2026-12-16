@@ -48,7 +48,7 @@ export function createGuideTools(deps) {
       footerAnchor: guidesSlot,
       // B-039 (D1): the aspect-ratio field lives in the guides panel.
       aspectControl: guidesSelect.closest("label"),
-      panelAnchor: scaleRange.closest("section"),
+      panelAnchor: scaleRange.closest(".panel-section"),
       renderScale: scaleControl.render,
       getActiveSprite,
       pinSprite,

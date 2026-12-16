@@ -162,13 +162,13 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
     }, { outlines: false, rows: false });
   }
 
-  /** In: ordered source steps. Out: copies steps to all triggers, preserving each loop and ending idle.
-   * Why: apply-to-all copies data, never introduces shared step references. */
-  function applyToAll(steps) {
+  /** In: source action { loop, steps, endIdle }. Out: copies the whole action to every trigger.
+   * Why: owner 2026-12-15: Loop and End idle travel with the steps; apply-to-all copies data,
+   *   never shared step references. */
+  function applyToAll(action) {
     update((file) => {
-      file.defaultAction = { loop: file.defaultAction?.loop ?? false, steps: structuredClone(steps),
-        endIdle: file.defaultAction?.endIdle ?? null };
-      for (const hitbox of file.hitboxes) hitbox.action.steps = structuredClone(steps);
+      file.defaultAction = structuredClone(action);
+      for (const hitbox of file.hitboxes) hitbox.action = structuredClone(action);
     }, { outlines: false });
   }
 

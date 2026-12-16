@@ -2,7 +2,7 @@
  * action-steps-editor.js: edit one companion v2 action at a time. PLACEHOLDER: not designed.
  *
  * INDEX
- *   createActionStepsEditor  mount the action editor and its private steps clipboard
+ *   createActionStepsEditor  mount the action editor and its private action clipboard
  *     show                   replace the active target without clearing the clipboard
  *     renderRows             rebuild rows after structural changes
  *     publish                commit a detached action snapshot to the coordinator
@@ -13,23 +13,23 @@
  *     dropIndex              find the intended row or reject the drop
  *     openMenu / closeMenu   show step commands and dismiss without a right-up race
  *     handleShortcut         handle local copy/paste only outside native editing
- *     runCommand             copy, paste or apply detached steps
+ *     runCommand             copy, paste or apply a detached action (steps, Loop, End idle)
  *   modelNames               select only names valid in a companion
  *   nativeEditing            detect text selection or a native form editor
  *
  * NOTES
- *   The coordinator owns targets, persistence and playback. Apply to all publishes
- *   only source steps; the coordinator clones them per destination and keeps each
- *   loop and endIdle. The action-level Loop checkbox sits beside End idle (B-065).
+ *   The coordinator owns targets, persistence and playback. Copy/paste and Apply to
+ *   all carry the whole action: steps, loop and endIdle (owner 2026-12-15); the
+ *   coordinator clones it per destination. The Loop checkbox sits beside End idle (B-065).
  */
 
 import { COMPANION_LIMITS as LIMITS } from "../runtime/companion-format.js";
 import { actionButton, actionSelect, createActionStepRow, defaultActionStep, labelField } from "./action-step-row.js";
 
 /**
- * In:   { onChange(nextAction), onPlay(), onApplyToAll(steps) }.
+ * In:   { onChange(nextAction), onPlay(), onApplyToAll(action) } (action: { loop, steps, endIdle }).
  * Out:  { element, show({ action, animations, parts, enabled }), closeMenu }; starts disabled.
- * Why:  one mounted draft editor can switch triggers while keeping its steps clipboard.
+ * Why:  one mounted draft editor can switch triggers while keeping its action clipboard.
  * Side effects: native DOM events call the host with snapshots, never the editor's data.
  */
 export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
@@ -244,13 +244,18 @@ export function createActionStepsEditor({ onChange, onPlay, onApplyToAll }) {
   }
 
   /** In: copy, paste or apply command. Out: clipboard update, edited action or host request.
-   *  Why: loop and endIdle belong to their trigger and must not travel with copied/replaced steps. */
+   *  Why: owner 2026-12-15: an action's Loop and End idle travel with its steps when copied,
+   *    pasted or applied to all, so the destination plays the same set. */
   function runCommand(command) {
     if (!enabled) return;
     closeMenu(true);
-    if (command === "copy") copied = structuredClone(current.steps);
-    else if (command === "paste" && copied !== null) publish({ ...current, steps: structuredClone(copied) }, true);
-    else if (command === "apply") onApplyToAll(structuredClone(current.steps));
+    const action = () => ({ loop: current.loop, steps: structuredClone(current.steps), endIdle: current.endIdle });
+    if (command === "copy") copied = action();
+    else if (command === "paste" && copied !== null) {
+      show({ action: copied, animations: names.animations, parts: names.parts, enabled }); // redraws Loop and End idle too
+      onChange(structuredClone(current));
+    }
+    else if (command === "apply") onApplyToAll(action());
   }
 
   return { element, show, closeMenu };

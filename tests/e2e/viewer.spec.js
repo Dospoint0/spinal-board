@@ -16,7 +16,8 @@
  *   Tests: page boot, Spine folder (button, drop), PNG (button, drop), GIF/video, controls,
  *     Spine Parts and bone filters, pointer tools (Interact default, Draw hitboxes, Select parts
  *     click/box, Pan, wheel zoom), the animation-parts switch combined with the other filters, and
- *     the B-052 host contract (spineEdits/onSpineEdits, colour/onColour, onFileSaved after in-place save)
+ *     the B-052 host contract (spineEdits/onSpineEdits, colour/onColour, onFileSaved after in-place save),
+ *     B-056: no Speech bubble menu standalone; the bubble/onBubble host contract
  */
 import { test, expect } from "playwright/test";
 import { mkdir, copyFile, readFile } from "node:fs/promises";
@@ -239,9 +240,11 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("steps").focus();
   await action("steps").press("Control+v");
   await expect(action("animation")).toHaveValue("jump");
+  // Owner 2026-12-15: paste carries the action's Loop and End idle with its steps.
+  await expect(action("end-idle")).toHaveValue("idle");
   await action("animation").selectOption("walk");
   const { defaultAction, hitboxes } = (await inspection()).draft;
-  expect(defaultAction).toMatchObject({ endIdle: null, steps: [{ name: "walk" }] });
+  expect(defaultAction).toMatchObject({ loop: false, endIdle: "idle", steps: [{ name: "walk" }] });
   expect(hitboxes[0].action).toMatchObject({ endIdle: "idle", steps: [{ name: "jump" }] });
   await action("drag").click({ button: "right" });
   await action("apply-all").click();
@@ -251,14 +254,10 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   await action("drag").nth(1).press("ArrowUp");
   expect((await inspection()).draft.defaultAction.steps.map(({ type }) => type)).toEqual(["bubble", "animation"]);
 
-  // B-065: loop belongs to the action (set), stays with its trigger, and a looping Play gives way.
+  // B-065: loop belongs to the action (set), and a looping Play gives way to a stage click.
   await action("loop").check();
-  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: null });
+  expect((await inspection()).draft.defaultAction).toMatchObject({ loop: true, endIdle: "idle" });
   expect((await inspection()).draft.hitboxes[0].action.loop).toBe(false);
-  await action("drag").first().click({ button: "right" });
-  await action("apply-all").click();
-  expect((await inspection()).draft.defaultAction.loop).toBe(true);
-  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: false, endIdle: "idle" });
   const status = page.locator("[data-viewer-spine-status]");
   await action("play").click();
   await expect(status).toHaveText("Playing");
@@ -267,6 +266,12 @@ test("Spine tools draw a bone-following hitbox and audition detached inline acti
   const looping = await outline.boundingBox();
   await page.mouse.click(looping.x + looping.width / 2, looping.y + looping.height / 2);
   await expect(status).toHaveText("Played");
+  // Owner 2026-12-15: apply to all copies Loop and End idle with the steps.
+  await action("trigger").selectOption("");
+  await action("drag").first().click({ button: "right" });
+  await action("apply-all").click();
+  expect((await inspection()).draft.defaultAction.loop).toBe(true);
+  expect((await inspection()).draft.hitboxes[0].action).toMatchObject({ loop: true, endIdle: "idle" });
   expect(errors).toEqual([]);
 });
 
@@ -813,5 +818,47 @@ test("B-052 host contract: an in-place Spine save calls onFileSaved so the host 
   expect(await page.evaluate(() => window.__fileSaved)).toBe(1);
   // The saved draft stays in the preview (it now matches the file) and can be saved again.
   expect(await page.evaluate(async () => !!(await window.__spinalViewer.getSaveData()))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("B-056: the standalone viewer has no Speech bubble menu", async ({ page }) => {
+  const { errors } = await openSpine(page);
+  await expect(page.locator("[data-viewer-tool]").first()).toBeVisible();
+  await expect(page.locator('[data-viewer-tool="bubble"]')).toHaveCount(0);
+  await expect(page.locator("[data-viewer-bubble-shape]")).toHaveCount(0);
+  // Re-shown without host options (standalone), still none.
+  await showAsHost(page, () => ({}));
+  await expect(page.locator('[data-viewer-tool="bubble"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("B-056 host contract: bubble seeds the Speech bubble menu and onBubble gets each change", async ({ page }) => {
+  const { errors } = await openSpine(page);
+  await showAsHost(page, () => ({
+    bubble: { shape: "box", theme: "vn", lines: ["Seeded"], order: "cycle", size: "m", seconds: 0, place: null, bone: "" },
+    onBubble: async (bubble) => { (window.__bubbles ??= []).push(bubble); return bubble?.theme !== "pixel"; },
+  }));
+  const menu = page.locator('[data-viewer-tool="bubble"]');
+  await expect(menu).toBeVisible();
+  const control = (name) => menu.locator(`[data-viewer-bubble-${name}]`);
+  await expect(control("shape")).toHaveValue("box");
+  await expect(control("lines")).toHaveValue("Seeded");
+  expect(await page.evaluate(() => window.__bubbles ?? [])).toEqual([]); // opening is not a change
+
+  await control("lines").fill("One\nTwo");
+  await expect.poll(() => page.evaluate(() => window.__bubbles.at(-1)?.lines)).toEqual(["One", "Two"]);
+  // Preview shows the next line on the configurer's own preview.
+  await control("preview").click();
+  await expect(page.locator("[data-viewer-stage] .sb-bubble:not(.sb-out) .sb-text")).toHaveText("One");
+  // Spine bones are offered as anchors.
+  expect(await control("bone").locator("option").count()).toBeGreaterThan(1);
+
+  // Refused by the host: the menu shows the previous settings again.
+  await control("theme").selectOption("pixel");
+  await expect(control("theme")).toHaveValue("vn");
+  // "No bubble" hands null to the host and hides the options.
+  await control("shape").selectOption("");
+  await expect.poll(() => page.evaluate(() => window.__bubbles.at(-1))).toBeNull();
+  await expect(control("theme")).toBeHidden();
   expect(errors).toEqual([]);
 });

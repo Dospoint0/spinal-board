@@ -28,8 +28,8 @@ import { createLookControls } from "./look-controls.js";
  *     statusText(status): runtime status object -> status line text (../status-text.js);
  *     autoMatchSprite(id) (optional): one-shot Scene look auto-match (B-037);
  *     elements: inspector nodes keyed by their main.js names (see main.js) }
- * Out: { syncControlsToActive, onActiveAnimationsChanged, populateBubbleBones,
- *   rebuildAudioPanel, stopBubblePlacement, populateSpeedSelect, wireControls }
+ * Out: { syncControlsToActive, onActiveAnimationsChanged, rebuildAudioPanel,
+ *   stopBubblePlacement, populateSpeedSelect, wireControls }
  * Why: everything comes in explicitly, so this sub-module never imports main.js. */
 export function createInspector(deps) {
   const ctx = { ...deps };
@@ -119,7 +119,6 @@ export function createInspector(deps) {
   return {
     syncControlsToActive,
     onActiveAnimationsChanged: parts.onActiveAnimationsChanged,
-    populateBubbleBones: parts.populateBubbleBones,
     rebuildAudioPanel: parts.rebuildAudioPanel,
     stopBubblePlacement: parts.stopBubblePlacement,
     populateSpeedSelect: parts.populateSpeedSelect,

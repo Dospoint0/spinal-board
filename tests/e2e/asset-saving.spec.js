@@ -8,6 +8,8 @@
  *   reAddHero         replace all sprites by a fresh hero40 sprite and wait for its companion (B-071)
  *   heroCompanionState   hero40's variant companion URLs and the fresh sprite's file companion parts
  *   stageSignature    stage pixel signature after one fresh frame
+ *   previewPixels     the configurer preview canvas as RGBA bytes (from a screenshot)
+ *   pixelDistance     mean absolute channel difference of two RGBA byte arrays
  *   expectPngInPlaceSaveOnStage   B-063 PNG in-place save + undo checks on the stage
  *   videoState / markVideo   a video sprite's <video> state / start counting its loop restarts (B-072)
  */
@@ -213,6 +215,26 @@ function stageSignature(page) {
   });
 }
 
+/** In: editor page with the asset configurer open.
+ * Out: promise of the preview canvas's RGBA bytes (array), decoded from an element screenshot.
+ * Why: B-070: the preview's WebGL canvas keeps no drawing buffer, so read what is on screen. */
+async function previewPixels(page) {
+  const png = await page.locator("#asset-configurer-dialog [data-viewer-stage] canvas").screenshot();
+  return page.evaluate(async (b64) => {
+    const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+    ctx.drawImage(bitmap, 0, 0);
+    return [...ctx.getImageData(0, 0, bitmap.width, bitmap.height).data];
+  }, png.toString("base64"));
+}
+
+/** In: two RGBA byte arrays of the same length. Out: mean absolute channel difference (0-255). */
+function pixelDistance(a, b) {
+  let sum = 0;
+  for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
 /** In: editor page whose library holds one PNG (characterId), with in-place saving available.
  * Out: assertions on edit lists, sibling edits and stage pixels across an in-place save and its undo.
  * Why: B-063: after an in-place save every loaded sprite of the file must draw from the saved bytes
@@ -248,12 +270,19 @@ async function expectPngInPlaceSaveOnStage(page, characterId) {
   const original = await stageSignature(page);
   await page.locator("#asset-configurer-btn").click();
   const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  const previewOriginal = await previewPixels(page);
   const adjust = dialog.locator('form[data-viewer-png-tool="colour-adjust"]');
   await adjust.locator('[name="brightness"]').fill("0.4");
   await adjust.getByRole("button", { name: "Apply", exact: true }).click();
   await expect.poll(spriteState).toMatchObject({ target: 1, sibling: [crop] });
   const edited = await stageSignature(page);
   expect(edited).not.toBe(original);
+  await expect.poll(async () => pixelDistance(await previewPixels(page), previewOriginal)).toBeGreaterThan(5);
+  const previewEdited = await previewPixels(page);
+  // B-070: share of the edit's own effect by which the preview differs from the edited picture.
+  const previewOffEdited = async () => pixelDistance(await previewPixels(page), previewEdited)
+    / pixelDistance(previewEdited, previewOriginal);
   // Distance from the edited picture, relative to the edit's own effect (encode/decode rounding allowed).
   const offEdited = async () => Math.abs((await stageSignature(page)) - edited) / Math.abs(edited - original);
   const cropped = { target: 0, sibling: [crop], siblingSize: { width: 48, height: 24 } };
@@ -263,6 +292,7 @@ async function expectPngInPlaceSaveOnStage(page, characterId) {
   // The file holds the edit: the sprite's list is cleared, yet the stage still shows the edited pixels.
   await expect.poll(spriteState).toEqual(cropped);
   await expect.poll(offEdited, { message: "stage shows the saved file" }).toBeLessThan(0.02);
+  await expect.poll(previewOffEdited, { message: "configurer preview shows the saved file (B-070)" }).toBeLessThan(0.05);
   // B-064: undo restores the old file and the sprite's edit; the stage shows the same picture.
   await dialog.locator("[data-viewer-undo]").click();
   await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Undone");
