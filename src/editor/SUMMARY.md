@@ -58,4 +58,4 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 - The editor's scene uses `applyHidden: true` (hidden sprites/parts are not drawn or hit); wallpapers keep the runtime default and still draw them. Locked sprites: see `stage/SUMMARY.md`. Lock checks outside `layers/` use `scene.isSpriteLocked(sprite)` (own, layer or category lock), never `sprite.locked`.
 
 ## Tests
-`tests/e2e/` (editing, editor-controls, editor-layout, shortcut-help, scenes, layers, layers-elements, layers-panels, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
+`tests/e2e/` (bubble-panel, editing, editor-controls, editor-layout, shortcut-help, scenes, layers, layers-elements, layers-panels, picker, perspective, layout, disclaimer, export, elements, zoom specs); the guide maths it calls: `guides-math`, `perspective-math`; status wording: `status-text` (Node)
