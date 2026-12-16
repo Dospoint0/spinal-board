@@ -92,6 +92,70 @@ test("selecting a bubble shows the bubble panel; its controls edit look, eye and
   await expect(page.locator("#bubble-place")).toBeEnabled();
 });
 
+test("bubble rows: one per bubble element under its sprite's layer on All and Overlays; select, eye and lock", async ({ page }) => {
+  await bootEditor(page);
+  const bubbleRow = (key) => page.locator(`#layers-list .bubble-item[data-bubble-id="${key}"]`);
+  await expect(page.locator("#layers-list .bubble-item")).toHaveCount(0);
+  const id = await addBubble(page);
+  const row = bubbleRow(id);
+  await expect(row).toHaveCount(1);
+  // On All the row follows its sprite's row, in the sprite's layer.
+  const order = await page.evaluate(() => [...document.querySelectorAll("#layers-list > .layer-item")]
+    .map((r) => r.dataset.bubbleId ? `b:${r.dataset.bubbleId}` : r.dataset.spriteId ? `s:${r.dataset.spriteId}` : "layer"));
+  expect(order.indexOf(`b:${id}`)).toBe(order.indexOf(`s:${id}`) + 1);
+  const layer = await page.evaluate((key) => window.__spineViewer.scene.sprites.get(key).layer, id);
+  await expect(row).toHaveAttribute("data-layer-id", layer);
+  await expect(row.locator(".element-kind")).toHaveAttribute("aria-label", "Speech bubble");
+
+  // Overlays lists the bubble only; Models lists the sprite only.
+  await page.locator('.layers-panel-tab[data-panel="overlays"]').click();
+  await expect(row).toHaveCount(1);
+  await expect(page.locator(`#layers-list .element-item[data-sprite-id="${id}"]`)).toHaveCount(0);
+  await page.locator('.layers-panel-tab[data-panel="models"]').click();
+  await expect(row).toHaveCount(0);
+  await expect(page.locator(`#layers-list .element-item[data-sprite-id="${id}"]`)).toHaveCount(1);
+  await page.locator('.layers-panel-tab[data-panel="all"]').click();
+
+  // The name selects the bubble (bubble panel); the sprite's name selects the sprite again.
+  await row.locator(".element-name").click();
+  await expect(page.locator("#bubble-panel")).toBeVisible();
+  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(page.locator(`#layers-list .element-item[data-sprite-id="${id}"]`)).not.toHaveAttribute("aria-current", "true");
+  await page.locator(`#layers-list .element-item[data-sprite-id="${id}"] .element-name`).click();
+  await expect(page.locator("#panel-content")).toBeVisible();
+  await expect(row).not.toHaveAttribute("aria-current", "true");
+
+  // Eye and lock set the bubble's own flags (saved); the sprite's flags stay.
+  await row.locator(".element-eye").click();
+  await row.locator(".element-lock").click();
+  await expect(row.locator(".element-eye")).toHaveAttribute("aria-pressed", "true");
+  await expect(row.locator(".element-lock")).toHaveAttribute("aria-pressed", "true");
+  expect(await bubbleOf(page, id)).toMatchObject({ hidden: true, locked: true });
+  expect(await page.evaluate((key) => window.__spineViewer.scene.sprites.get(key).hidden, id)).toBe(false);
+  await reloadEditor(page);
+  await expect(bubbleRow(id).locator(".element-eye")).toHaveAttribute("aria-pressed", "true");
+  await expect(bubbleRow(id).locator(".element-lock")).toHaveAttribute("aria-pressed", "true");
+  await bubbleRow(id).locator(".element-eye").click();
+  await expect(bubbleRow(id)).toHaveAttribute("data-shown", "true");
+
+  // Hidden with its sprite: the row stays, marked as not shown.
+  await page.locator(`#layers-list .element-item[data-sprite-id="${id}"] .element-eye`).click();
+  await expect(bubbleRow(id)).toHaveAttribute("data-shown", "false");
+  await page.locator(`#layers-list .element-item[data-sprite-id="${id}"] .element-eye`).click();
+
+  // The row moves with its sprite to another layer and goes with the bubble.
+  const other = await page.evaluate((key) => {
+    const s = window.__spineViewer.scene;
+    s.addLayer("Second");
+    const target = s.layers.find((l) => l.name === "Second").id;
+    s.setSpriteLayer(key, target);
+    return target;
+  }, id);
+  await expect(bubbleRow(id)).toHaveAttribute("data-layer-id", other);
+  await page.evaluate((key) => window.__spineViewer.scene.setSpriteBubble(key, null), id);
+  await expect(bubbleRow(id)).toHaveCount(0);
+});
+
 test("the bubble panel leaves for the asset panel when the sprite is selected or loses its bubble", async ({ page }) => {
   await bootEditor(page);
   const id = await addBubble(page);

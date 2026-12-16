@@ -18,7 +18,7 @@ How it works: `main.js` is the composition root: it boots the library, creates t
 | `scenes/` | Named scenes, scene files, examples, scene list |
 | `sprites/` | Characters on the stage (add, remove, change, select), counter, empty-stage card, add/reset buttons |
 | `inspector/` | Sprite inspector: playback, appearance, audio, snippet trimming; the bubble panel (placement, look, eye/lock; B-056) |
-| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with category panels (All/Media/Overlays/Models: indicators, swipe, category eye/lock; B-057), layer collapse/eye/lock (B-058–B-060) and element rows under each layer (type icon, select, eye, lock, edit; B-007) |
+| `layers/` | Layer select, docked layers list (add, rename, reorder, delete; Layers button collapses it) with category panels (All/Media/Overlays/Models: indicators, swipe, category eye/lock; B-057), layer collapse/eye/lock (B-058–B-060) and element rows under each layer (type icon, select, eye, lock, edit; B-007), plus bubble element rows on Overlays/All (B-056) |
 | `panel-modes/` | Context-based right panel: selection context (none / sprite / background / bubble) -> panel shown, the Asset/Background switch, the empty message (B-039, B-056) |
 | `bubble-selection/` | Which speech-bubble element is selected (always the active sprite's; view state, B-056) |
 | `status-strip/` | Bottom-strip read-outs: selected element, layer, aspect + screen resolution, key hints (B-039) |

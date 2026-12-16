@@ -358,6 +358,7 @@ const layers = createLayers({
   getActiveSprite,
   charactersById,
   openConfigurer: configurerDialog.openConfigurer,
+  bubbleSelection,
   elements: {
     layerSelect,
     layersPanel,
