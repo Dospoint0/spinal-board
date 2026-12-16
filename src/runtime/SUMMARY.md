@@ -59,6 +59,7 @@ How it works: `SceneController` (scene.js) owns sprites and layers. Each sprite 
 | File | Holds |
 |---|---|
 | `scene.js` | Scene controller: sprites, layers, flags, click handling, serialisation |
+| `scene-bubbles.js` | SceneController's speech-bubble methods (click/step bubbles, "Position on stage", content, look, eye/lock, element list, hit test, place, pinning), installed onto the controller's prototype |
 | `spine-player.js` | Model playback and the shared-canvas `StageRenderer` |
 | `model-orientation.js` | Fit-centred camera roll, mirror composition and point rotation |
 | `blend-compositor.js` / `stage-backdrop.js` | Lazy WebGL pass that blends whole sprites / backdrop colour, image or video in WebGL with CSS cover framing |
