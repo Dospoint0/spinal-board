@@ -9,8 +9,9 @@
  *   showAsHost           re-show the opened asset with embedded-host options
  *   chooseStepAnimation  pick a step's animation in its combobox (B-084)
  *   addStep              add one animation step to the shown action
- *   Tests: default click/hold kept apart + Interact press/hold, hitbox hold via host round trip
- *     + reload + apply-to-all per kind, ZIP save carries the hold action, LEGACY hold steps converted
+ *   Tests: default click/hold kept apart + Interact press/hold, Interact looping hold ends after its
+ *     pass on release (fixme, Q18), hitbox hold via host round trip + reload + apply-to-all per kind,
+ *     ZIP save carries the hold action, LEGACY hold steps converted
  */
 import { test, expect } from "playwright/test";
 import { readFile } from "node:fs/promises";
@@ -130,6 +131,51 @@ test("default click and hold actions are edited apart, and Interact plays the ho
   await expect(status).toHaveText("Played");
   expect(await played()).toEqual(["jump"]);
   await page.mouse.up();
+  expect(errors).toEqual([]);
+});
+
+// PROVISIONAL: depends on a public runtime member that ends a looping action after its current pass
+// (B-087 Q18 for the configurer; `spineActionRun` is runtime-internal). Fails today: the loop never ends.
+test.fixme("Interact: a held looping hold action loops while held, finishes its current pass after release, then idles", async ({ page }) => {
+  const { errors, canvas, action, kind, inspection } = await openSpine(page);
+  const idle = (await page.evaluate(() => window.__spinalViewer.inspect())).animation;
+  await addStep(action, "jump");
+  await kind.selectOption("hold");
+  await addStep(action, "run");
+  const status = page.locator("[data-viewer-spine-status]");
+  const clearStatus = () => page.evaluate(() => { document.querySelector("[data-viewer-spine-status]").value = ""; });
+  const played = async () => names((await inspection()).played);
+
+  // One pass of the hold action, timed with Play while it is still finite.
+  let start = Date.now();
+  await action("play").click();
+  await expect(status).toHaveText("Played");
+  const pass = Date.now() - start;
+  await action("loop").check();
+  expect((await inspection()).companion.defaultHoldAction.loop).toBe(true);
+
+  // Held: the looping hold set keeps going past several passes.
+  const centre = [canvas.x + canvas.width / 2, canvas.y + canvas.height / 2];
+  await clearStatus();
+  await page.mouse.move(...centre);
+  await page.mouse.down();
+  await expect(status).toHaveText("Playing");
+  expect(await played()).toEqual(["run"]);
+  await page.waitForTimeout(3 * pass);
+  await expect(status).toHaveText("Playing");
+
+  // Released: it completes (not cancelled) within its current pass, then the preview is idle.
+  start = Date.now();
+  await page.mouse.up();
+  await expect(status).toHaveText("Played", { timeout: pass + 2000 });
+  expect(Date.now() - start).toBeLessThan(pass + 1500);
+  expect((await page.evaluate(() => window.__spinalViewer.inspect())).animation).toBe(idle);
+
+  // A quick press still plays the click.
+  await clearStatus();
+  await page.mouse.click(...centre);
+  await expect(status).toHaveText("Played");
+  expect(await played()).toEqual(["jump"]);
   expect(errors).toEqual([]);
 });
 
