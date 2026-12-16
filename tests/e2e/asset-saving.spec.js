@@ -5,8 +5,11 @@
  * INDEX
  *   writeOpfsFiles    seed an OPFS directory from fixture bytes
  *   readOpfsText      read one OPFS file as text (null when missing)
+ *   reAddHero         replace all sprites by a fresh hero40 sprite and wait for its companion (B-071)
+ *   heroCompanionState   hero40's variant companion URLs and the fresh sprite's file companion parts
  *   stageSignature    stage pixel signature after one fresh frame
  *   expectPngInPlaceSaveOnStage   B-063 PNG in-place save + undo checks on the stage
+ *   videoState / markVideo   a video sprite's <video> state / start counting its loop restarts (B-072)
  */
 import { test, expect } from "playwright/test";
 import { chromium } from "playwright";
@@ -50,6 +53,31 @@ async function readOpfsText(page, dirName, name) {
       return null;
     }
   }, { dirName, name });
+}
+
+/** In: editor page with the hero40 folder library mounted.
+ * Out: Promise<void> once a fresh hero40 sprite (all others removed) has loaded and its companion fetch settled.
+ * Why: B-071: only a new load reads the variant's `companion` entry from the library list. */
+async function reAddHero(page) {
+  await page.evaluate(() => {
+    const v = window.__spineViewer;
+    for (const s of v.sprites()) v.scene.removeSprite(s.id);
+    window.__reAdded = v.scene.addSprite("hero40");
+  });
+  // A Spine load emits `loaded` once, and again with `companion` set when the companion settles.
+  await page.waitForFunction(() => {
+    const s = window.__reAdded;
+    const entry = Object.values(window.__spineViewer.CHARACTERS.find((c) => c.id === "hero40").variants)[0];
+    return s.status?.code === "loaded" && (!entry.companion || s.status.companion !== undefined);
+  });
+}
+
+/** In: editor page after reAddHero. Out: { companions: per-variant companion URL or null, hidden: file companion's hidden parts or null }. */
+function heroCompanionState(page) {
+  return page.evaluate(() => ({
+    companions: Object.values(window.__spineViewer.CHARACTERS.find((c) => c.id === "hero40").variants).map((v) => v.companion ?? null),
+    hidden: window.__reAdded.model.companion?.parts?.hidden ?? null,
+  }));
 }
 
 async function heroPayload() {
@@ -125,6 +153,51 @@ test("static editor saves a Spine companion in place with folder access, clears 
   // B-064: undo restores the sprite's pre-save edits and the pre-save (absent) file companion.
   await expect.poll(spriteEdits).toEqual({ hidden: [slot], tint: "#25a649" });
   expect(await stageCompanion()).toEqual({ file: null, effective: [slot] });
+  // B-071: the undo deleted the created companion, so a fresh load of the sprite has none.
+  await page.keyboard.press("Escape");
+  await reAddHero(page);
+  expect(await heroCompanionState(page)).toEqual({ companions: [null], hidden: null });
+  } finally {
+    await context.close();
+  }
+});
+
+// B-071: the rescan after an in-place save must also associate a newly created companion with its
+// skeleton, so a later load of that variant in the session (remove and re-add) reads the file.
+test("static editor associates a companion created by an in-place save with later loads of its sprite (B-071)", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "File System Access API is Chromium-only");
+  const context = await chromium.launchPersistentContext(testInfo.outputPath("profile"), { viewport: { width: 1280, height: 800 } });
+  try {
+  const page = context.pages()[0] ?? await context.newPage();
+  await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgentData", { value: { brands: [{ brand: "Chromium", version: "999" }] }, configurable: true });
+    try { localStorage.setItem("spinalBoard.disclaimerSeen", "1"); } catch {}
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("hero40");
+  });
+  await page.goto(SITE);
+  await page.waitForFunction(() => !!window.__spineViewer);
+  await writeOpfsFiles(page, "hero40", await heroPayload());
+  await page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" }).click();
+  await page.waitForFunction(() => window.__spineViewer?.CHARACTERS?.some((c) => c.id === "hero40"));
+  await page.locator("#stage-empty").getByRole("button", { name: /Add character/ }).click();
+  await page.locator('.picker-cell[data-id="hero40"]').click();
+  await page.waitForFunction(() => !!window.__spineViewer?.player?.skeleton);
+  const closePicker = page.locator("#picker-close");
+  if (await closePicker.isVisible()) await closePicker.click();
+  await page.locator("#asset-configurer-btn").click();
+  const dialog = page.locator("#asset-configurer-dialog");
+  await expect(dialog.locator("[data-viewer-status]")).toHaveText("loaded");
+  const part = dialog.locator("[data-viewer-spine-part]").first();
+  const slot = await part.getAttribute("data-viewer-spine-part");
+  await part.uncheck();
+  await dialog.locator("[data-viewer-save-mode]").selectOption("inplace");
+  await dialog.locator("[data-viewer-save-btn]").click();
+  await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Saved");
+  expect(JSON.parse(await readOpfsText(page, "hero40", "hero40_00.spinal.json")).parts.hidden).toContain(slot);
+  await page.keyboard.press("Escape");
+  await reAddHero(page);
+  await expect.poll(() => heroCompanionState(page)).toEqual({ companions: ["library/hero40_00.spinal.json"], hidden: [slot] });
   } finally {
     await context.close();
   }
@@ -244,6 +317,106 @@ test("static editor in-place PNG save shows the saved pixels on the stage at onc
   await page.waitForFunction(() => window.__spineViewer?.CHARACTERS?.some((c) => c.kind === "image"));
   const characterId = await page.evaluate(() => window.__spineViewer.CHARACTERS.find((c) => c.kind === "image").id);
   await expectPngInPlaceSaveOnStage(page, characterId);
+  } finally {
+    await context.close();
+  }
+});
+
+/** In: editor page, sprite id of a video sprite.
+ * Out: { error, paused, time, wraps } of its <video>; `wraps` counts loop restarts since `markVideo`.
+ * Why: B-072: a rescan revokes the asset source's blob URLs, possibly under a playing video. */
+function videoState(page, spriteId) {
+  return page.evaluate((id) => {
+    const video = window.__spineViewer.scene.sprites.get(id)?.model?.videoEl;
+    if (!video) return null;
+    return { error: video.error?.code ?? null, paused: video.paused, time: video.currentTime, wraps: video.__wraps ?? 0 };
+  }, spriteId);
+}
+
+/** In: editor page, video sprite id. Out: Promise<void>; starts counting loop restarts on its <video>. */
+function markVideo(page, spriteId) {
+  return page.evaluate((id) => {
+    const video = window.__spineViewer.scene.sprites.get(id).model.videoEl;
+    video.__wraps = 0;
+    let last = video.currentTime;
+    video.addEventListener("timeupdate", () => {
+      if (video.currentTime < last) video.__wraps++;
+      last = video.currentTime;
+    });
+  }, spriteId);
+}
+
+// B-072: the rescan after an in-place save resets the runtime asset source, which revokes every cached
+// blob URL, including the one a looping video of the same folder is playing from.
+test("static editor keeps a looping folder video playing across an in-place save of another asset (B-072)", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "File System Access API is Chromium-only");
+  const context = await chromium.launchPersistentContext(testInfo.outputPath("profile"), { viewport: { width: 1280, height: 800 } });
+  try {
+    const page = context.pages()[0] ?? await context.newPage();
+    await serveStatic(page, SITE, process.cwd(), (path) => artifact.test(path), []);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "userAgentData", { value: { brands: [{ brand: "Chromium", version: "999" }] }, configurable: true });
+      try { localStorage.setItem("spinalBoard.disclaimerSeen", "1"); } catch {}
+      window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("media");
+    });
+    await page.goto(SITE);
+    await page.waitForFunction(() => !!window.__spineViewer);
+    const base64 = async (path) => (await readFile(path)).toString("base64");
+    await writeOpfsFiles(page, "media", [
+      { name: "sample.png", base64: await base64("tests/fixtures/media/sample.png") },
+      { name: "sample.webm", base64: await base64("tests/fixtures/media/sample.webm") },
+    ]);
+    await page.locator("#stage-empty").getByRole("button", { name: "Choose library folder…" }).click();
+    await page.waitForFunction(() => ["image", "video"].every((kind) => window.__spineViewer?.CHARACTERS?.some((c) => c.kind === kind)));
+    const ids = await page.evaluate(() => Object.fromEntries(["image", "video"]
+      .map((kind) => [kind, window.__spineViewer.CHARACTERS.find((c) => c.kind === kind).id])));
+    // The PNG is the active sprite (the configurer edits it); the video plays beside it.
+    await page.locator("#stage-empty").getByRole("button", { name: /Add character/ }).click();
+    await page.locator(`.picker-cell[data-id=${JSON.stringify(ids.image)}]`).click();
+    const closePicker = page.locator("#picker-close");
+    if (await closePicker.isVisible()) await closePicker.click();
+    await page.waitForFunction((id) => [...window.__spineViewer.scene.sprites.values()]
+      .some((s) => s.characterId === id && s.status?.code === "loaded"), ids.image);
+    const addVideo = () => page.evaluate(async (id) => {
+      const sprite = window.__spineViewer.scene.addSprite(id, { activate: false, settings: { x: 0.2 } });
+      await new Promise((done) => { const wait = () => (["loaded", "error"].includes(sprite.status?.code) ? done() : setTimeout(wait, 20)); wait(); });
+      return { id: sprite.id, status: sprite.status.code };
+    }, ids.video);
+    const video = await addVideo();
+    expect(video.status).toBe("loaded");
+    await markVideo(page, video.id);
+    await expect.poll(async () => (await videoState(page, video.id)).wraps, { timeout: 10000 }).toBeGreaterThan(0);
+    // The stage pixels change with every video frame, so this save skips the B-063 pixel checks.
+    await page.locator("#asset-configurer-btn").click();
+    const dialog = page.locator("#asset-configurer-dialog");
+    const adjust = dialog.locator('form[data-viewer-png-tool="colour-adjust"]');
+    await adjust.locator('[name="brightness"]').fill("0.4");
+    await adjust.getByRole("button", { name: "Apply", exact: true }).click();
+    await dialog.locator("[data-viewer-save-mode]").selectOption("inplace");
+    await dialog.locator("[data-viewer-save-btn]").click();
+    await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Saved");
+    await dialog.locator("[data-viewer-undo]").click();
+    await expect(dialog.locator("[data-viewer-save-status]")).toHaveText("Undone");
+    await page.keyboard.press("Escape");
+    // After the save and its undo (two rescans), the same video keeps looping without an error.
+    await markVideo(page, video.id);
+    // Its blob URL is revoked by now (checked by hand, also with a 35 MB 6 s 1080p webm): Chromium keeps
+    // playing and looping a media element whose blob URL is revoked after it started loading.
+    await expect.poll(async () => (await videoState(page, video.id)).wraps, { timeout: 10000 }).toBeGreaterThan(1);
+    expect(await videoState(page, video.id)).toMatchObject({ error: null, paused: false });
+    // A reload of the video sprite reads the rescanned file.
+    await page.evaluate((id) => window.__spineViewer.scene.removeSprite(id), video.id);
+    const again = await addVideo();
+    expect(again.status).toBe("loaded");
+    await markVideo(page, again.id);
+    await expect.poll(async () => (await videoState(page, again.id)).wraps, { timeout: 10000 }).toBeGreaterThan(0);
+    // An editor reload restores the video sprite from the remembered folder and plays it.
+    await page.reload();
+    await page.waitForFunction((id) => [...(window.__spineViewer?.scene?.sprites?.values() ?? [])]
+      .some((s) => s.characterId === id && s.status?.code === "loaded"), ids.video);
+    const restored = await page.evaluate((id) => [...window.__spineViewer.scene.sprites.values()].find((s) => s.characterId === id).id, ids.video);
+    await markVideo(page, restored);
+    await expect.poll(async () => (await videoState(page, restored)).wraps, { timeout: 10000 }).toBeGreaterThan(0);
   } finally {
     await context.close();
   }
