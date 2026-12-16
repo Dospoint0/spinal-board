@@ -19,6 +19,13 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 #### Open (B-056, asked 2026-12-16, no answer yet)
 5. Can a locked sprite's bubble still be selected and moved in Edit mode? Current: only the bubble's own lock blocks it. Alternative: a locked sprite also locks its bubble.
 
+#### Open (TODO triage 2026-12-16, asked, no answer yet)
+6. Answered 2026-12-16: B-077 uses Shift+E (plain E stays Edit mode).
+7. B-078: what should cropping a Spine do? (a) clip the sprite on the stage to a rectangle saved per sprite in the scene; (b) crop the model's drawable area in the asset (`.spinal.json`), all sprites of it; (c) only a cropped PNG snapshot for export/stills.
+8. B-085: "edit base animations" means (a) pick the base/idle animation with its speed and loop in the configurer; (b) create new animations from existing ones (cut, reverse, speed) saved as new; (c) both.
+9. B-086 (storage, architectural): base/idle animation set from the configurer lives (A) per sprite in the scene, as today; (B) in the asset companion as every sprite's default; (C) asset default with per-sprite override.
+10. B-087: a "hold trigger" is (a) today's per-sprite hold-to-play animation setting moved into the configurer; (b) a new hold trigger for actions (press-and-hold on a hitbox or the sprite runs an action with steps); (c) both.
+
 ### Design input needed: speech-bubble elements (B-056)
 Data available: per bubble `hidden`, `locked`, `visible` (sprite/group flags), `colour` (fill), `opacity`, `scale` (placeholder range 0.25–4), place; theme fill alpha (visual-novel 0.6–0.9); onomatopoeia shape has no body.
 Actions it must support: eye toggle, colour, opacity, scale.
@@ -118,6 +125,114 @@ Phase 3 done 2026-12-15 (B-031–B-037, see Done). Phase 4: stage elements (B-00
 Order agreed 2026-12-14: effort and safety first, foundations before what builds on them. Phase 1 done (B-028, B-029, B-030, B-038; PR #2 merged). Phase 2: B-042 first, then B-040 and B-041, then runtime B-031a → B-032a → B-033a → B-034a–B-036a; B-010 plumbing and B-039 layout in parallel. Phase 3: editor wiring (B-031b, B-032b, B-033b, B-034b–B-037). Phase 4: B-007 layers UI, B-008/B-010 asset configurer, B-021 PNG tools, B-009 authoring, B-022 saving. While the owner is away: park anything needing an answer and move on to the next smallest easily changed step.
 
 Triage 2026-12-15 (19 new TODO notes → B-044–B-060); owner answered the same day (DECISIONS 2026-12-15). Done 2026-12-15: B-044–B-053, B-055, B-057–B-061, B-064, B-009 click routing. Evening 2026-12-15: B-062, B-065, B-066, B-067, B-068 done; backdrop drag rule and touch-only swipe applied. Next: B-063 PNG refresh (in progress), then B-056 (plan confirmed). Waiting on the owner: remaining confirmations, B-067 trigger/menu design.
+
+Triage 2026-12-16 (15 TODO notes → B-075–B-088). Order: B-082 (small fix), then configurer layout B-079/B-080/B-081 and B-083/B-084 (src/viewer/, after B-074), then editor B-075/B-076 (after the B-056 editor step frees src/editor/). Waiting on the owner: B-078, B-085, B-086, B-087 (questions above). Design for later: B-088 (owner: "the two ui changes above can be saved for later").
+
+### B-075: Shortcut help popover is too small for its text
+From TODO: "The text displayed in the help menu is huge, make the pop-up box taller and wider, currently too small."
+Type: improvement | Status: ready | Size: S
+Modules: `src/editor/shortcut-help/`, `style.css` (`#shortcut-help-panel`)
+What: owner direction: the popover gets taller and wider so the list fits without cramped scrolling. Text size unchanged.
+Done when: at 1280×800 and 1600×900 the help shows each group without horizontal scrolling, and is taller and wider than now; shortcut-help spec checks the size against the viewport.
+Needs: nothing | Depends on: the B-056 editor step (style.css, src/editor/)
+
+### B-076: Shortcut help shows only the shortcuts of the current view
+From TODO: "Dont show unrelated shortcuts in the menu (asset configurer shortcuts in editor view)"
+Type: improvement | Status: ready | Size: S
+Modules: `src/editor/shortcut-help/` (`SHORTCUT_GROUPS` gains a context; `createShortcutHelp` filters)
+What: in the editor the "Asset configurer" group is hidden; while the configurer is open, "?" shows the configurer group (and the shortcuts that still work there).
+Done when: editor view lists no configurer shortcuts; with the configurer open the configurer group is listed; shortcut-help spec.
+Needs: nothing | Depends on: the B-056 editor step
+
+### B-077: Keyboard shortcut to open the asset configurer
+From TODO: "add a shortcut to switch to asset configuration mode asw"
+Type: feature | Status: ready | Size: S
+Modules: `src/editor/main.js` (`onKeyDown`), `src/editor/shortcut-help/shortcuts.js`
+What: Shift+E (owner 2026-12-16) opens the configurer on the selected sprite (same as the configurer button; nothing selected → nothing happens) and closes it again. Plain E stays Edit mode: `onKeyDown` today accepts "e" and "E" for Edit mode, so Shift+E must no longer toggle it.
+Done when: Shift+E opens/closes the configurer, E alone still toggles Edit mode, both guarded while typing, listed in the help; spec.
+Needs: nothing | Depends on: the B-056 editor step (main.js)
+
+### B-078: Crop for Spine assets
+From TODO: "where is the crop tool for spines?"
+Type: feature | Status: needs-clarification | Size: M–L
+Modules: `src/viewer/` (tools), `src/runtime/` (Spine rendering), possibly `.spinal.json`
+What: the configurer's crop tool exists for PNGs only (`png-tool-controls.js`). A Spine model is drawn from its skeleton each frame, so "crop" needs a meaning first.
+Needs: what cropping a Spine should do (question 7).
+
+### B-079: Parts list uses several columns when there is room
+From TODO: "often the parts list takes up the whole right side, subdivide it into multiple columns if widht permits"
+Type: improvement | Status: ready | Size: S
+Modules: `src/viewer/spine-part-controls.js`, `style.css`
+What: owner direction: the parts list flows into as many columns as the configurer's right side fits (CSS columns/grid, minimum column width from the longest typical slot name).
+Done when: at 1600 px wide the list shows ≥2 columns, at narrow widths 1; filter, box and animation filters still work; viewer spec.
+Needs: nothing | Depends on: B-074 (src/viewer/)
+
+### B-080: Parts box scrolls on its own; hitboxes and actions stay visible
+From TODO: "bound the box that contains the parts, you can scroll inside the box, but the hitboxes, actions, etc should all be visible asw"
+Type: improvement | Status: ready | Size: S
+Modules: `src/viewer/` (configurer right side), `style.css`
+What: owner direction: the parts list gets a bounded height with its own scroll; the Hitboxes and Actions menus below stay on screen without scrolling the whole side.
+Done when: with spineboy (many slots) open at 1280×800, the hitbox and action menus are visible while the parts list scrolls inside its box; viewer spec.
+Needs: nothing | Depends on: B-074 (src/viewer/)
+
+### B-081: Animation list on the configurer's left side
+From TODO: "in asset config, left side should ave animation list (scrollable element, can be cycled through w arrow keys when menu is focused); selected animation there plays onloop."
+Type: feature | Status: ready | Size: M
+Modules: `src/viewer/` (`animation-select.js`, configurer layout), `style.css`
+What: owner direction: a scrollable animation list on the configurer's left; Up/Down move the selection while the list has focus; the selected animation loops in the preview. Replaces the animation select only where the configurer shows it (standalone viewer too unless a reason not to appears).
+Done when: list shows every animation; arrow keys cycle when focused (not when typing elsewhere); the selection loops in the preview; viewer spec.
+Needs: nothing (styling: placeholder until B-088) | Depends on: B-074 (src/viewer/)
+
+### B-082: Perspective toggle says "Enable" while enabled
+From TODO: "in perspective menu, enable perspective should say disable, while enable"
+Type: bug | Status: ready | Size: S
+Modules: `src/editor/guide-tools/perspective/guide-panel.js` (`enableButton`)
+What: the button text is always "Enable perspective"; it should read "Disable perspective" while perspective is on.
+Done when: text follows the state after each toggle; perspective spec.
+Needs: nothing
+
+### B-083: Hitbox bone defaults to the bone under the drawing
+From TODO: "root bone of hitbox should automatically be set to the one underneath it."
+Type: improvement | Status: ready | Size: S
+Modules: `src/viewer/hitbox-controls.js`, `hitbox-drawing.js`, `part-finder.js` (parts at a point)
+What: when drawing a hitbox, the Bone select is set to the bone of the topmost visible part under the shape (start point, else centre); the user can still change it. No part under it → keep the current choice.
+Done when: drawing on the head picks the head bone; drawing off the artwork keeps the previous bone; viewer spec.
+Needs: nothing | Depends on: B-074 (src/viewer/)
+
+### B-084: Hovering an animation in the actions dropdown previews it
+From TODO: "hovering over an animation in the dropdown in actions should play that animation."
+Type: feature | Status: ready | Size: M
+Modules: `src/viewer/action-field-controls.js` (animation control), preview playback
+What: browsers don't report hover over native `<select>` options, so the step's animation control becomes a minimal list-box (PLACEHOLDER: not designed) whose hovered/keyboard-highlighted entry plays in the preview; leaving or choosing returns to the chosen one.
+Done when: hovering an entry plays it in the preview; choosing sets the step; Escape/leave restores; viewer-action-steps spec.
+Needs: nothing (look: placeholder until B-088) | Depends on: B-074 (src/viewer/)
+
+### B-085: Base animations editable in the configurer
+From TODO: "base animations should also be able to be edited in the asset configuration menu"
+Type: feature | Status: needs-clarification | Size: ?
+Modules: `src/viewer/` (+ `src/runtime/` depending on the meaning)
+Needs: what "edited" means (question 8).
+
+### B-086: Set the base/idle animation in the configurer
+From TODO: "the ability to set the bas/idle animation shoulf also be in asset config"
+Type: feature | Status: needs-decision | Size: M
+Modules: `src/viewer/` (control), `src/editor/inspector/playback-controls.js` (today's per-sprite setting), `src/editor/asset-configurer-target.js` (host hook)
+What: today the sprite's idle animation is chosen in the inspector and stored per sprite in the scene. The configurer gets the same control.
+Needs: where the value lives when set from the configurer (question 9).
+
+### B-087: Hold triggers in the configurer
+From TODO: "hold triggers in asset config"
+Type: feature | Status: needs-clarification | Size: M
+Modules: `src/viewer/`, possibly `src/runtime/` (companion triggers), `src/editor/inspector/playback-controls.js`
+Needs: what a hold trigger is here (question 10).
+
+### B-088: Configurer look: colour variants and layout options to choose from
+From TODO: "the ui for the asset config menu is quite bad," / "the asset config section is fully grey, use another colour for the panels; dark grey, crimson, etc. add a few (three) variants of each mode and add a toggle, Ill decide on which layour I like best" / "similarly, use best practices to improve UI layout for the section, besides the details Ive already given; and let me preview and select." / "the two ui changes above can be saved for later."
+Type: design | Status: parked (owner: later) | Size: L
+Modules: `style.css` (configurer panels), `src/viewer/` (layout), a temporary variant toggle
+What: owner asked for agent-made options: three panel-colour variants per theme mode (e.g. dark grey, crimson) with a toggle, plus layout variants following common practice, to preview and pick from. The chosen one becomes the design; the others and the toggle are removed after the owner picks.
+Done when: owner picks; then only the chosen variant remains.
+Needs: owner go-ahead to start (saved for later)
 
 ### B-069: Voice line, speech bubble and hold stay part of clicks; steps mix animation, voice and bubble
 From: owner 2026-12-15 ("the voiceline, speech bubble and hold should all be part of the new workflow as well, I never gave instructions to remove those functionalities."; "for each action trigger, including default (but not idle), the actions can include voices, bubbles, AND animations; and the three types can coexist at one step").
