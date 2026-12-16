@@ -2,7 +2,8 @@
  * B-055: keyboard-shortcut help popover in the bottom strip.
  *
  * INDEX
- *   Tests: "?" opens and closes it and it lists the editor shortcuts; "?" typed in a
+ *   Tests: (Node) B-076 groups per view; "?" opens and closes it and it lists the editor
+ *     shortcuts but not the configurer's (B-076); "?" typed in a
  *     field does not open it; Escape and an outside click close it; the "?" button
  *     toggles it; the strip does not grow; with the strip hidden (H) "?" still
  *     opens it on its own; B-075: at 1280x800 and 1600x900 it is taller and wider than
@@ -15,6 +16,21 @@
  */
 import { test } from "playwright/test";
 import { bootEditor, expect } from "./helpers.js";
+import { groupsForContext } from "../../src/editor/shortcut-help/shortcut-help.js";
+import { SHORTCUT_CONTEXTS, SHORTCUT_GROUPS } from "../../src/editor/shortcut-help/shortcuts.js";
+
+test("B-076 (Node): every group names its views; each view lists only its own groups", () => {
+  for (const group of SHORTCUT_GROUPS) {
+    expect(group.contexts.length, group.title).toBeGreaterThan(0);
+    for (const context of group.contexts) expect(SHORTCUT_CONTEXTS).toContain(context);
+  }
+  const editor = groupsForContext(SHORTCUT_GROUPS, "editor").map((group) => group.title);
+  const configurer = groupsForContext(SHORTCUT_GROUPS, "configurer").map((group) => group.title);
+  expect(editor).toContain("Editor");
+  expect(editor).not.toContain("Asset configurer");
+  expect(configurer).toEqual(["Asset configurer"]);
+  expect(() => groupsForContext(SHORTCUT_GROUPS, "edtior")).toThrow();
+});
 
 test("? opens the shortcut list; ? again, Escape and an outside click close it", async ({ page }) => {
   await bootEditor(page);
@@ -25,10 +41,13 @@ test("? opens the shortcut list; ? again, Escape and an outside click close it",
 
   await page.keyboard.press("?");
   await expect(panel).toBeVisible();
-  // It lists shortcuts from the router, stage keys, zoom and the configurer.
-  for (const key of ["?", "F", "E", "A", "G", "H", "P", "Ctrl + 0", "Delete / Backspace", "+ / -", "Ctrl + C / Ctrl + V"]) {
+  // It lists shortcuts from the router, stage keys and zoom.
+  for (const key of ["?", "F", "E", "A", "G", "H", "P", "Ctrl + 0", "Delete / Backspace", "+ / -"]) {
     await expect(panel.locator("kbd", { hasText: key }).first()).toBeVisible();
   }
+  // B-076: the editor view does not list the asset configurer's shortcuts.
+  await expect(panel.getByRole("heading", { name: "Asset configurer" })).toHaveCount(0);
+  await expect(panel.locator("kbd", { hasText: "Ctrl + C / Ctrl + V" })).toHaveCount(0);
   // Opening it does not change the strip or the stage size.
   expect((await page.locator("#bottom-bar").boundingBox()).height).toBe(strip.height);
   expect((await page.locator("#stage").boundingBox()).height).toBe(stage.height);

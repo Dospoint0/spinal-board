@@ -3,6 +3,7 @@
  *
  * INDEX
  *   SHORTCUT_GROUPS   groups of { keys, action } shown by the shortcut help popover
+ *   SHORTCUT_CONTEXTS the views a group can be listed in ("editor", "configurer"; B-076)
  *
  * NOTES
  *   PLACEHOLDER: not designed: grouping and all wording.
@@ -12,10 +13,17 @@
  *   ../chrome/site-chrome.js and the asset configurer (src/viewer/).
  */
 
-/** Shortcut groups: { title, items: [{ keys, action }] }; plain data, rendered by shortcut-help.js. */
+/** The views whose shortcut help can list a group: the scene editor and the open configurer. */
+export const SHORTCUT_CONTEXTS = ["editor", "configurer"];
+
+/** Shortcut groups: { title, contexts, items: [{ keys, action }] }; plain data, rendered by
+ * shortcut-help.js. `contexts` names the views whose help lists the group (B-076):
+ * "editor" (the scene editor) and "configurer" (while the asset configurer dialog is open).
+ * A group of editor keys that also work in the configurer lists both. */
 export const SHORTCUT_GROUPS = [
   {
     title: "Editor",
+    contexts: ["editor"],
     items: [
       { keys: "?", action: "Show or hide this list" },
       { keys: "Esc", action: "Leave preview, close the picker or this list, close menu" },
@@ -29,6 +37,7 @@ export const SHORTCUT_GROUPS = [
   },
   {
     title: "View",
+    contexts: ["editor"],
     items: [
       { keys: "Ctrl + + / Ctrl + -", action: "Zoom the stage in / out" },
       { keys: "Ctrl + 0", action: "Fit (100 %)" },
@@ -37,6 +46,7 @@ export const SHORTCUT_GROUPS = [
   },
   {
     title: "Selected sprite",
+    contexts: ["editor"],
     items: [
       { keys: "Delete / Backspace", action: "Remove it" },
       { keys: "Arrow keys", action: "Move 1 px" },
@@ -47,6 +57,7 @@ export const SHORTCUT_GROUPS = [
   },
   {
     title: "Perspective and bubbles",
+    contexts: ["editor"],
     items: [
       { keys: "Esc", action: "Cancel placing a guide, the eye test or calibration" },
       { keys: "Esc", action: "Finish placing a speech bubble" },
@@ -54,12 +65,15 @@ export const SHORTCUT_GROUPS = [
   },
   {
     title: "Dialogs",
+    contexts: ["editor"],
     items: [{ keys: "Esc", action: "Close the credits or disclaimer" }],
   },
   {
     title: "Asset configurer",
+    contexts: ["configurer"],
     items: [
       { keys: "Esc", action: "Clear the part box" },
+      { keys: "Esc (no part box)", action: "Close the asset configurer" },
       { keys: "Alt (while drawing a hitbox)", action: "Smooth the outline" },
       { keys: "Ctrl + C / Ctrl + V", action: "Copy / paste action steps" },
       { keys: "Mouse wheel (over the preview)", action: "Zoom toward the pointer" },

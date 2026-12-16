@@ -3,22 +3,27 @@
  *
  * INDEX
  *   createShortcutHelp   fill the popover from shortcuts.js; return close/toggle and wiring
+ *   groupsForContext     the shortcut groups listed in one view (B-076)
  *   renderList           internal: groups -> native headings and description lists
  *
  * NOTES
  *   PLACEHOLDER: not designed: the "?" button, the list markup and grouping.
  *   The "?" and Escape keys are routed by ../main.js onKeyDown (typing guard there);
  *   an outside click closes the popover in ../chrome/ like the Scenes popover.
+ *   B-076: the popover lists only its view's groups. Today it only ever shows in the
+ *   "editor" view: while the configurer dialog is open, keys do not reach onKeyDown
+ *   and the popover (outside the modal dialog) would sit under it.
  */
-import { SHORTCUT_GROUPS } from "./shortcuts.js";
+import { SHORTCUT_CONTEXTS, SHORTCUT_GROUPS } from "./shortcuts.js";
 
 /** In: deps { elements: { button, panel, list } } (#shortcut-help-btn, #shortcut-help-panel,
- *   #shortcut-help-list).
+ *   #shortcut-help-list), optional context ("editor" by default; see SHORTCUT_CONTEXTS).
  * Out: { close, toggle, wireControls }
- * Why: one place owns the shortcut list and its popover; main.js routes the keys. */
+ * Why: one place owns the shortcut list and its popover; main.js routes the keys. Only the
+ *   groups of the given view are listed (B-076). */
 export function createShortcutHelp(deps) {
   const { button, panel, list } = deps.elements;
-  renderList(list, SHORTCUT_GROUPS);
+  renderList(list, groupsForContext(SHORTCUT_GROUPS, deps.context ?? "editor"));
 
   /** In: none. Out: true when the popover is showing.
    * Why: toggle and close need the current state; the hidden class is the only state. */
@@ -58,6 +63,15 @@ export function createShortcutHelp(deps) {
   }
 
   return { close, toggle, wireControls };
+}
+
+/** In: groups [{ title, contexts, items }], context (one of SHORTCUT_CONTEXTS).
+ * Out: the groups whose `contexts` include it, in their original order.
+ * Why: B-076: the help shows only shortcuts that work in the current view.
+ * Errors: throws on an unknown context, so a typo cannot silently empty the list. */
+export function groupsForContext(groups, context) {
+  if (!SHORTCUT_CONTEXTS.includes(context)) throw new Error(`Unknown shortcut context: ${context}`);
+  return groups.filter((group) => group.contexts.includes(context));
 }
 
 /** In: list element, groups [{ title, items: [{ keys, action }] }].
