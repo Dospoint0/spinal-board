@@ -136,27 +136,27 @@ Triage 2026-12-16 (15 TODO notes → B-075–B-088). Order: B-082 (small fix), t
 
 ### B-075: Shortcut help popover is too small for its text
 From TODO: "The text displayed in the help menu is huge, make the pop-up box taller and wider, currently too small."
-Type: improvement | Status: ready | Size: S
+Type: improvement | Status: done 2026-12-16 | Size: S
 Modules: `src/editor/shortcut-help/`, `style.css` (`#shortcut-help-panel`)
 What: owner direction: the popover gets taller and wider so the list fits without cramped scrolling. Text size unchanged.
 Done when: at 1280×800 and 1600×900 the help shows each group without horizontal scrolling, and is taller and wider than now; shortcut-help spec checks the size against the viewport.
-Needs: nothing | Depends on: the B-056 editor step (style.css, src/editor/)
+Checked 2026-12-16: taller and wider popover kept inside the window (placeholder sizes); shortcut-help spec; integrated full suite 336/336 (4 skipped).
 
 ### B-076: Shortcut help shows only the shortcuts of the current view
 From TODO: "Dont show unrelated shortcuts in the menu (asset configurer shortcuts in editor view)"
-Type: improvement | Status: ready | Size: S
+Type: improvement | Status: in-progress (editor view done 2026-12-16) | Size: S
 Modules: `src/editor/shortcut-help/` (`SHORTCUT_GROUPS` gains a context; `createShortcutHelp` filters)
 What: in the editor the "Asset configurer" group is hidden; while the configurer is open, "?" shows the configurer group (and the shortcuts that still work there).
 Done when: editor view lists no configurer shortcuts; with the configurer open the configurer group is listed; shortcut-help spec.
-Needs: nothing | Depends on: the B-056 editor step
+Done 2026-12-16: groups name their view; the editor help no longer lists the configurer group (shortcut-help spec). Remaining: "?" never reaches the help while the configurer dialog is open, so the configurer-view list can't show yet.
 
 ### B-077: Keyboard shortcut to open the asset configurer
 From TODO: "add a shortcut to switch to asset configuration mode asw"
-Type: feature | Status: ready | Size: S
+Type: feature | Status: done 2026-12-16 | Size: S
 Modules: `src/editor/main.js` (`onKeyDown`), `src/editor/shortcut-help/shortcuts.js`
 What: Shift+E (owner 2026-12-16) opens the configurer on the selected sprite (same as the configurer button; nothing selected → nothing happens) and closes it again. Plain E stays Edit mode: `onKeyDown` today accepts "e" and "E" for Edit mode, so Shift+E must no longer toggle it.
 Done when: Shift+E opens/closes the configurer, E alone still toggles Edit mode, both guarded while typing, listed in the help; spec.
-Needs: nothing | Depends on: the B-056 editor step (main.js)
+Checked 2026-12-16: Shift+E opens/closes (not while typing, in preview, with the button disabled or nothing selected); plain and Caps Lock E toggle Edit mode; listed in the help. asset-configurer spec.
 
 ### B-078: Crop for Spine assets
 From TODO: "where is the crop tool for spines?"
