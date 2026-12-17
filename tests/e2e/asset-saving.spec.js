@@ -216,16 +216,21 @@ function stageSignature(page) {
 }
 
 /** In: editor page with the asset configurer open.
- * Out: promise of the preview canvas's RGBA bytes (array), decoded from an element screenshot.
- * Why: B-070: the preview's WebGL canvas keeps no drawing buffer, so read what is on screen. */
+ * Out: promise of the preview canvas's RGBA bytes (Buffer), decoded from an element screenshot.
+ * Why: B-070: the preview's WebGL canvas keeps no drawing buffer, so read what is on screen.
+ *   The bytes come back as one base64 string: a plain number array of the full-size Asset view
+ *   canvas (~2M entries) took seconds per call to serialize and timed the B-063 tests out on CI. */
 async function previewPixels(page) {
   const png = await page.locator(`${ASSET_VIEW} [data-viewer-stage] canvas`).screenshot();
-  return page.evaluate(async (b64) => {
+  const b64 = await page.evaluate(async (b64) => {
     const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
     const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
     ctx.drawImage(bitmap, 0, 0);
-    return [...ctx.getImageData(0, 0, bitmap.width, bitmap.height).data];
+    const blob = new Blob([ctx.getImageData(0, 0, bitmap.width, bitmap.height).data]);
+    const url = await new Promise((done) => { const r = new FileReader(); r.onload = () => done(r.result); r.readAsDataURL(blob); });
+    return url.slice(url.indexOf(",") + 1);
   }, png.toString("base64"));
+  return Buffer.from(b64, "base64");
 }
 
 /** In: two RGBA byte arrays of the same length. Out: mean absolute channel difference (0-255). */
