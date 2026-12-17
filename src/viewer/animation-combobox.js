@@ -66,9 +66,11 @@ export function createAnimationCombobox({ key, names, value, emptyLabel, onChoos
   input.addEventListener("blur", () => close());
   // Keep focus on the input while the pointer works the list.
   list.addEventListener("mousedown", (event) => event.preventDefault());
-  list.addEventListener("pointerover", (event) => {
+  // pointermove, not pointerover: when the keyboard scrolls the list under a still pointer the
+  // browser fires pointerover for the entry that slid beneath it, which stole the keyboard highlight.
+  list.addEventListener("pointermove", (event) => {
     const option = event.target.closest("[role=option]");
-    if (option) highlight(option, { audition: true });
+    if (option && (option !== highlighted || !auditioning)) highlight(option, { audition: true });
   });
   list.addEventListener("pointerleave", () => endAudition());
   list.addEventListener("click", (event) => {
