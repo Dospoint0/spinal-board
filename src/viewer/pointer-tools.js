@@ -17,18 +17,33 @@ const DEFAULT_TOOL = "interact";
  * Out: { element, current, select, reset }.
  * Why: canvas gestures (audition, drawing, picking, panning) share one pointer and must not overlap. */
 export function createPointerTools({ onChange }) {
-  // PLACEHOLDER: not designed (native buttons with aria-pressed, plain names, container only).
+
   const element = document.createElement("div");
   element.dataset.viewerToolField = "";
   // Owner 2026-12-15: a vertical strip (one button per row), not wrapping rows.
-  element.style.cssText = "display:flex;flex-direction:column;flex:none;align-items:stretch;overflow-y:auto";
+  const strip = document.createElement("div");
+  strip.dataset.viewerToolButtons = "";
+  element.append(strip);
   element.setAttribute("role", "group");
   element.setAttribute("aria-label", "Tools");
+  const expand = document.createElement("button");
+  expand.type = "button";
+  expand.dataset.viewerToolExpand = "";
+  expand.title = "Show tool names";
+  expand.setAttribute("aria-label", expand.title);
+  expand.setAttribute("aria-pressed", "false");
+  expand.onclick = () => {
+    const expanded = element.toggleAttribute("data-viewer-tool-expanded");
+    expand.setAttribute("aria-pressed", String(expanded));
+  };
+  strip.append(expand);
   const buttons = new Map(TOOLS.map(([id, name]) => {
     const button = Object.assign(document.createElement("button"), { type: "button", textContent: name });
     button.dataset.viewerPointerTool = id;
+    button.title = name;
+    button.setAttribute("aria-label", name);
     button.addEventListener("click", () => select(id));
-    element.append(button);
+    strip.append(button);
     return [id, button];
   }));
   let active = DEFAULT_TOOL;

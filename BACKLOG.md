@@ -10,8 +10,8 @@ For a new chat: start with `MAP.md`, this backlog, and each module's `SUMMARY.md
 
 ### Open for confirmation (owner 2026-12-15: ask one at a time, with more detail)
 
-#### Asked 2026-12-16 (B-093), no answer yet: Q5 where do the asset's Save buttons go in the Asset view?
-Today: Save in place / Save to a separate folder, Undo save and the save status come with the viewer's bar, so they sit in the bottom strip after zoom, rotation and background. Options: leave them there; the top bar's right end, shown only in the Asset view; the top of the right panel under "Asset settings". Cheap to change later. Work continuing meanwhile: they stay in the strip.
+#### Asset workspace update, 2026-12-17
+Audit items 1–30 approved. See PROGRESS.md for verification and remaining work. The contextual top bar uses the Save placement shown in the approved workspace sketch. File operations are unchanged. Aliases and collections persist in local browser storage per asset on this device.
 
 #### Answered 2026-12-16 (B-092, B-093): Q1-Q4
 Q1 in-place Asset view (Option A; options were A in-place view, B styled overlay). Q2 view controls in the bottom strip. Q3 Animations and Parts open, the rest collapsed, hitbox drawing settings only while drawing, open/closed kept for the session. Q4 drop the B-088 variants; the two app themes only. Built (B-092, B-093; DECISIONS 2026-12-16).
@@ -153,14 +153,14 @@ Needs: the owner's check; if Escape still fails for them, the exact case.
 
 ### B-093: Asset configurer UI rework (theme, layout, less information at once)
 From TODO: "Improve the UI in the asset config menu. implement best practices and follow the theme that is used for the app. Use conventions of image editing apps and other creative workflow apps such as blender, etc.," / "Ask questions where there are conflicting options. The goal is to make the workflow easy, not overload the user with information, and to improve the looks."
-Type: design (owner-directed: the agent follows best practice and the app theme, asking where options conflict) | Status: in-progress (built 2026-12-16; Q5 open, owner check pending) | Size: L
+Type: design (owner-directed: the agent follows best practice and the app theme, asking where options conflict) | Status: in-progress (built 2026-12-16; workspace extended 2026-12-17, owner check pending) | Size: L
 Modules: `src/viewer/` (`asset-configurer.js` `buildLayout`, `preview-tools.js`, new `menu-open-state.js`, `hitbox-controls.js`), `style.css` (Asset view and configurer theme rules), `src/editor/` host, `index.html`/`editor.html`
 Supersedes: B-088 (parked colour/layout variants); the owner now asks for the app's own theme instead of variants (Q4 answered 2026-12-16: drop the variants).
 Before (screenshots 1280×800 and 1920×1080, 2026-12-16): a full-screen dialog with no header; a raw control bar (Close, Zoom/Rotation fields, Background, status text running into the Transparent label: "Transparentloaded", save controls); a bulleted animation list; a free-floating tool strip; large h2 headings unlike the editor's small upper-case panel headings; a bulleted Parts list; the hitbox form always shows Bone, Shape, stroke width, Name, Draw/Cancel, Rename/Remove; menus have no panel background.
 Done 2026-12-16: Q1-Q4 (DECISIONS 2026-12-16). Menus use the editor's small upper-case headings, panel colours and dashed section rules; no list bullets; selection in the theme's selection colour; form fields one per row; status as its own read-out. Only Animations and Parts start open, the choice is kept for the session; hitbox Shape/width/Cancel show only while drawing. The bar sits in the bottom strip (scene facts, Guides and zoom hidden there). Right panel titled "Asset settings" (PLACEHOLDER: wording). Full suite 355 passed, 4 skipped; Electron desktop spec passed.
-Questions: Q1-Q4 answered. Q5 where Save/Undo save go (bottom strip as now / top bar right / top of the right panel): asked twice, no answer yet; they stay in the strip meanwhile.
+2026-12-17: Asset workspace item 1 places the existing Save/Undo save controls in the contextual top bar.
 Done when: the owner accepts the result at 1280×800 and 1920×1080 in both themes; existing viewer, configurer and layout specs pass (updated where the layout moves).
-Needs: Q5; the owner's look at the result.
+Needs: the owner's look at the result.
 
 ### B-075: Shortcut help popover is too small for its text
 From TODO: "The text displayed in the help menu is huge, make the pop-up box taller and wider, currently too small."

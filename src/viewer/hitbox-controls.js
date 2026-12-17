@@ -34,7 +34,7 @@ const DRAWING_AIDS = [
 ];
 
 /** In: onSelect(id), onDraw({ bone, kind, width, name }), onCancel(), onRemove(id), onRename(id, name).
- * Out: { element, show, setBoneScope, chooseBone, requestDraw }; width in an onDraw request is
+ * Out: { element, drawSettings, show, setBoneScope, chooseBone, requestDraw }; width in an onDraw request is
  *   bone-local for a stroke, null for other aids.
  * Why: Spine preview hosts can expose authoring commands without moving stage or draft logic into the forms. */
 export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onRename }) {
@@ -58,7 +58,7 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   const drawSettings = document.createElement("span");
   drawSettings.dataset.viewerHitboxDrawSettings = "";
   drawSettings.append(labelled("Shape", kind), labelled("Local stroke width", width), cancel);
-  drawForm.append(labelled("Bone", bone), labelled("Name", name), draw, drawSettings);
+  drawForm.append(labelled("Bone", bone), labelled("Name", name), draw);
 
   const editForm = control("form", "edit-form");
   const selected = control("select", "select");
@@ -83,7 +83,7 @@ export function createHitboxControls({ onSelect, onDraw, onCancel, onRemove, onR
   remove.addEventListener("click", removeHitbox);
   cancel.addEventListener("click", cancelDraw);
   show({});
-  return { element, show, setBoneScope, chooseBone, requestDraw };
+  return { element, drawSettings, show, setBoneScope, chooseBone, requestDraw };
 
   /** In: bone-name strings, hitboxes with { id, name }, selected ID, drawing flag, Spine eligibility.
    * Out: none; refreshes choices and native control availability.

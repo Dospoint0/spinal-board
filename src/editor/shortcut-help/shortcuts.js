@@ -11,7 +11,7 @@
  *   ../stage/rotate-handle.js (Shift snap), ../view-zoom/view-zoom.js,
  *   ../guide-tools/perspective/calibration-interaction.js, ../inspector/bubble-controls.js,
  *   ../chrome/site-chrome.js, ../asset-configurer-view.js (Shift+E, Esc, the configurer's "?") and the
- *   asset configurer (src/viewer/: part-selection.js, animation-combobox.js, animation-list.js,
+ *   workspace (../asset-workspace.js), asset configurer (src/viewer/: part-selection.js, animation-combobox.js, animation-list.js,
  *   action-steps-editor.js, action-step-row.js, hitbox-overlay.js, preview-navigation.js).
  */
 
@@ -79,6 +79,8 @@ export const SHORTCUT_GROUPS = [
       { keys: "Esc", action: "Close this list, a step's animation picker or menu, or clear the part box" },
       { keys: "Esc (nothing else open)", action: "Back to the scene" },
       { keys: "Shift + E", action: "Back to the scene" },
+      { keys: "`", action: "Maximize the panel under the pointer or restore it" },
+      { keys: "/", action: "Search animations" },
       { keys: "Up / Down, Home / End (Animations list)", action: "Play the previous / next, first / last animation" },
       { keys: "Up / Down (a step's drag handle)", action: "Move the action step up / down" },
       { keys: "Alt (while drawing a hitbox)", action: "Smooth the outline" },

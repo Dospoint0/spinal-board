@@ -91,3 +91,13 @@ Current: choosing the idle in the configurer's Playback menu changes only the st
 ## Tabled: a "?" button inside the asset configurer (B-076)
 From: owner, 2026-12-16 ("table adding the ? button").
 Current: the configurer's shortcut help opens only with the "?" key. Later: a "?" button inside the configurer, like the editor's bottom strip.
+
+## UI audit after item 30 — tabled in full
+Owner, 2026-12-17. Only 1–30 authorized for implementation. Preserve existing features. Revisit these ideas only if rescheduled.
+- 31–50 · animation favorites, recents, usage, filters, tags, pins, folder playback, thumbnails, scrubbing, audition and comparison.
+- 51–80 · parts hierarchy, visual picking, isolation, bulk edits, groups, bone overlays and attachment comparison.
+- 81–110 · universal pickers, preview transport, timeline, pose tools and playback comparisons.
+- 111–140 · preview/instance/source scope, reset and history, action sequences, part change chooser and presets.
+- 141–175 · hitbox editing and interaction testing, image operation stack, crop, masks, comparisons and appearance snapshots.
+- 176–215 · scene layers, organization, transforms, guides, snapping, scene snapshots, diagnostics and relinking.
+- All later unnumbered proposals · library browsing, global command palette, property shortcuts, undo/history, decorations, additional state indicators, performance proposals and roadmap beyond the first 30.

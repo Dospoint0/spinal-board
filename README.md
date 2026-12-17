@@ -138,6 +138,14 @@ Guides save per scene. **Save as backdrop default** makes the same guides availa
 
 The bundled **Demo** scene lives in `assets/examples/examples.json`. It is added once to each browser’s scene list, and only where its characters are available (the web editor’s bundled examples). To package another scene, export it as a scene file and add that object to `scenes` with a unique `id`. Set `backdropDefault: true` only if those guides should apply by default to other scenes using the backdrop. Rebuild the static site. The CC0 Slasher Skeleton in **Examples → Spine** can be added without choosing a library folder.
 
+### Browsing a large rig
+
+Select a sprite and press **Shift+E** to open its Asset workspace. **Animations** and **Settings** toggle the side panels. Drag a divider to resize it, or double-click to reset. Press the backtick key over a panel or the preview to maximize it, then press again to restore. **Focus** hides both panels and the tool shelf. The double chevron on the shelf shows tool names.
+
+Press **/** outside an input to search animations. Try `299 atkl` to find `battle/sword_heavy/attack_left_299`. Terms can appear in any order. Matching folders open temporarily. **Enter** plays the first visible result, **Up/Down** cycle through results and **Esc** clears a nonempty query. Hover a row to see its full identifier. Choose **Flat** to see every path, or group by folders, prefixes or numbered families. Enable **Natural sort** to put `run_2` before `run_10`.
+
+Choose an animation, then open **Organize**. Save an alias, or enter a collection name and press **Add**. To remove a member, filter by its collection, select the member and press **Remove**. Save a blank alias to restore the original name. Your browser keeps these preferences locally for that asset and variant. Clearing site data removes them. Playback, source files and exports still use the original names.
+
 ## Export
 
 **Export** writes the wallpaper to `Documents\SpinalBoard\exports\<scene name>\` and a ready

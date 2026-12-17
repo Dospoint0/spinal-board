@@ -390,9 +390,7 @@ button:active {
   display: inline-block;
 }
 
-/* B-081 (owner): the configurer's left side holds the animation list, which scrolls on its
-   own. Only the selection marking is styled so the listbox is usable.
-   PLACEHOLDER: not designed (side width, list look, selected-entry marking). */
+/* B-081. Keep the animation list scroll independent of the search controls. */
 [data-viewer-side] {
   display: flex;
   flex-direction: column;
@@ -2740,35 +2738,35 @@ body.hide-top #top-bar {
 
 /* The bottom bar collapses rather than disappearing so the status line
    (which floats as a toast while it is hidden) keeps working. */
-body.hide-bottom #bottom-bar {
+body.hide-bottom :where(#app:not([data-view="asset"])) #bottom-bar {
   padding: 0;
   border: none;
   box-shadow: none;
   z-index: 30; /* the toast inside must float above the board's overlays */
 }
 
-body.hide-bottom #bottom-bar > :not(#status) {
+body.hide-bottom :where(#app:not([data-view="asset"])) #bottom-bar > :not(#status) {
   display: none;
 }
 
 /* B-055 (owner 2026-12-15): "?" still opens the shortcut help while the strip is
    hidden; the popover shows on its own at the strip's bottom-right spot and the
    strip (and its "?" button) stay hidden. */
-body.hide-bottom #bottom-bar > #shortcut-help-wrap:has(> .multiselect-panel:not(.hidden)) {
+body.hide-bottom :where(#app:not([data-view="asset"])) #bottom-bar > #shortcut-help-wrap:has(> .multiselect-panel:not(.hidden)) {
   display: block;
   position: fixed;
   right: 0;
   bottom: 0;
 }
 
-body.hide-bottom #shortcut-help-btn {
+body.hide-bottom :where(#app:not([data-view="asset"])) #shortcut-help-btn {
   display: none;
 }
 
 /* Status toast: compact layouts, or whenever the bottom bar is hidden. */
 body[data-layout="portrait"] #status,
 body[data-layout="landscape"] #status,
-body.hide-bottom #status {
+body.hide-bottom :where(#app:not([data-view="asset"])) #status {
   position: fixed;
   top: calc(var(--stage-bottom, 100vh) - 12px);
   left: var(--stage-cx, 50%);
@@ -2790,7 +2788,7 @@ body.hide-bottom #status {
 
 body[data-layout="portrait"] #status.flash,
 body[data-layout="landscape"] #status.flash,
-body.hide-bottom #status.flash {
+body.hide-bottom :where(#app:not([data-view="asset"])) #status.flash {
   opacity: 1;
   visibility: visible;
   transition: opacity 160ms steps(3);
@@ -3111,11 +3109,6 @@ body[data-layout="desktop"] #bottom-bar > .status {
   gap: 0;
 }
 
-#top-bar [inert],
-#top-bar-more-list [inert] {
-  opacity: 0.45;
-}
-
 .asset-view-stage {
   position: absolute;
   inset: 0;
@@ -3136,12 +3129,6 @@ body[data-layout="desktop"] #bottom-bar > .status {
 #app[data-view="asset"] #bottom-bar > :is(.scene-view-only, #perspective-btn, #strip-selected, #strip-layer,
   #strip-aspect, #character-count, #strip-hints) {
   display: none;
-}
-
-/* The configurer's menus need more room than the element settings. */
-body[data-layout="desktop"] #app[data-view="asset"] #settings-panel {
-  flex-basis: clamp(300px, 32vw, 560px);
-  width: clamp(300px, 32vw, 560px);
 }
 
 #asset-panel {
@@ -3207,7 +3194,7 @@ body[data-layout="desktop"] #app[data-view="asset"] #settings-panel {
 }
 
 [data-viewer-side] {
-  width: 11em;
+  width: min(32vw, 264px);
   padding: 4px 8px;
   background: var(--panel);
   border-right: var(--px) solid var(--line);
@@ -3309,4 +3296,185 @@ body[data-layout="desktop"] #app[data-view="asset"] #settings-panel {
 #asset-view-strip {
   flex: 1 1 auto;
   overflow-x: auto;
+}
+
+/* Asset workspace. Keep the Scene panel preferences intact beneath the preview. */
+#app:not([data-view="asset"]) .asset-only,
+#app[data-view="asset"] :is(#ui-tabs, #panel-open, #panel-toggle, #top-bar [inert]),
+[data-viewer-side]:empty, #asset-save-slot:empty {
+  display: none;
+}
+body.hide-top #app[data-view="asset"] #top-bar { display: flex; }
+#asset-breadcrumb {
+  width: clamp(110px, 12vw, 300px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-dim);
+  font-size: 17px;
+}
+#app[data-view="asset"] #top-bar { gap: 8px; }
+#app[data-view="asset"] #top-bar > button.asset-only { padding: 4px 6px; font-size: 17px; }
+#top-bar > #asset-save-slot { max-width: clamp(280px, 100vw - 920px, 510px); }
+#asset-save-slot [data-viewer-save-warning] { margin: 0; font-size: 15px; order: 1; }
+#asset-save-slot [data-viewer-save-status] { overflow-wrap: anywhere; }
+#asset-save-slot [data-viewer-save-mode] { max-width: 130px; }
+#asset-save-slot [data-viewer-save]:not([hidden]) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+#asset-save-slot :is(button, select) { padding: 3px 6px; font-size: 17px; }
+#asset-save-slot label { white-space: nowrap; }
+#asset-save-slot [data-viewer-save-folder] { max-width: 16ch; overflow-wrap: anywhere; }
+#top-bar-more-list #asset-save-slot { max-width: min(300px, 75vw); }
+#app[data-view="asset"] #settings-panel { display: flex; }
+#asset-panel { position: relative; }
+body[data-layout="desktop"] #app[data-view="asset"] #settings-panel {
+  flex-basis: min(45vw, var(--asset-right-width, clamp(300px, 32vw, 560px)));
+  width: min(45vw, var(--asset-right-width, clamp(300px, 32vw, 560px)));
+}
+#asset-view-stage [data-viewer-side] { width: min(45vw, var(--asset-left-width, 264px)); }
+#asset-resize-left, #asset-resize-right {
+  flex: none;
+  width: 6px;
+  background: var(--panel-2);
+  cursor: col-resize;
+  touch-action: none;
+}
+#asset-resize-right { position: absolute; inset: 0 auto 0 0; z-index: 3; }
+:is(#asset-resize-left, #asset-resize-right):is(:hover, :active) { background: var(--accent); }
+body:not([data-layout="desktop"]) #asset-resize-right,
+#app:is(.asset-no-left, .asset-left-hidden, .asset-focus, [data-asset-max="preview"]) :is([data-viewer-side], #asset-resize-left),
+#app[data-view="asset"]:is(.asset-right-hidden, .asset-focus, [data-asset-max="left"], [data-asset-max="preview"]) #settings-panel,
+#app:is([data-asset-max], .asset-focus) :is(#asset-resize-left, #asset-resize-right, [data-viewer-tool-field]),
+#app[data-asset-max="left"] [data-viewer-stage],
+#app[data-asset-max="right"] #stage {
+  display: none !important;
+}
+#app[data-asset-max="left"] [data-viewer-side],
+#app[data-asset-max="right"] #settings-panel {
+  flex: 1 1 100% !important;
+  max-width: none;
+  width: 100% !important;
+}
+[data-viewer-tools] > details[open] > summary {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  z-index: 1;
+}
+
+/* Independently scroll the result list, keeping filters and counts in reach. */
+[data-viewer-animation-browser]:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+[data-viewer-animation-controls] {
+  flex: none;
+  margin: 4px 0 6px;
+  font-size: 16px;
+}
+[data-viewer-animation-controls] div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+[data-viewer-animation-controls] :is(input, select, button) {
+  font: inherit;
+  min-width: 0;
+  padding: 3px 4px;
+}
+[data-viewer-animation-controls] :is(select, input:not([type="checkbox"])) {
+  flex: 1 1 0;
+  width: 0;
+}
+[data-viewer-animation-controls] :is(output, label) { white-space: nowrap; }
+[data-viewer-animation-controls] summary { cursor: pointer; color: var(--text-dim); }
+[data-viewer-animation-count] { font-variant-numeric: tabular-nums; }
+[data-viewer-animation-empty] { padding: 8px; color: var(--text-dim); }
+[data-viewer-animation] > li {
+  padding-inline-start: min(calc(var(--depth) * 12px + 4px), 30%) !important;
+  overflow-wrap: anywhere;
+}
+[data-viewer-animation-group] {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 2px 0;
+  color: var(--text);
+  background: var(--panel-2);
+  font-size: 16px;
+  border: 0;
+  box-shadow: none;
+  white-space: normal;
+}
+[data-viewer-animation-group]::before { content: "▸ "; }
+[data-viewer-animation-group][aria-expanded="true"]::before { content: "▾ "; }
+[data-viewer-animation] mark { color: var(--ink); background: var(--blue-200); text-decoration: underline; }
+
+/* Pixel tools use the same foreground as their text in both themes. */
+[data-viewer-tool-field] { position: relative; display: flex; flex: none; max-width: 32%; }
+[data-viewer-tool-buttons] {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 0 4px 4px 0;
+  gap: 5px;
+}
+[data-viewer-tool-buttons] > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  min-height: 32px;
+  min-width: 34px;
+  flex: none;
+}
+[data-viewer-tool-field]:not([data-viewer-tool-expanded]) button:is([data-viewer-tool-expand], [data-viewer-pointer-tool]) { font-size: 0; }
+[data-viewer-tool-buttons] > button[aria-pressed="true"] { background: var(--pink-200); color: var(--ink); }
+[data-viewer-tool-expand]::before { content: "»"; font: 20px/1 var(--font-body); }
+[data-viewer-tool-expand][aria-pressed="true"]::before { content: "«"; }
+[data-viewer-pointer-tool]::before {
+  content: "";
+  width: 20px;
+  height: 20px;
+  background: currentColor;
+  mask: var(--tool-icon) center / contain no-repeat;
+}
+[data-viewer-tool-expanded] [data-viewer-pointer-tool] { gap: 6px; justify-content: flex-start; }
+[data-viewer-pointer-tool="hitboxes"] { --tool-icon: url("assets/icons/brush.svg"); }
+[data-viewer-pointer-tool="select"] { --tool-icon: url("assets/icons/grid-3x3.svg"); }
+[data-viewer-pointer-tool="pan"] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M9 1h2v2h2v2h-2v4h4V7h2v2h2v2h-2v2h-2v-2h-4v4h2v2h-2v2H9v-2H7v-2h2v-4H5v2H3v-2H1V9h2V7h2v2h4V5H7V3h2z'/%3E%3C/svg%3E"); }
+[data-viewer-pointer-tool="interact"] { --tool-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 2h2v2h2v2h2v2h2v2h2v2h-4v2h2v4H9v-3H7v-3H6v2H4z'/%3E%3C/svg%3E"); }
+/* Opening Draw must leave the canvas coordinates under the pointer unchanged. */
+[data-viewer-hitbox-draw-settings] {
+  position: absolute;
+  top: min(30px, 10%);
+  right: 100%;
+  width: min(160px, 30vw);
+  max-height: 84%;
+  overflow: auto;
+  padding: 8px;
+  border: var(--px) solid var(--line);
+  background: var(--panel);
+  box-shadow: 4px 4px var(--pixel-shadow);
+  font-size: 16px;
+  z-index: 4;
+}
+.asset-left-hidden [data-viewer-hitbox-draw-settings] { right: auto; left: 100%; }
+[data-viewer-hitbox-draw-settings] :is(input, select, button) {
+  display: block;
+  width: 100%;
+  margin: 4px 0;
+  font-size: 16px;
+}
+
+/* Keep save controls in the first row on laptop displays, including folder mode. */
+@media (max-width: 1440px) {
+  #app[data-view="asset"] #top-bar .brand-name { display: none; }
+  #top-bar > #asset-save-slot { max-width: clamp(270px, 100vw - 680px, 550px); }
 }
