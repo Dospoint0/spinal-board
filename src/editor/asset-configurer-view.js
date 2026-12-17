@@ -7,10 +7,10 @@
  *     closeConfigurer        switch back to the Scene view
  *     isOpen                 whether the Asset view owns editor input
  *     syncAvailability       enable the view switch's Asset button only with a selected sprite
- *     handleToggleKey        Shift+E: open on the selected sprite, or close (B-077)
+ *     handleToggleKey        Shift+E switches view, backtick maximizes a panel
  *     handleEscapeKey        Escape with nothing nested open: back to the Scene view (B-092)
  *     handleHelpKey          "?" toggles the configurer's shortcut help; Escape closes it first (B-076)
- *     placeViewer            internal: move the viewer's menus and bar into the editor's areas
+ *     placeViewer            internal: move the viewer's menus, save controls and bar into the editor's areas
  *     setView                internal: mark #app, lock scene controls, press the switch
  *     wireControls           connect the view switch, the entry button and the drop guard
  *   isToggleKey              internal: whether a keydown is Shift+E without other modifiers
@@ -21,13 +21,14 @@
  *   DECISIONS 2026-12-16 (Q1-Q2): the configurer is an alternate view, not a dialog. The
  *   viewer's preview fills the stage area (#asset-view-stage; the scene stays mounted under
  *   it), its menus fill the right panel (#asset-panel), and its bar (zoom, rotation,
- *   background, status, save) sits in the bottom strip (#asset-view-strip). `#app[data-view]`
- *   is "scene" or "asset"; style.css hides the Scene view's stage, panel content, Guides
- *   and zoom while it is "asset". Scene-changing top-bar controls are inert meanwhile.
+ *   background, status) sits in the bottom strip (#asset-view-strip). `#app[data-view]`
+ *   is "scene" or "asset". Save controls use the top bar (#asset-save-slot). The Asset view
+ *   hides the Scene stage, panel content, Guides and zoom and locks Scene controls.
  *   Keys reach main.js onKeyDown, which hands them here while the view is open; the
  *   configurer's own Escape consumers (part box, pickers, step menu, help) stop the event
  *   first, so one Escape closes one thing ("one at a time", DECISIONS 2026-12-15).
  */
+import { createAssetWorkspace } from "./asset-workspace.js";
 import { isTypingTarget } from "./typing-target.js";
 
 /** In: the viewer factory, resolveTarget(spriteId), getActiveSprite(), saveAdapter, optional
@@ -41,6 +42,7 @@ export function createConfigurerView({ createAssetConfigurer, resolveTarget, get
   const { app, previewHost, panelHost, stripHost, sceneBtn, assetBtn, openBtn, panelTitle, sceneControls = [] } = elements;
   const sceneTitle = panelTitle.textContent;
   let viewer = null;
+  let workspace = null;
   let opener = null;
   let open = false;
 
@@ -56,9 +58,11 @@ export function createConfigurerView({ createAssetConfigurer, resolveTarget, get
     if (!viewer) {
       viewer = createAssetConfigurer({ host: previewHost, saveAdapter });
       placeViewer(viewer);
+      workspace = createAssetWorkspace(app, viewer, panelHost.closest("#settings-panel"));
     }
     setView(true);
     viewer.showCharacter(target.character, target.options);
+    workspace.enter(target);
     assetBtn.focus({ preventScroll: true });
   }
 
@@ -66,6 +70,7 @@ export function createConfigurerView({ createAssetConfigurer, resolveTarget, get
    * Why: the scene stayed mounted under the Asset view, so only the preview is released. */
   function closeConfigurer() {
     if (!open) return;
+    workspace.leave();
     setView(false);
     viewer?.showCharacter(null);
     help?.close();
@@ -87,10 +92,12 @@ export function createConfigurerView({ createAssetConfigurer, resolveTarget, get
     assetBtn.disabled = !open && !getActiveSprite();
   }
 
-  /** In: a viewer from createAssetConfigurer. Out: none; its bar and menus sit in the editor's areas.
+  /** In: a viewer from createAssetConfigurer. Out: none; its save controls, bar and menus sit in the editor's areas.
    * Why: Q2: the bar goes to the bottom strip and the menus to the right panel; the viewer
    *   returns these elements for hosts to place, and its listeners live on the elements. */
   function placeViewer(view) {
+    const save = view.bar.querySelector("[data-viewer-save]");
+    if (save) app.querySelector("#asset-save-slot").append(save);
     stripHost.append(view.bar);
     panelHost.append(view.tools);
   }
@@ -112,11 +119,12 @@ export function createConfigurerView({ createAssetConfigurer, resolveTarget, get
     syncAvailability();
   }
 
-  /** In: a keydown event. Out: true when it was Shift+E outside a text field and was acted on.
+  /** In: a keydown event. Out: true when Shift+E or the panel shortcut was handled.
    * Why: B-077 (owner): Shift+E opens the Asset view on the selected sprite like the
    *   "Configure asset" button (nothing selected or button disabled: no-op), and closes it
    *   again. Side effects: preventDefault on a consumed key; opens or closes. */
   function handleToggleKey(ev) {
+    if (open && workspace.handleKey(ev)) return true;
     if (!isToggleKey(ev) || isTypingTarget(ev.target)) return false;
     ev.preventDefault();
     if (open) closeConfigurer();

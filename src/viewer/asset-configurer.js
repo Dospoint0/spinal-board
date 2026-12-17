@@ -143,7 +143,8 @@ export function createAssetConfigurer({ host, saveAdapter = null }) {
     const tint = character.variants ? previewTools.prepareColour(draft, { colour, onColour }) : undefined;
     const sprite = scene.addSprite(character.id, { settings: { variant, animation, tint, imageEdits } });
     previewTools.show(sprite, character.url, draft,
-      { onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, voiceClips: hostClips(voiceClips), playback, bubble, onBubble });
+      { assetIdentity: [character.id, variant, variantEntry?.skel ?? character.url],
+        onImageEdits, hasCompanion: !!companionUrl, spineEdits, onSpineEdits, voiceClips: hostClips(voiceClips), playback, bubble, onBubble });
     pointerTools.reset(sprite?.kind === "spine");
     transform.enable(sprite != null);
     active = { sprite, character, variant, draft, variantEntry, onFileSaved, onFileUndone, savedEdits: [] };

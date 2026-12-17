@@ -1,34 +1,55 @@
 /**
  * animation-list.js: the configurer's animation list (Spine and other models with
- * animations), shown on the configurer's left side (B-081). PLACEHOLDER: not designed.
+ * animations), shown on the configurer's left side (B-081).
  *
  * INDEX
  *   createAnimationList   create the listbox and keep it in sync with the preview
- *     fill                list the model's animations and select the playing one
- *     select              mark one entry selected (roving tabindex), optionally play it on loop
- *     keydown             Up/Down (wrapping), Home/End while the list has focus
- *     reset               empty and hide the list
- *
- * NOTES
- *   ARIA single-select listbox with roving tabindex: only the selected option is in the tab
- *   order, and selection follows focus. Arrow keys only act while focus is inside the list.
- *   Hooks: `data-viewer-animation` (the listbox), `data-viewer-animation-option="<name>"`.
+ *     bind                load browser preferences for this asset
+ *     fill                receive model IDs
+ *     render              display filtered rows and counts
+ *     rowElement          make a group heading or playable option
+ *     fold                collapse or expand all matching groups
+ *     select              synchronize selection with playback
+ *     keydown             cycle visible options
+ *     persist             save preferences before unload or asset changes
+ *     reset               detach shortcuts and forget the model
  */
+import { animationRows, highlighted } from "./animation-groups.js";
+import { createAnimationControls } from "./animation-controls.js";
+import { readPreferences, saveOrganization, savePreferences } from "./animation-preferences.js";
 
 /**
  * In:   { scene (isolated preview SceneController), onChange() (optional) }.
- * Out:  { element, reset }.
+ * Out:  { element, bind, reset }.
  * Why:  preview playback uses the model's own animation list; the selected one loops (owner, B-081).
  * Side effects / errors: calls onChange after the playing animation is listed, restored or switched.
  */
 export function createAnimationList({ scene, onChange = () => {} }) {
-  // PLACEHOLDER: not designed (browser-default list; height bounded in style.css).
   const list = document.createElement("ul");
   list.dataset.viewerAnimation = "";
   list.setAttribute("role", "listbox");
   list.setAttribute("aria-label", "Animation");
-  list.hidden = true;
-  let options = [];
+  const element = document.createElement("div");
+  element.dataset.viewerAnimationBrowser = "";
+  element.hidden = true;
+  const empty = document.createElement("div");
+  empty.dataset.viewerAnimationEmpty = "";
+  empty.textContent = "No matches";
+  const controls = createAnimationControls({
+    render, fold, first: () => options[0]?.click(), savePersonal: () => saveOrganization(key, state),
+  });
+  const clear = document.createElement("button");
+  clear.type = "button";
+  clear.textContent = "Clear filters";
+  clear.onclick = controls.clearFilters;
+  empty.append(" ", clear);
+  element.append(controls.element, empty, list);
+  let names = [], options = [], groups = new Set(), current = null;
+  let tabStop = null;
+  let key, state, activeDraft, searchFolds = new Set();
+  list.onscroll = () => {
+    if (state && !controls.search.value && !state.collection && list.clientHeight) state.scroll = list.scrollTop;
+  };
 
   scene.on("animationsChanged", (sprite, names, selected) => {
     if (sprite === scene.getActiveSprite()) fill(names, selected ?? sprite.model.currentAnimation);
@@ -46,23 +67,89 @@ export function createAnimationList({ scene, onChange = () => {} }) {
   });
   list.addEventListener("keydown", keydown);
 
-  /**
-   * In:   names (animation names), current (the playing name or null).
-   * Out:  none; replaces the options; hides the list when there are none.
-   * Why:  media assets have no animations, so the control only shows for models.
-   */
-  function fill(names, current) {
-    options = names.map((name) => {
-      const option = document.createElement("li");
-      option.setAttribute("role", "option");
-      option.dataset.viewerAnimationOption = name;
-      option.textContent = name;
-      return option;
-    });
-    list.replaceChildren(...options);
-    select(names.includes(current) ? current : null, { play: false });
-    list.hidden = !names.length;
+  /** In: draft and asset identity. Out: none. Why: keep preferences separate across variants.
+   * Side effects / errors: attaches search controls, even if model loading finished synchronously. */
+  function bind(draft, identity) {
+    key = "spinalBoard.animations." + JSON.stringify(identity);
+    activeDraft = draft;
+    state = readPreferences(key, draft);
+    searchFolds.clear();
+    controls.sync(state);
+    window.addEventListener("pagehide", persist);
+    if (names.length) render(true);
+  }
+
+  /** In: model names and playing ID. Out: none. Why: only models have animations.
+   * Side effects / errors: refreshes the browser and notifies dependent tools. */
+  function fill(ids, playing) {
+    names = ids;
+    current = names.includes(playing) ? playing : null;
+    element.hidden = !names.length;
+    if (state) render();
     onChange();
+  }
+
+  /** In: whether the filter changed. Out: none. Why: search folds must leave ordinary folds intact.
+   * Side effects / errors: replaces rows and restores selection without starting playback. */
+  function render(changed = false) {
+    const query = controls.search.value.trim();
+    if (changed) searchFolds.clear();
+    const collapsed = query ? searchFolds : state.collapsed;
+    const result = animationRows(names, state, query, collapsed);
+    groups = result.groups;
+    controls.count.value = result.count + " / " + names.length;
+    empty.hidden = result.count !== 0;
+    if (!empty.hidden) {
+      const constraints = [query, state.collection].filter(Boolean).join(" / ");
+      empty.firstChild.textContent = constraints ? "No matches for " + constraints : "No animations";
+    }
+    list.replaceChildren(...result.rows.map(row => rowElement(row, collapsed)));
+    options = [...list.querySelectorAll("[role=option]")];
+    select(current, { play: false });
+    if (query || state.collection) {
+      if (changed) list.scrollTop = 0;
+    } else list.scrollTop = state.scroll ?? list.scrollTop;
+  }
+
+  /** In: display row and active folds. Out: list item. Why: navigation must skip group headings.
+   * Side effects / errors: group buttons toggle the corresponding fold. */
+  function rowElement(row, collapsed) {
+    const item = document.createElement("li");
+    item.style.setProperty("--depth", row.depth);
+    if (!row.id) {
+      item.setAttribute("role", "option");
+      item.dataset.viewerAnimationOption = row.name;
+      item.tabIndex = -1;
+      item.setAttribute("aria-selected", "false");
+      item.title = row.name;
+      item.append(highlighted(row));
+      return item;
+    }
+    item.setAttribute("role", "presentation");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.viewerAnimationGroup = row.id;
+    button.setAttribute("aria-expanded", String(!collapsed.has(row.id)));
+    button.append(highlighted(row), " (" + row.count + ")");
+    button.onclick = () => {
+      if (collapsed.has(row.id)) collapsed.delete(row.id);
+      else collapsed.add(row.id);
+      render();
+      list.querySelector('[data-viewer-animation-group="' + CSS.escape(row.id) + '"]')?.focus();
+    };
+    item.append(button);
+    return item;
+  }
+
+  /** In: collapse flag. Out: none. Why: all matching descendants must change together.
+   * Side effects / errors: redraws with new folds. */
+  function fold(close) {
+    const collapsed = controls.search.value.trim() ? searchFolds : state.collapsed;
+    for (const id of groups) {
+      if (close) collapsed.add(id);
+      else collapsed.delete(id);
+    }
+    render();
   }
 
   /**
@@ -72,14 +159,20 @@ export function createAnimationList({ scene, onChange = () => {} }) {
    * Why:  one option is always reachable with Tab; choosing plays the animation on loop.
    */
   function select(name, { play = true, focus = false } = {}) {
+    current = name;
+    controls.selected(name);
     const chosen = options.find((option) => option.dataset.viewerAnimationOption === name) ?? null;
-    for (const option of options) {
-      option.setAttribute("aria-selected", String(option === chosen));
-      option.tabIndex = option === (chosen ?? options[0]) ? 0 : -1;
+    // Keep arrow navigation from mutating every option on large rigs.
+    if (tabStop && tabStop !== chosen) {
+      tabStop.setAttribute("aria-selected", "false");
+      tabStop.tabIndex = -1;
     }
+    tabStop = chosen ?? options[0];
+    if (tabStop) tabStop.tabIndex = 0;
+    if (chosen) chosen.setAttribute("aria-selected", "true");
     if (!chosen) return;
     if (focus) chosen.focus();
-    chosen.scrollIntoView({ block: "nearest" });
+    if (focus || (state?.scroll === null && !controls.search.value)) chosen.scrollIntoView({ block: "nearest" });
     if (play) {
       scene.getActivePlayer()?.setAnimation(name, true);
       onChange();
@@ -93,7 +186,7 @@ export function createAnimationList({ scene, onChange = () => {} }) {
    * Why:  the owner cycles animations with the arrow keys while the list has focus (B-081).
    */
   function keydown(event) {
-    if (event.altKey || event.ctrlKey || event.metaKey || !options.length) return;
+    if (!event.target.matches("[role=option]") || event.altKey || event.ctrlKey || event.metaKey || !options.length) return;
     const index = options.findIndex((option) => option.getAttribute("aria-selected") === "true");
     const last = options.length - 1;
     const next = { ArrowDown: index < 0 || index === last ? 0 : index + 1,
@@ -103,14 +196,31 @@ export function createAnimationList({ scene, onChange = () => {} }) {
     select(options[next].dataset.viewerAnimationOption, { focus: true });
   }
 
+  /** In: none. Out: none. Why: reloading should preserve scroll and completed searches.
+   * Side effects / errors: writes this asset’s session preferences when available. */
+  function persist() {
+    if (state) savePreferences(key, state);
+  }
+
   /**
    * In:   none.
    * Out:  none.
    * Why:  a newly opened asset must not show the previous model's animations.
    */
   function reset() {
+    window.removeEventListener("pagehide", persist);
+    persist();
+    if (state) {
+      activeDraft.animationQuery = state.query;
+      activeDraft.animationCollection = state.collection;
+    }
+    activeDraft = state = null;
+    controls.sync(null);
+    list.replaceChildren();
+    options = [];
+    tabStop = null;
     fill([], null);
   }
 
-  return { element: list, reset };
+  return { element, bind, reset };
 }

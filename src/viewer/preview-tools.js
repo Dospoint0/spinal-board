@@ -19,7 +19,7 @@ import { createPngAuthoring } from "./png-authoring.js";
 import { createSpineAuthoring } from "./spine-authoring.js";
 
 /** In: tools host element (right side), side host element (left side, B-081), isolated preview scene,
- *   stage, canvas and pointer tools { current, select }.
+ *   stage, canvas and pointer tools { element, current, select }.
  * Out: { prepareColour, show, clear, inspectPng, inspectSpine, toolChanged } for the asset lifecycle.
  * Why: override neither shared preview behavior nor the approved D4 section order by host. */
 export function createPreviewTools({ tools, side, scene, stage, canvas, pointerTools }) {
@@ -48,16 +48,17 @@ export function createPreviewTools({ tools, side, scene, stage, canvas, pointerT
     ["colour-adjust", "Colour adjust"], ["colour-key", "Colour key"], ["fill", "Fill"],
   ].map(([id, name]) => section("png", id, name, image.controls[id]));
 
-  /** In: preview sprite, logical URL, draft record and host options { onImageEdits, hasCompanion,
+  /** In: preview sprite, logical URL, draft record and host options { assetIdentity, onImageEdits, hasCompanion,
    *   spineEdits, onSpineEdits, voiceClips, playback, bubble, onBubble } (all optional).
    * Out: none; attaches the corresponding sections in D4 order, then the Spine or PNG reset button,
    *   then the Playback menu for a model when the host passes playback hooks (B-085), then the
    *   Speech bubble menu when the host passes onBubble (any asset kind, B-056).
    * Why: PNG tools must not appear on other still image formats or animated media; playback and
    *   the bubble belong to the opening sprite, so the standalone viewer (no host) has neither. */
-  function show(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips,
+  function show(sprite, url, draft, { assetIdentity, onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips,
     playback: playbackHooks, bubble: seed, onBubble } = {}) {
     showKindTools(sprite, url, draft, { onImageEdits, hasCompanion, spineEdits, onSpineEdits, voiceClips });
+    if (side.contains(animations)) animation.bind(draft, assetIdentity);
     if ((sprite?.kind === "spine" || sprite?.kind === "live2d") && hasPlaybackHooks(playbackHooks)) {
       tools.append(playbackSection);
       playback.show(sprite, playbackHooks);

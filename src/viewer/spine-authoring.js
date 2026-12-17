@@ -27,7 +27,7 @@ import { createSpineCropControls } from "./spine-crop-controls.js";
 import { createSpineDraftData, seedSpineDraft } from "./spine-draft-data.js";
 import { createSpinePartControls } from "./spine-part-controls.js";
 
-/** In: isolated preview scene, stage, canvas and the pointer tools { current, select }.
+/** In: isolated preview scene, stage, canvas and the pointer tools { element, current, select }.
  * Out: one set of reusable Spine draft tools and their lifecycle functions.
  * Why: both hosts edit only the loaded asset variant's draft, not a scene or source file. */
 export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
@@ -40,6 +40,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
   const parts = createSpinePartControls({ onToggle: togglePart });
   const hitboxes = createHitboxControls({ onSelect: selectHitbox, onDraw: (tool) => drawing.begin(tool),
     onCancel: () => drawing.cancel(), onRemove: removeHitbox, onRename: renameHitbox });
+  pointerTools.element.append(hitboxes.drawSettings);
   const drawing = createHitboxDrawing({ overlay, pointerTools, session: () => active, ready, refresh, update,
     requestDraw: () => hitboxes.requestDraw(), chooseBone: (bone) => hitboxes.chooseBone(bone) });
   const finder = createPartFinder({ stage, canvas, parts, hitboxes, model: () => (ready() ? active.sprite.model : null),
@@ -104,6 +105,7 @@ export function createSpineAuthoring({ scene, stage, canvas, pointerTools }) {
    * Why: switching assets cannot carry another draft's trigger or outline state. */
   function clear() {
     action.clear();
+    hitboxes.show({});
     active = null;
     overlay.cancel();
     overlay.show([]);

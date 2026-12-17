@@ -40,7 +40,8 @@ export function createTopBarOverflow(deps) {
    * Why: the bar is flex-wrap, so a control that does not fit drops to a second row;
    *   a wrapped child's top is below the bottom of the bar's first child. */
   function fits() {
-    const kids = [...bar.children].filter((el) => !el.hidden);
+    const kids = [...bar.children].filter((el) => el.getClientRects().length);
+    if (!kids.length) return true;
     const firstBottom = kids[0].getBoundingClientRect().bottom;
     return kids.every((el) => el.getBoundingClientRect().top < firstBottom - 1);
   }
@@ -52,14 +53,20 @@ export function createTopBarOverflow(deps) {
    *   trigger (and closes the menu) when nothing overflows. */
   function refit() {
     if (!bar.isConnected || bar.getClientRects().length === 0) return; // hidden (H, preview)
+    // Reparenting the switch on a workspace change would blur its focused button.
+    const active = document.activeElement;
+    const restore = bar.contains(active);
     for (const el of original) bar.append(el);
     wrap.hidden = true;
     if (document.body.dataset.layout !== "desktop" || fits()) {
       close();
-      return;
+    } else {
+      wrap.hidden = false;
+      for (let i = movable.length - 1; i >= 0 && !fits(); i--) {
+        if (movable[i].getClientRects().length) list.prepend(movable[i]);
+      }
     }
-    wrap.hidden = false;
-    for (let i = movable.length - 1; i >= 0 && !fits(); i--) list.prepend(movable[i]);
+    if (restore && active.getClientRects().length) active.focus({ preventScroll: true });
   }
 
   /** In: none. Out: no return value; queues one refit for the next animation frame.
@@ -107,6 +114,10 @@ export function createTopBarOverflow(deps) {
     const ro = new ResizeObserver(scheduleRefit);
     ro.observe(bar);
     for (const el of movable) ro.observe(el);
+    // Controls inside a closed More menu have zero size across view changes.
+    new MutationObserver(scheduleRefit).observe(bar.closest("#app"), {
+      attributeFilter: ["data-view"],
+    });
     document.fonts?.ready.then(scheduleRefit);
   }
 

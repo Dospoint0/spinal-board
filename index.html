@@ -36,6 +36,11 @@
         <button id="view-scene" type="button" class="toggle-btn" aria-pressed="true" title="Back to the scene [Esc, Shift+E]">Scene</button>
         <button id="view-asset" type="button" class="toggle-btn" aria-pressed="false" disabled title="Configure the selected sprite's asset [Shift+E]">Asset</button>
       </div>
+      <span class="asset-only" id="asset-breadcrumb"></span>
+      <button type="button" class="asset-only toggle-btn" id="asset-toggle-left" aria-expanded="true" title="Toggle animation browser">Animations</button>
+      <button type="button" class="asset-only toggle-btn" id="asset-toggle-right" aria-expanded="true" title="Toggle asset settings">Settings</button>
+      <button type="button" class="asset-only toggle-btn" id="asset-focus" aria-pressed="false" title="Hide panels to inspect the preview">Focus</button>
+      <div class="asset-only" id="asset-save-slot"></div>
       <div class="multiselect" id="scenes-wrap">
         <button id="scenes-btn" type="button" title="Create, switch, rename or delete scenes (each scene keeps its own sprites, layers and background)">Scenes</button>
         <div id="scenes-panel" class="multiselect-panel hidden">
@@ -501,7 +506,7 @@
            Ctrl + "+" / "-" / "0" (0 = Fit = 100 %). -->
       <label class="scene-view-only">Zoom <input id="zoom-input" type="number" min="10" max="800" step="10" value="100" /></label>
       <button id="zoom-fit" type="button" class="scene-view-only">Fit</button>
-      <!-- Asset view (Q2): the configurer's zoom, rotation, background, status and save
+      <!-- Asset view (Q2): the configurer's zoom, rotation, background and status
            controls replace Guides and zoom here. -->
       <div id="asset-view-strip" class="asset-view-strip" hidden></div>
       <!-- PLACEHOLDER: not designed. Read-outs: selected element, active layer,
